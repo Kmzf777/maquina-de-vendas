@@ -397,6 +397,22 @@ def test_anuncio_mapeado_entra_direto_no_ramo(monkeypatch):
     assert d.proximo_no == "N1" and d.mensagem.botoes == reg.NOS["N1"].botoes
 
 
+@pytest.mark.parametrize("texto,esperado", [
+    ("Oi! Quero o café de vocês pra revender. Meu negócio é uma cafeteria em BH", "N1"),
+    ("oi quero o cafe de voces pra revender", "N1"),               # apagou o fim
+    ("OI!  QUERO O CAFÉ DE VOCÊS PRA REVENDER, tenho empório", "N1"),
+    ("Oi! Quero café com a minha marca. Meu negócio é", "P1"),
+    ("Oi! Quero café", None),                                       # só o começo comum
+    ("Bom dia, oi! quero o café de vocês pra revender", None),      # não começa com a frase
+    ("oi", None),
+])
+def test_frase_aberta_do_anuncio_casa_pelo_comeco(monkeypatch, texto, esperado):
+    monkeypatch.setenv(entrada_anuncio.ENV_FRASE, (
+        '{"Oi! Quero o café de vocês pra revender": "N1",'
+        ' "Oi! Quero café com a minha marca": "P1", "oi": "N1"}'))
+    assert entrada_anuncio.entrada_do_anuncio({}, texto) == esperado
+
+
 def test_json_invalido_no_mapa_de_anuncios_nao_quebra(monkeypatch):
     monkeypatch.setenv(entrada_anuncio.ENV_ANUNCIO, "{quebrado")
     assert entrada_anuncio.entrada_do_anuncio({"meta_ad_id": "123"}, "oi") is None

@@ -10,7 +10,10 @@ de anúncio continua entrando pelo menu (N0). Quem preenche é quem sabe quais a
 estão no ar (Tati, frente F6):
 
   VALERIA_ENTRADA_POR_ANUNCIO = {"120212345678901234": "N1", "120298765432109876": "P1"}
-  VALERIA_ENTRADA_POR_FRASE   = {"olá! quero saber do café no atacado": "N1"}
+  VALERIA_ENTRADA_POR_FRASE   = {"Oi! Quero o café de vocês pra revender": "N1",
+                                 "Oi! Quero café com a minha marca": "P1"}
+
+A frase casa por COMEÇO (sem diferenciar maiúsculas, acentos, pontuação e espaços).
 
 Só `N1` (atacado) e `P1` (marca própria) são aceitos: são as duas telas que têm
 abertura própria em `valeria_entrada_lp.ABERTURA_POR_ENTRADA`.
@@ -20,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 
 from app.button_flow import valeria_entrada_lp as entrada_lp
 from app.button_flow.engine import normalizar
@@ -52,9 +56,24 @@ def entrada_do_anuncio(lead: dict | None, texto: str | None) -> str | None:
         no = _mapa(ENV_ANUNCIO).get(ad_id)
         if no:
             return no
-    frase = normalizar(texto or "").strip(" .!")
+    frase = _limpa(texto)
     if frase:
-        for chave, no in _mapa(ENV_FRASE).items():
-            if normalizar(chave).strip(" .!") == frase:
+        # COMEÇA COM, e a chave mais longa primeiro: as frases dos anúncios terminam
+        # abertas ("... pra revender. Meu negócio é") e o lead completa ou apaga o fim
+        # antes de enviar, então igualdade nunca casaria. Ponha no mapa só o trecho
+        # fixo ("Oi! Quero o café de vocês pra revender").
+        pares = sorted(((_limpa(c), no) for c, no in _mapa(ENV_FRASE).items()),
+                       key=lambda par: -len(par[0]))
+        for chave, no in pares:
+            if len(chave) >= MIN_CHARS_FRASE and frase.startswith(chave):
                 return no
     return None
+
+
+# Chave curta demais casaria com qualquer "oi": abaixo disto a frase é ignorada.
+MIN_CHARS_FRASE = 12
+
+
+def _limpa(texto: str | None) -> str:
+    """Minúsculas, sem acento, sem pontuação e com um espaço só entre as palavras."""
+    return " ".join(re.findall(r"[a-z0-9]+", normalizar(texto or "")))
