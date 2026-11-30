@@ -185,7 +185,10 @@ def cmd_cards(sb, aplicar: bool, dias: int) -> Counter:
             continue
         ramo = ramo_da_conversa(sb, _conversa(sb, rep["conversation_id"]))
         segmento = effects.segmento_do_repasse(lead, ramo)
-        destino = SEGMENT_HANDOFF_PIPELINE.get(segmento or "")
+        # Sem ramo com funil de vendedor (dúvida do consumo, pedido no menu): o card vai
+        # para "João - Atacado" (Rodada 2, N4), igual ao repasse novo.
+        destino = (SEGMENT_HANDOFF_PIPELINE.get(segmento or "")
+                   or SEGMENT_HANDOFF_PIPELINE[effects.FUNIL_DE_QUEM_PEDE_HUMANO])
         funil = _funil_do_card(sb, lead_id)
         if funil and funil == destino:
             conta[f"já está em {destino}"] += 1
