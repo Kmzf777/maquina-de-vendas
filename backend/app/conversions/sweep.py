@@ -14,8 +14,8 @@ from typing import Any
 
 from app.conversions.eligibility import (
     WINDOW, Click, age_bucket, attributed_click, backfill_window, build_dedupe_key, build_event_id,
-    clicks_from_entradas, clicks_from_lead_fallback, parse_ts, qualified_handoff_ok, segment_for,
-    stage_allowed,
+    clicks_from_entradas, clicks_from_lead_fallback, parse_ts, qualified_event_at, segment_for,
+    segmento_clicado, segmento_real, stage_allowed, ROTULO_SEGMENTO,
 )
 from app.db.paginacao import paginar
 from app.db.supabase import get_supabase
@@ -121,9 +121,17 @@ def _row(*, lead: dict, platform: str, stage: str, click: Click, event_at: datet
 
 def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sales: list[dict[str, Any]],
                      opportunity_at: datetime | None, values: dict[tuple[str, str], float],
-                     now: datetime, backfill: timedelta | None = None) -> list[dict[str, Any]]:
+                     now: datetime, backfill: timedelta | None = None,
+                     ramo: str | None = None, clicado: str | None = None,
+                     regra: str | None = None) -> list[dict[str, Any]]:
     """Linhas candidatas de UM lead (puro). Regras da §5 da spec de 08/10, com a mudança de 13/10:
 
+    - `ramo`/`clicado`: ramo do fluxo de botões e botão de segmento tocado, reserva do segmento
+      enquanto `leads.segmento` vem nulo dos botões (`segmento_real`);
+    - `qualified` segue `qualified_event_at`: consumo nunca; regra `repasse` ou `decisao22`
+      (`regra`; ausente → `CONVERSIONS_QUALIFIED_RULE`);
+    - compra na Meta: janela clique→compra de 90 dias (`click_window`); o limite de envio (evento
+      com até 7 dias) continua valendo;
     - o clique (`lead`) NÃO vira evento: no Google já é contado pelas conversões do site e por
       "Leads de mensagens", e a Meta conta a conversa sozinha;
     - qualificado/oportunidade/venda vão para o clique atribuído (o mais recente da plataforma
@@ -139,16 +147,15 @@ def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sa
     clicks += clicks_from_lead_fallback(lead, clicks)
     # Ordem cronológica: o mesmo ID repetido em duas entradas fica com a hora do 1º clique.
     clicks = sorted((_aware(c) for c in clicks), key=lambda c: c.click_at)
-    segment = segment_for(segmento_do_lead(lead))
+    seg_real = segmento_real(segmento_do_lead(lead), lead, ramo, clicado)
+    segment = segment_for(seg_real)
     ja_cliente = lead.get("ja_era_cliente")
 
     # (stage, event_at, value, sale_id)
     eventos: list[tuple[str, datetime, float | None, str | None]] = []
-    handoff = (lead.get("metadata") or {}).get("handoff")
-    if qualified_handoff_ok(handoff):
-        at = _ts(handoff["at"])
-        if at:
-            eventos.append(("qualified", at, values.get((segment, "qualified")), None))
+    at = _ts(qualified_event_at(lead, seg_real, regra))
+    if at:
+        eventos.append(("qualified", at, values.get((segment, "qualified")), None))
     opp = _ts(opportunity_at)
     if opp:
         eventos.append(("opportunity", opp, values.get((segment, "opportunity")), None))
@@ -173,7 +180,7 @@ def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sa
         if now - event_at > backfill:
             continue  # janela retroativa (spec de 14/10): evento velho demais não entra na fila
         for platform in PLATFORMS:
-            click = attributed_click(clicks, platform, event_at)
+            click = attributed_click(clicks, platform, event_at, stage)
             if click is None or not _sendable(platform, click, event_at, now):
                 continue
             r = _row(lead=lead, platform=platform, stage=stage, click=click, event_at=event_at,
@@ -209,6 +216,27 @@ def _by_lead(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
+def _ramo_por_lead(conversas: list[dict[str, Any]]) -> dict[str, str]:
+    """`flow_state.ramo` da conversa mais antiga do lead que tem ramo de segmento ("entrada" é o
+    menu, não é segmento)."""
+    out: dict[str, str] = {}
+    for c in sorted(conversas, key=lambda c: str(c.get("created_at") or "")):
+        fs = c.get("flow_state")
+        ramo = fs.get("ramo") if isinstance(fs, dict) else None
+        if c.get("lead_id") and isinstance(ramo, str) and ramo != "entrada":
+            out.setdefault(c["lead_id"], ramo)
+    return out
+
+
+def _clique_por_lead(mensagens: list[dict[str, Any]]) -> dict[str, str]:
+    """Segmento do primeiro botão de segmento tocado, por lead."""
+    por_lead: dict[str, list[str]] = defaultdict(list)
+    for m in sorted(mensagens, key=lambda m: str(m.get("created_at") or "")):
+        if m.get("lead_id"):
+            por_lead[m["lead_id"]].append(m.get("content") or "")
+    return {lid: seg for lid, cs in por_lead.items() if (seg := segmento_clicado(cs))}
+
+
 def _blocos(sb, now: datetime, backfill: timedelta, stats: dict[str, int] | None = None):
     """Lê o banco em blocos de `_CHUNK` leads e devolve, por bloco, `(rows, falhas)`: os candidatos
     montados pelo `build_candidates` e quantos leads do bloco falharam. A seleção de leads e as
@@ -237,6 +265,14 @@ def _blocos(sb, now: datetime, backfill: timedelta, stats: dict[str, int] | None
                                     .eq("event_type", "etapa").eq("metadata->>para_key", "proposta_enviada")
                                     .in_("lead_id", bloco).order("id")))
 
+        # Reserva do segmento (`eligibility.segmento_real`): ramo do fluxo de botões e botão de
+        # segmento tocado. Só os leads do bloco, com filtro por rótulo exato.
+        ramos = _ramo_por_lead(paginar(lambda: sb.table("conversations").select("id,lead_id,flow_state,created_at")
+                                       .in_("lead_id", bloco).order("id")))
+        cliques = _clique_por_lead(paginar(lambda: sb.table("messages").select("id,lead_id,content,created_at")
+                                           .in_("lead_id", bloco).eq("role", "user")
+                                           .in_("content", sorted(ROTULO_SEGMENTO)).order("id")))
+
         rows: list[dict[str, Any]] = []
         falhas = 0
         for lead in leads:
@@ -250,6 +286,8 @@ def _blocos(sb, now: datetime, backfill: timedelta, stats: dict[str, int] | None
                     values=values,
                     now=now,
                     backfill=backfill,
+                    ramo=ramos.get(lid),
+                    clicado=cliques.get(lid),
                 )
             except Exception:
                 # Um registro com dado inesperado não pode travar a fila de todos os outros.

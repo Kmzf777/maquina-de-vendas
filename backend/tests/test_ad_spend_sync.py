@@ -135,3 +135,76 @@ def test_sync_endpoint_uses_sync_all(monkeypatch):
     import asyncio
     out = asyncio.run(tr.sync_ads_endpoint(_admin="admin@x.com"))
     assert out == {"google": 2, "meta": 1, "synced": 3}
+
+
+# ── sync parado: alerta por TEMPO SEM RODADA BOA (28-30/11/2026) ──────────────
+
+class _RunsSB:
+    """Fake mínimo: ad_spend_sync_runs devolve a última rodada boa por plataforma; system_alerts
+    devolve os alertas abertos."""
+    def __init__(self, ultimas, alertas=None):
+        self.ultimas, self.alertas, self.filtros = ultimas, alertas or [], []
+
+    def table(self, name):
+        sb = self
+
+        class _Q:
+            def __init__(self):
+                self.platform = None
+            def __getattr__(self, attr):
+                def _call(*a, **k):
+                    sb.filtros.append((name, attr, a))
+                    if attr == "eq" and a[0] in ("platform", "metadata->>plataforma"):
+                        self.platform = a[1]
+                    return self
+                return _call
+            def execute(self):
+                class R: pass
+                r = R()
+                if name == "ad_spend_sync_runs":
+                    em = sb.ultimas.get(self.platform)
+                    r.data = [{"criado_em": em}] if em else []
+                else:
+                    r.data = [x for x in sb.alertas if x == self.platform]
+                return r
+        return _Q()
+
+
+def _parado(monkeypatch, ultimas, alertas=None, habilitadas=("google", "meta")):
+    from datetime import datetime, timezone
+    sb = _RunsSB(ultimas, alertas)
+    monkeypatch.setattr(s, "get_supabase", lambda: sb)
+    monkeypatch.setattr(s, "_habilitada", lambda p: p in habilitadas)
+    return sb, datetime(2026, 11, 30, 15, 0, tzinfo=timezone.utc)
+
+
+def test_plataformas_paradas_mede_tempo_sem_rodada_boa(monkeypatch):
+    sb, now = _parado(monkeypatch, {"google": "2026-11-28T06:51:43+00:00", "meta": "2026-11-30T12:00:00+00:00"})
+    out = s.plataformas_paradas(now)
+    assert list(out) == ["google"] and out["google"]["horas"] == 56.1
+    # conta só rodada boa: `falha` não zera o relógio
+    assert ("ad_spend_sync_runs", "in_", ("status", ["ok", "aviso"])) in sb.filtros
+
+
+def test_plataformas_paradas_ignora_desabilitada_e_sem_historico(monkeypatch):
+    _sb, now = _parado(monkeypatch, {"google": "2026-11-20T00:00:00+00:00"}, habilitadas=("meta",))
+    assert s.plataformas_paradas(now) == {}
+
+
+def test_alertar_sync_parado_cria_alerta_com_dedup(monkeypatch):
+    import app.alerts.service as alerts
+    criados = []
+    monkeypatch.setattr(alerts, "create_system_alert",
+                        lambda tipo, titulo, msg, **kw: criados.append((tipo, titulo, msg, kw)))
+    _sb, now = _parado(monkeypatch, {"google": "2026-11-28T06:51:43+00:00", "meta": "2026-11-28T06:51:43+00:00"},
+                       alertas=["meta"])
+    assert s.alertar_sync_parado(now) == ["google"]
+    tipo, titulo, msg, kw = criados[0]
+    assert tipo == "ad_spend_sync_stale" and "Google Ads" in titulo and "56 h" in titulo
+    assert "28/11 03:51" in msg and kw["metadata"]["plataforma"] == "google"
+
+
+def test_watchdog_roda_o_check_de_sync_parado():
+    import inspect
+    import app.watchdog.service as w
+    assert "check_ad_spend_sync_stale" in inspect.getsource(w.run_watchdog)
