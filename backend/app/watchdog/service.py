@@ -36,6 +36,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from app.agent.handoff import QA_HANDOFF_MARKER_LIKE
+from app.alerts import auto_resolve
 from app.alerts.service import create_system_alert
 from app.buffer.recovery import recover_orphaned_buffers
 from app.config import get_settings
@@ -1226,6 +1227,15 @@ async def run_watchdog(app) -> None:
             raise
         except Exception as exc:
             logger.error("[WATCHDOG] check check_daily_qa falhou: %s", exc, exc_info=True)
+
+        # F8 (decisão 50): alerta cuja condição sumiu fecha sozinho. Desligado por padrão
+        # (ALERT_AUTO_RESOLVE=on) e no máximo uma vez por hora — ver alerts/auto_resolve.py.
+        try:
+            await asyncio.to_thread(auto_resolve.tick, now)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[WATCHDOG] auto_resolve.tick falhou: %s", exc, exc_info=True)
 
         try:
             await recover_orphaned_buffers(app.state.redis, require_no_deadline=True, source="watchdog")
