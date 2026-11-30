@@ -17,8 +17,9 @@
 --      (`conversations.flow_state->>'ramo'`). Segmento gravado continua mandando.
 --   2. dashboard_kpis: colunas NOVAS NO FIM (tempo corrido até o 1º contato, % sem contato em
 --      24 h, qualificados pela regra da decisão 22, "pediu humano", leads atendidos).
---      `conversations_attended` passa a contar o fluxo de botões. As 13 colunas de antes
---      continuam na mesma ordem e com o mesmo significado, salvo essa.
+--      `conversations_attended` passa a contar o fluxo de botões e `qualification_rate`
+--      passa a ser repasses ÷ atendidos (era evento `qualificado` ÷ atendidos; ver o comentário
+--      no SELECT). As 13 colunas de antes continuam na mesma ordem.
 --   3. dashboard_funnel_conversion: colunas novas no fim — qualificados (regra 22), pediu humano,
 --      compraram (venda real, Bling ou CRM, depois da entrada) e o valor.
 --   4. analytics.vw_funil_mes: colunas novas no fim — qualificados_politica e pediram_humano.
@@ -177,13 +178,6 @@ AS $$
     FROM vw_repasse_resposta r, bounds
     WHERE r.repasse_em >= bounds.s AND r.repasse_em < bounds.e
   ),
-  -- b67f1c6b (D2): leads distintos com o evento `qualificado` no período ...
-  qualified AS (
-    SELECT DISTINCT e.lead_id
-    FROM lead_events e, bounds
-    WHERE e.event_type = 'qualificado'
-      AND e.occurred_at >= bounds.s AND e.occurred_at < bounds.e
-  ),
   -- F8 (decisão 22): qualificado DE VERDADE, pela regra da política (a F2 grava o critério).
   qualified_pol AS (
     SELECT DISTINCT e.lead_id
@@ -246,7 +240,11 @@ AS $$
     (SELECT count(*) FROM attended),
     (SELECT count(*) FROM rep),
     CASE WHEN (SELECT count(*) FROM attended_leads) > 0
-         THEN round((SELECT count(*) FROM qualified)::numeric
+         -- F8: `qualification_rate` é a TAXA DE REPASSE e conta o próprio repasse (`rep`).
+         -- Até aqui contava o evento `qualificado` antigo, que em nov/2026 era repasse em
+         -- 272 de 272 casos. Com a F2 (VALERIA_QUALIFICADO_PELA_REGRA) esse evento deixa de
+         -- ser gravado para quem não fecha a regra, e o cartão cairia sem o repasse ter caído.
+         THEN round((SELECT count(*) FROM rep)::numeric
                     / (SELECT count(*) FROM attended_leads), 4)
          ELSE 0 END,
     (SELECT round((percentile_cont(0.5) WITHIN GROUP (ORDER BY busy_secs) / 60.0)::numeric, 1) FROM sla),

@@ -181,9 +181,8 @@ def test_tres_estados_e_pediu_humano():
                 + _msg(l, c, "assistant", "valeria_botoes", "2019-06-11 09:01-03")
                 for l, c in ((L1, C1), (L2, C2), (L3, C3)))
         # L1: qualificado pela política e repassado
-        # (o evento `qualificado` antigo, critério repasse, continua sendo gravado pela F2:
-        #  é ele que alimenta a "taxa de repasse")
-        + _evento(L1, "qualificado", "2019-06-11 09:31-03", '{"criterio":"repasse"}')
+        # (o evento `qualificado` antigo só existe para o L2: a taxa de repasse NÃO depende
+        #  dele, conta os 2 repasses de verdade sobre os 3 atendidos)
         + _repasse(L1, C1, "2019-06-11 09:31-03")
         + _evento(L1, "repasse", "2019-06-11 09:31-03", '{"pediu_humano":false,"qualificado_regra":true}')
         # L2: só pediu humano (o "qualificado" antigo, por repasse, não conta como política)

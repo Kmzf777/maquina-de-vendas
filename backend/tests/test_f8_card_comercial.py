@@ -157,9 +157,20 @@ def test_orcamento_sem_card_cria_em_proposta_enviada(db):
     assert db["criados"] == [("L1", "Empório X - Orçamento", JA, "proposta_enviada", "atacado")]
 
 
-def test_orcamento_sem_card_e_sem_segmento_segue_sem_card(db):
+@pytest.mark.parametrize("segmento", [None, "consumo", "exportacao"])
+def test_orcamento_sem_card_e_sem_segmento_b2b_cria_no_joao_atacado(db, segmento):
+    """N8 (Rafael, 30/11/2026): orçamento do João é B2B por definição. Sem segmento
+    atacado/PL o card nasce em "João - Atacado / Proposta Enviada", sem categoria."""
+    db["lead"]["segmento"] = segmento
+    assert cc.card_para_orcamento("L1") == "NOVO"
+    assert db["criados"] == [("L1", "Empório X - Orçamento", JA, "proposta_enviada", None)]
+
+
+def test_venda_continua_sem_criar_card_para_lead_sem_segmento(db):
+    """N7: a regra do orçamento NÃO vale para venda. Consumidor do site não vira card do João."""
+    db["venda"] = venda()
     db["lead"]["segmento"] = None
-    assert cc.card_para_orcamento("L1") is None
+    assert cc.fechar_card_por_venda("S1")["acao"] == "sem_segmento"
     assert db["criados"] == []
 
 

@@ -216,7 +216,9 @@ def card_para_orcamento(lead_id: str | None, deal_id: str | None = None) -> str 
 
     Sem ele: o card aberto do lead nos funis do João (prospecção antes de Reposição).
     Sem nenhum: cria um em "Proposta Enviada" no funil do João do segmento do lead.
-    Lead sem segmento B2B e sem card → None (o orçamento segue sem card, como hoje).
+    Lead sem segmento B2B e sem card → card em "João - Atacado" (decisão N8 do Rafael,
+    30/11/2026): orçamento do João é B2B por definição, e em out–nov 63 de 124 leads com
+    orçamento não tinham segmento. Se for private label, o João arrasta.
     """
     if deal_id:
         return deal_id
@@ -231,8 +233,11 @@ def card_para_orcamento(lead_id: str | None, deal_id: str | None = None) -> str 
         segmento = segmento_do_lead(lead)
         funil = funil_do_segmento(segmento)
         if not funil:
-            logger.info("[CARD] orçamento do lead %s: sem card e sem segmento B2B", lead_id)
-            return None
+            # N8: sem segmento B2B o destino é "João - Atacado". A categoria do card não
+            # herda 'consumo' nem outro segmento: fica vazia, o funil é que diz onde ele está.
+            logger.info("[CARD] orçamento do lead %s: sem segmento B2B; card em João - Atacado",
+                        lead_id)
+            funil, segmento = PIPELINE_JOAO_ATACADO, None
         nome = lead.get("name") or lead.get("phone") or "Cliente"
         novo = _criar_card(lead_id, f"{nome} - Orçamento", funil, ETAPA_PROPOSTA, segmento)
         return novo.get("id")
