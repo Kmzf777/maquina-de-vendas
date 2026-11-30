@@ -56,6 +56,8 @@ export interface Pipeline {
   is_universal: boolean;
   created_at: string;
   updated_at: string;
+  /** F8: preenchido = funil de arquivo, fora do seletor do Kanban. Ausente em banco sem a coluna. */
+  archived_at?: string | null;
 }
 
 export interface PipelineStage {

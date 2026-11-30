@@ -117,8 +117,16 @@ const DollarIcon = (
 // b67f1c6b: textos da spec 2026-10-22-crm-leads-vendedor-design.md (seção 5)
 const HINT_LEADS_NOVOS =
   "leads que chegaram por anúncio, LP ou orgânico; não conta importados nem quem já era cliente";
-const HINT_TAXA_QUALIFICACAO =
-  "leads qualificados (repasse ao vendedor ou score ≥5 no B2B) ÷ leads atendidos pela Valeria";
+// F8 (decisão 22): este número sempre foi a taxa de repasse (em nov/2026, 272 de 272
+// "qualificados" eram repasse). Qualificado de verdade é o cartão ao lado.
+const HINT_TAXA_REPASSE =
+  "leads repassados ao vendedor ÷ leads atendidos pela Valéria (IA ou botões). Não mede qualificação.";
+const HINT_QUALIFICADOS =
+  "leads que cumpriram a regra da política: tipo de negócio, intenção de pedir R$ 500 ou mais, viu preço e mínimo e disse que serve, prazo, e CNPJ ou MEI se for revender. Quem só pediu humano não entra.";
+const HINT_SLA_CORRIDO =
+  "mediana do tempo entre o repasse e a primeira mensagem digitada pelo vendedor, no relógio de parede (noite e fim de semana contam). É o que o lead espera. O tempo útil conta só seg–sex, 10h–16h.";
+const HINT_SLA_UTIL =
+  "Conta apenas horário comercial: seg–sex, 10h–16h (BRT). Feriados não são descontados.";
 const HINT_TODOS_CONTATOS =
   "todos os leads criados no CRM no período, inclusive importados e quem já era cliente";
 
@@ -314,13 +322,18 @@ export default function DashboardPage() {
                   }
                 />
                 <KpiCard
-                  label="Conversas atendidas pela IA"
+                  label="Conversas atendidas (IA e botões)"
                   value={fmtInt(k.conversations_attended)}
                   icon={ChatIcon}
                 />
                 <KpiCard
-                  label="Handoffs p/ humano"
+                  label="Repassados ao vendedor"
                   value={fmtInt(k.handoffs)}
+                  subtitle={
+                    k.handoffs_pediu_humano !== null
+                      ? `${fmtInt(k.handoffs_pediu_humano)} pediram humano`
+                      : undefined
+                  }
                   icon={HandoffIcon}
                 />
               </div>
@@ -335,29 +348,65 @@ export default function DashboardPage() {
             ) : kpis.error && !k ? (
               <BlockError label="os indicadores de qualidade e custo" />
             ) : k ? (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-5">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4 md:gap-5">
                 <KpiCard
-                  label="Taxa de qualificação"
+                  label="Taxa de repasse"
                   value={fmtPct(k.qualification_rate)}
-                  hint={HINT_TAXA_QUALIFICACAO}
+                  hint={HINT_TAXA_REPASSE}
                   icon={PercentIcon}
                 />
                 <KpiCard
-                  label="SLA humano pós-handoff"
-                  value={
-                    k.sla_samples > 0 && k.sla_median_minutes !== null
-                      ? fmtDuration(k.sla_median_minutes)
-                      : "—"
-                  }
+                  label="Qualificados (política)"
+                  value={k.qualified_politica === null ? "—" : fmtInt(k.qualified_politica)}
                   subtitle={
-                    k.sla_samples > 0
-                      ? `p95 ${k.sla_p95_minutes !== null ? fmtDuration(k.sla_p95_minutes) : "—"} · ${fmtInt(k.sla_samples)} handoffs`
-                      : undefined
+                    k.qualified_politica === null
+                      ? undefined
+                      : k.qualified_politica === 0
+                        ? "sem registro no período"
+                        : k.qualified_politica_rate !== null
+                          ? `${fmtPct(k.qualified_politica_rate)} dos atendidos`
+                          : undefined
                   }
-                  icon={
-                    <InfoTip text="Conta apenas horário comercial: seg–sex, 10h–16h (BRT). Feriados não são descontados." />
-                  }
+                  hint={HINT_QUALIFICADOS}
+                  icon={PercentIcon}
                 />
+                {k.sla_corrido_median_minutes !== null ? (
+                  // F8 (decisão 46): o tempo corrido é o principal; o útil fica ao lado.
+                  <KpiCard
+                    label="1º contato humano (tempo corrido)"
+                    value={fmtDuration(k.sla_corrido_median_minutes)}
+                    subtitle={[
+                      k.sla_corrido_p90_minutes !== null
+                        ? `p90 ${fmtDuration(k.sla_corrido_p90_minutes)}`
+                        : null,
+                      k.sla_median_minutes !== null
+                        ? `útil ${fmtDuration(k.sla_median_minutes)}`
+                        : null,
+                      k.no_contact_24h_rate !== null
+                        ? `${fmtPct(k.no_contact_24h_rate)} sem contato em 24 h`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    icon={<InfoTip text={HINT_SLA_CORRIDO} />}
+                  />
+                ) : (
+                  // RPC antiga (migration 20261201_f8_painel ainda não aplicada) ou sem amostra.
+                  <KpiCard
+                    label="SLA humano pós-handoff (tempo útil)"
+                    value={
+                      k.sla_samples > 0 && k.sla_median_minutes !== null
+                        ? fmtDuration(k.sla_median_minutes)
+                        : "—"
+                    }
+                    subtitle={
+                      k.sla_samples > 0
+                        ? `p95 ${k.sla_p95_minutes !== null ? fmtDuration(k.sla_p95_minutes) : "—"} · ${fmtInt(k.sla_samples)} handoffs`
+                        : undefined
+                    }
+                    icon={<InfoTip text={HINT_SLA_UTIL} />}
+                  />
+                )}
                 <KpiCard
                   label="Custo IA por handoff"
                   value={dualFromUsd(k.cost_per_handoff_usd, fx).primary}

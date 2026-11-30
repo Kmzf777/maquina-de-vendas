@@ -662,7 +662,37 @@ def _prepara_pos_venda(monkeypatch, *, ja_existia=False):
     monkeypatch.setattr(pi, "_venda_ja_existia", lambda conta, order_id: ja_existia)
     monkeypatch.setattr(pi, "garantir_reposicao_apos_venda",
                         lambda lead_id, deal_id: reposicoes.append((lead_id, deal_id)))
+    # F8 (decisao 44): sem card para fechar por padrao; o teste dedicado troca este duble.
+    monkeypatch.setattr(pi, "fechar_card_por_venda",
+                        lambda sale_id: {"acao": "sem_segmento", "deal_id": None})
     return reposicoes
+
+
+def test_importar_com_pos_venda_fecha_o_card_e_abre_reposicao_a_partir_dele(monkeypatch):
+    """F8 (decisao 44): a venda nova fecha o card de prospeccao como Ganho, e e ESSE card
+    a origem da Reposicao (o funil de destino depende do funil de origem)."""
+    reposicoes = _prepara_pos_venda(monkeypatch)
+    fechadas = []
+
+    def fechar(sale_id):
+        fechadas.append(sale_id)
+        return {"acao": "fechado", "deal_id": "D-GANHO"}
+    monkeypatch.setattr(pi, "fechar_card_por_venda", fechar)
+    asyncio.run(pi.importar_pedido(_CliDetalhe(_hoje_menos(1)), "secundaria", 5,
+                                   pos_venda=True))
+    assert fechadas == ["S"]
+    assert reposicoes == [("LEAD-1", "D-GANHO")]
+
+
+def test_backfill_nunca_fecha_card(monkeypatch):
+    """Sem `pos_venda` (backfill, reconciliacao) nada mexe em card: fechar em massa os
+    cards de vendas antigas e uma correcao a parte, com contagem e ok do Rafael."""
+    _prepara_pos_venda(monkeypatch)
+    fechadas = []
+    monkeypatch.setattr(pi, "fechar_card_por_venda",
+                        lambda sale_id: fechadas.append(sale_id) or {})
+    asyncio.run(pi.importar_pedido(_CliDetalhe(_hoje_menos(1)), "secundaria", 5))
+    assert fechadas == []
 
 
 class _CliDetalhe:
