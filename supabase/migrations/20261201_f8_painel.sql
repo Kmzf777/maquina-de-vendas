@@ -25,7 +25,10 @@
 --      "Comprou" já existe: `com_venda_qualquer`.
 --
 -- Contrato com a F2 (ela grava, a F8 lê):
---   qualificado (decisão 22) = lead_events.event_type='qualificado' com metadata.criterio='politica_22'
+--   qualificado (decisão 22) = lead_events.event_type='repasse'     com metadata.qualificado_regra=true
+--   (a F2 grava a regra no PRÓPRIO evento de repasse, para não brigar com o dedupe do evento
+--    `qualificado` antigo, que continua existindo com critério repasse/score. A chave só existe em
+--    repasse dos botões feito depois do deploy da F2; repasse da IA e os antigos ficam NULL.)
 --   pediu humano             = lead_events.event_type='repasse'     com metadata.pediu_humano=true
 -- Enquanto a F2 não subir, as duas contagens ficam em 0 e a tela mostra "sem dado ainda".
 --
@@ -101,7 +104,7 @@ RETURNS TABLE (
   handoffs_24h_base bigint,             -- repasses do período que já têm 24 h de idade
   handoffs_sem_contato_24h bigint,      -- desses, sem mensagem humana nas primeiras 24 h
   attended_leads bigint,                -- denominador das taxas (lead respondido por IA ou botões)
-  qualified_politica bigint,            -- decisão 22: evento qualificado com criterio politica_22
+  qualified_politica bigint,            -- decisão 22: repasse com metadata.qualificado_regra = true
   handoffs_pediu_humano bigint          -- decisão 22: repasse marcado pediu_humano
 )
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -185,8 +188,8 @@ AS $$
   qualified_pol AS (
     SELECT DISTINCT e.lead_id
     FROM lead_events e, bounds
-    WHERE e.event_type = 'qualificado'
-      AND e.metadata->>'criterio' = 'politica_22'
+    WHERE e.event_type = 'repasse'
+      AND e.metadata->>'qualificado_regra' = 'true'
       AND e.occurred_at >= bounds.s AND e.occurred_at < bounds.e
   ),
   -- F8 (decisão 22): quem pediu humano passa sempre, mas é contado à parte.
@@ -324,8 +327,8 @@ AS $$
        WHERE d.lead_id = co.id AND ps.key = 'fechado_ganho')),
     (SELECT count(*) FROM cohort co WHERE EXISTS (
        SELECT 1 FROM lead_events q
-       WHERE q.lead_id = co.id AND q.event_type = 'qualificado'
-         AND q.metadata->>'criterio' = 'politica_22')),
+       WHERE q.lead_id = co.id AND q.event_type = 'repasse'
+         AND q.metadata->>'qualificado_regra' = 'true')),
     (SELECT count(*) FROM cohort co WHERE EXISTS (
        SELECT 1 FROM lead_events r
        WHERE r.lead_id = co.id AND r.event_type = 'repasse'
@@ -347,7 +350,7 @@ END $$;
 
 -- ── 5. analytics.vw_funil_mes: três estados ──────────────────────────────────────────
 -- As 12 colunas de antes ficam como estão (definição lida de produção em 30/11/2026). No fim:
---   qualificados_politica  decisão 22 (evento qualificado, criterio politica_22)
+--   qualificados_politica  decisão 22 (repasse com metadata.qualificado_regra = true)
 --   pediram_humano         decisão 22 (repasse com pediu_humano)
 -- "Repassado" = `repassados`; "comprou" = `com_venda_qualquer` (venda real, com ou sem card).
 -- O b2b vem de fn_lead_b2b, que agora lê o ramo clicado (item 1).
@@ -362,7 +365,7 @@ WITH v AS (
 ), qp AS (
   SELECT DISTINCT e.lead_id
     FROM public.lead_events e
-   WHERE e.event_type = 'qualificado' AND e.metadata->>'criterio' = 'politica_22'
+   WHERE e.event_type = 'repasse' AND e.metadata->>'qualificado_regra' = 'true'
 ), ph AS (
   SELECT DISTINCT e.lead_id
     FROM public.lead_events e

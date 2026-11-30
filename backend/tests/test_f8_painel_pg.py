@@ -181,13 +181,17 @@ def test_tres_estados_e_pediu_humano():
                 + _msg(l, c, "assistant", "valeria_botoes", "2019-06-11 09:01-03")
                 for l, c in ((L1, C1), (L2, C2), (L3, C3)))
         # L1: qualificado pela política e repassado
-        + _evento(L1, "qualificado", "2019-06-11 09:30-03", '{"criterio":"politica_22"}')
+        # (o evento `qualificado` antigo, critério repasse, continua sendo gravado pela F2:
+        #  é ele que alimenta a "taxa de repasse")
+        + _evento(L1, "qualificado", "2019-06-11 09:31-03", '{"criterio":"repasse"}')
         + _repasse(L1, C1, "2019-06-11 09:31-03")
-        + _evento(L1, "repasse", "2019-06-11 09:31-03", '{"pediu_humano":false}')
+        + _evento(L1, "repasse", "2019-06-11 09:31-03", '{"pediu_humano":false,"qualificado_regra":true}')
         # L2: só pediu humano (o "qualificado" antigo, por repasse, não conta como política)
         + _evento(L2, "qualificado", "2019-06-11 09:30-03", '{"criterio":"repasse"}')
         + _repasse(L2, C2, "2019-06-11 09:31-03")
-        + _evento(L2, "repasse", "2019-06-11 09:31-03", '{"pediu_humano":true}')
+        + _evento(L2, "repasse", "2019-06-11 09:31-03", '{"pediu_humano":true,"qualificado_regra":false}')
+        # L3: repasse antigo ou da IA, sem a chave (NULL): não é qualificado nem "pediu humano"
+        + _evento(L3, "repasse", "2019-06-11 09:40-03", '{"motivo":"antigo"}')
         + f"""
 select 'k=' || handoffs || '|q=' || qualified_politica || '|ph=' || handoffs_pediu_humano
        || '|taxa_repasse=' || qualification_rate from {KPIS};
@@ -226,8 +230,7 @@ select string_agg(column_name, ',' order by ordinal_position)
 def test_vw_funil_mes_conta_politica_e_pediu_humano_sem_duplicar_lead():
     out = _cenario(
         f"update public.conversations set flow_state = '{{\"ramo\":\"atacado\"}}' where id in ('{C1}','{C2}');\n"
-        + _evento(L1, "qualificado", "2019-06-11 09:30-03", '{"criterio":"politica_22"}')
-        + _evento(L1, "repasse", "2019-06-11 09:31-03", '{"pediu_humano":true}')
+        + _evento(L1, "repasse", "2019-06-11 09:31-03", '{"pediu_humano":true,"qualificado_regra":true}')
         + _evento(L1, "repasse", "2019-06-12 09:31-03", '{"pediu_humano":true}')   # 2º repasse
         + _evento(L2, "repasse", "2019-06-11 09:31-03", '{"pediu_humano":true}')
         + """
