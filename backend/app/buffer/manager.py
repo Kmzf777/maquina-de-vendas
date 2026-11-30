@@ -86,6 +86,28 @@ async def push_to_buffer(r: aioredis.Redis, msg: IncomingMessage):
     # Check if timer is already active
     has_lock = await r.exists(lock_key)
 
+    # Clique de botão não espera os 15 s: a espera existe para juntar texto picado
+    # ("espero ele parar de digitar"), e um toque já é a resposta inteira. Medido em
+    # 24–27/11/2026: mediana de 16,6 s entre o clique e a tela seguinte, perto de 2
+    # minutos de espera num atacado completo (F2, achado 7). O clique também encurta um
+    # buffer já aberto: o que o lead digitou antes sai junto, no mesmo turno.
+    if msg.type == "button":
+        ttl_clique = max(1, int(getattr(settings, "buffer_click_timeout", 2) or 2))
+        if has_lock:
+            await r.expire(lock_key, ttl_clique)
+            logger.info(f"Buffer shortened by click for {phone}: TTL now {ttl_clique}s")
+            return
+        flush_at = time.time() + settings.buffer_max_timeout
+        await r.set(deadline_key, str(flush_at), ex=settings.buffer_max_timeout + 5)
+        await r.set(lock_key, "1", ex=ttl_clique)
+        logger.info(f"Buffer started by click for {phone}: {ttl_clique}s")
+        if timer_key in _active_timers:
+            _active_timers[timer_key].cancel()
+        _active_timers[timer_key] = asyncio.create_task(
+            _wait_and_flush(r, phone, channel_id)
+        )
+        return
+
     if has_lock:
         # CA#2: reset REAL — cada nova mensagem do lead volta o timer ao base (15s),
         # simulando "espero ele parar de digitar". Nunca ultrapassa o deadline absoluto
