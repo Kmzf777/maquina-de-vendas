@@ -24,6 +24,7 @@ import { PipelineEditModal } from "@/components/deals/pipeline-edit-modal";
 import { BulkMoveModal } from "@/components/deals/bulk-move-modal";
 import { chunk, summarizeMoveResults, MOVE_BATCH_SIZE, type MoveResult } from "@/lib/bulk-move-deals";
 import { useCurrentRole } from "@/hooks/use-current-role";
+import { contarArquivados, pipelinesDoQuadro } from "@/lib/pipelines-quadro";
 import type { Deal, Pipeline } from "@/lib/types";
 import { dealMatchesSearch } from "@/lib/search";
 
@@ -226,10 +227,16 @@ function VendasPageInner() {
     }
   }, [deals, dealsLoading, router]);
 
-  // Auto-selecionar primeiro pipeline
+  // F8 (decisão 48): funil arquivado fica fora do seletor, salvo se pedirem para ver.
+  const [showArchived, setShowArchived] = useState(false);
+  const quadroPipelines = pipelinesDoQuadro(pipelines, showArchived, selectedPipelineId);
+  const archivedCount = contarArquivados(pipelines);
+
+  // Auto-selecionar primeiro pipeline (nunca um arquivado, se houver outro)
   useEffect(() => {
     if (pipelines.length > 0 && !selectedPipelineId) {
-      setSelectedPipelineId(pipelines[0].id);
+      const ativos = pipelinesDoQuadro(pipelines, false);
+      setSelectedPipelineId((ativos[0] ?? pipelines[0]).id);
     }
   }, [pipelines, selectedPipelineId]);
 
@@ -425,7 +432,7 @@ function VendasPageInner() {
       {/* Page Header */}
       <div className="border-b border-[#dedbd6] bg-white px-4 md:px-8 py-3 md:py-5 flex items-center justify-between flex-shrink-0">
         <PipelineSwitcher
-          pipelines={pipelines}
+          pipelines={quadroPipelines}
           activePipelineId={selectedPipelineId}
           isAdmin={isAdmin}
           onSelect={setSelectedPipelineId}
@@ -434,6 +441,15 @@ function VendasPageInner() {
           onDelete={handleDeletePipeline}
         />
         <div className="flex items-center gap-2">
+          {archivedCount > 0 && (
+            <button
+              onClick={() => setShowArchived((v) => !v)}
+              aria-pressed={showArchived}
+              className="border border-[#dedbd6] text-[#7b7b78] px-3 py-2 rounded-[4px] text-[13px] hover:border-[#111111] hover:text-[#111111] transition-colors"
+            >
+              {showArchived ? "Ocultar arquivados" : `Arquivados (${archivedCount})`}
+            </button>
+          )}
           {selectionMode ? (
             <>
               <button
