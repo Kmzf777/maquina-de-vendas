@@ -70,6 +70,25 @@ export function buildLostReason(code: LostReasonCode, competitor: string, note: 
 }
 
 /**
+ * F8 (decisão 47, 30/11/2026): motivo OBRIGATÓRIO ao levar um card para uma etapa de perda.
+ * Até aqui a rota aceitava a perda sem código ("o lote ainda move sem modal") e, em 5.697
+ * cards, 1 tinha motivo. Devolve o erro (pt-BR) ou null.
+ *
+ * Só cobra quando o card ENTRA na etapa de perda (`stageId` diferente da etapa atual):
+ * editar título ou valor de um card já perdido não pede o motivo de novo.
+ */
+export function lostReasonRequiredError(
+  targetStage: Pick<PipelineStage, "key"> | null | undefined,
+  targetStageId: unknown,
+  currentStageId: string | null,
+  body: Record<string, unknown>,
+): string | null {
+  if (!isLostStage(targetStage)) return null;
+  if (targetStageId === currentStageId) return null;
+  return isLostReasonCode(body.lost_reason_code) ? null : "Escolha o motivo da perda.";
+}
+
+/**
  * Valida o corpo do PATCH de deal na rota da API. Devolve o erro (pt-BR) ou null.
  * Código ausente é aceito (outros caminhos ainda movem sem modal); código fora da lista não.
  */

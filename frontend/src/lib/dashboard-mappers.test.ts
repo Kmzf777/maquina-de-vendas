@@ -61,6 +61,63 @@ describe("mapKpis", () => {
   });
 });
 
+describe("mapKpis — F8 (20261201_f8_painel.sql)", () => {
+  const antiga = {
+    leads_new: 1, leads_prev: 1, active_with_ai: 0, active_awaiting_lead: 0,
+    conversations_attended: 0, handoffs: 0, qualification_rate: 0,
+    sla_median_minutes: "14.0", sla_p95_minutes: null, sla_samples: 208,
+    cost_per_handoff_usd: null, cost_per_atendimento_usd: null,
+  };
+
+  it("RPC antiga (sem as colunas) -> nulls, e a tela cai no SLA útil", () => {
+    const r = mapKpis(antiga);
+    expect(r.sla_corrido_median_minutes).toBeNull();
+    expect(r.no_contact_24h_rate).toBeNull();
+    expect(r.qualified_politica).toBeNull();
+    expect(r.qualified_politica_rate).toBeNull();
+    expect(r.handoffs_pediu_humano).toBeNull();
+  });
+
+  it("tempo corrido e % sem contato em 24 h (ensaio em prod, nov/2026: 100 de 267)", () => {
+    const r = mapKpis({
+      ...antiga,
+      sla_corrido_median_minutes: "235.1", sla_corrido_p90_minutes: "2876.0",
+      sla_corrido_samples: "207", handoffs_24h_base: "267", handoffs_sem_contato_24h: "100",
+      attended_leads: "792", qualified_politica: "0", handoffs_pediu_humano: "0",
+    });
+    expect(r.sla_corrido_median_minutes).toBe(235.1);
+    expect(r.sla_corrido_p90_minutes).toBe(2876);
+    expect(r.no_contact_24h_rate).toBe(0.3745);
+    expect(r.qualified_politica).toBe(0);
+    expect(r.qualified_politica_rate).toBe(0);
+  });
+
+  it("nenhum repasse com 24 h de idade -> taxa null (não 0%, que pareceria bom)", () => {
+    const r = mapKpis({ ...antiga, handoffs_24h_base: 0, handoffs_sem_contato_24h: 0 });
+    expect(r.no_contact_24h_rate).toBeNull();
+  });
+});
+
+describe("mapConversion — F8, três estados", () => {
+  it("RPC antiga -> comprou null (a tela mostra 'Ganho' como antes)", () => {
+    const r = mapConversion({ leads_total: "590", with_handoff: "85", won: "3" });
+    expect(r.bought).toBeNull();
+    expect(r.bought_rate).toBeNull();
+    expect(r.qualified_politica).toBeNull();
+  });
+
+  it("comprou vem da venda real (ensaio em prod, nov/2026: 792 / 266 / 1 / 12 / R$ 30.043)", () => {
+    const r = mapConversion({
+      leads_total: "792", with_handoff: "266", won: "1",
+      qualified_politica: "0", pediu_humano: "0", bought: "12", bought_value: "30043.00",
+    });
+    expect(r.won).toBe(1);
+    expect(r.bought).toBe(12);
+    expect(r.bought_value).toBe(30043);
+    expect(r.bought_rate).toBe(0.0152);
+  });
+});
+
 describe("mapConversion", () => {
   it("calcula taxas da coorte (validado contra prod 30d: 590/85/3)", () => {
     const r = mapConversion({ leads_total: "590", with_handoff: "85", won: "3" });

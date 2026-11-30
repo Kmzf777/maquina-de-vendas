@@ -327,7 +327,11 @@ function VendasPageInner() {
     setSelectedPipelineId(pipelines.find((p) => p.id !== pipeline.id)?.id ?? null);
   }
 
-  async function handleBulkMove(targetPipelineId: string, targetStageId: string) {
+  async function handleBulkMove(
+    targetPipelineId: string,
+    targetStageId: string,
+    lost: LostReasonValue | null = null,
+  ) {
     const ids = [...selectedIds];
     setMoveProgress({ done: 0, total: ids.length });
     let done = 0;
@@ -348,7 +352,12 @@ function VendasPageInner() {
                 // stage_id novo com pipeline_id velho se outra pessoa mover o mesmo
                 // deal no meio — e o card some do board. A rota compara com a linha
                 // fresca do banco, entao mandar valor igual nao custa guarda extra.
-                body: JSON.stringify({ pipeline_id: targetPipelineId, stage_id: targetStageId }),
+                // F8: destino de perda leva o motivo escolhido no modal (a rota exige).
+                body: JSON.stringify({
+                  pipeline_id: targetPipelineId,
+                  stage_id: targetStageId,
+                  ...(lost ?? {}),
+                }),
               });
               if (res.ok) return { id, ok: true };
               const body = await res.json().catch(() => ({}));
