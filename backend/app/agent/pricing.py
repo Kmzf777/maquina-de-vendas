@@ -35,10 +35,10 @@ class FreightRule(BaseModel):
 
 
 FREIGHT_TABLE: dict[str, FreightRule] = {
-    "sul_sudeste": FreightRule(pedido_minimo=300.0, frete=55.0, gratis_acima=900.0),
-    "centro_oeste": FreightRule(pedido_minimo=300.0, frete=65.0, gratis_acima=1000.0),
-    "nordeste":     FreightRule(pedido_minimo=300.0, frete=75.0, gratis_acima=1200.0),
-    "norte":        FreightRule(pedido_minimo=300.0, frete=85.0, gratis_acima=1500.0),
+    "sul_sudeste": FreightRule(pedido_minimo=500.0, frete=55.0, gratis_acima=900.0),
+    "centro_oeste": FreightRule(pedido_minimo=500.0, frete=65.0, gratis_acima=1000.0),
+    "nordeste":     FreightRule(pedido_minimo=500.0, frete=75.0, gratis_acima=1200.0),
+    "norte":        FreightRule(pedido_minimo=500.0, frete=85.0, gratis_acima=1500.0),
 }
 
 # Mapa IBGE de UF → chave do FREIGHT_TABLE.

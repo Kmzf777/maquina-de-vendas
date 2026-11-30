@@ -70,12 +70,37 @@ _motivo_do_turno: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "motivo_do_repasse", default=None)
 
 
+# Os três estados (decisão 22 do Rafael, 30/11/2026): REPASSADO é o próprio evento
+# `repasse`; QUALIFICADO é a regra lida das respostas do lead; "PEDIU HUMANO" é marcado à
+# parte. O runner de botões calcula os dois últimos (`button_flow.valeria_resumo.estados`)
+# e os põe aqui junto do motivo. Vão para `lead_events.repasse.metadata`
+# (`qualificado_regra`, `pediu_humano`) em todo repasse dos botões.
+_estados_do_turno: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "estados_do_repasse", default=None)
+
+# DESLIGADA. Ligada, o repasse dos botões só grava o evento `lead_events.qualificado`
+# quando a regra da decisão 22 fecha. Muda o número de "qualificados" do CRM; o que vai
+# para Meta/Google é outra varredura (`conversions/sweep.py`) e não muda aqui.
+FLAG_QUALIFICADO_PELA_REGRA = "VALERIA_QUALIFICADO_PELA_REGRA"
+
+
+def estados_do_turno() -> dict | None:
+    """Os estados que o runner de botões pôs no contexto deste repasse, ou None."""
+    return _estados_do_turno.get()
+
+
+def qualificado_pela_regra() -> bool:
+    return (os.getenv(FLAG_QUALIFICADO_PELA_REGRA) or "").strip().lower() in ("1", "on", "true")
+
+
 @contextlib.contextmanager
-def motivo_do_repasse(codigo: str | None) -> Iterator[None]:
+def motivo_do_repasse(codigo: str | None, estados: dict | None = None) -> Iterator[None]:
     token = _motivo_do_turno.set(codigo if codigo in MOTIVOS_CODIGO else None)
+    token_estados = _estados_do_turno.set(estados if isinstance(estados, dict) else None)
     try:
         yield
     finally:
+        _estados_do_turno.reset(token_estados)
         _motivo_do_turno.reset(token)
 
 
@@ -166,6 +191,10 @@ def registrar_repasse(*, lead_id: str, conversation_id: str | None, message_id: 
                      "motivo": motivo, "motivo_codigo": motivo_codigo,
                      "conversation_id": conversation_id, "message_id": message_id},
     }
+    estados = _estados_do_turno.get()
+    if estados is not None:
+        evento["metadata"]["qualificado_regra"] = bool(estados.get("qualificado"))
+        evento["metadata"]["pediu_humano"] = bool(estados.get("pediu_humano"))
     if occurred_at:
         evento["occurred_at"] = occurred_at
     try:
@@ -176,6 +205,10 @@ def registrar_repasse(*, lead_id: str, conversation_id: str | None, message_id: 
     # Evento `qualificado` (b67f1c6b): só quando o repasse gravou; o dedupe por lead já
     # garante um só. Import tardio evita ciclo; registrar_qualificado nunca levanta.
     from app.leads import qualificado
+    if (qualificado_pela_regra() and estados is not None
+            and not estados.get("qualificado")):
+        # Decisão 22: repassado sem fechar a regra não é "qualificado".
+        return True
     if qualificado.motivo_qualifica(motivo) and repasse_conta_como_qualificado(motivo_codigo):
         qualificado.registrar_qualificado(lead_id=lead_id, criterio="repasse", source=source,
                                           occurred_at=occurred_at, segmento=segmento, motivo=motivo,

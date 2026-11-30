@@ -38,6 +38,11 @@ os.environ.setdefault("LLM_PARKING", "off")
 # dirige start_broadcast sem mockar o preflight. Os testes do próprio preflight
 # (test_broadcast_preflight_*) ligam o gate explicitamente via monkeypatch.
 os.environ.setdefault("PREFLIGHT_TEMPLATE", "off")
+# Card, segmento e responsável no repasse da ValerIA de botões (F2, 30/11/2026): OFF na
+# suíte. Em produção nasce LIGADO; os testes legados de `effects._aplicar_handoff`
+# descrevem o repasse sem card e não simulam `deals`/`pipelines`. Os testes do próprio
+# conserto (test_crm_f2_repasse_card_2026_11_30.py) ligam via monkeypatch.
+os.environ.setdefault("VALERIA_REPASSE_CRIA_CARD", "off")
 
 
 @pytest.fixture

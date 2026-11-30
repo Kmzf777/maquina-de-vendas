@@ -39,6 +39,39 @@ class Decisao(DecisaoBase):
     # Motivo de desqualificação do turno (C1 = consumidor final, T_SEM_CNPJ = sem
     # CNPJ). O runner grava `lead_events.desqualificado` com o nó onde o lead estava.
     desqualificacao: str | None = None
+    # Reenvio da MESMA tela com outro corpo que não é nudge (resposta a "é robô?",
+    # resposta da IA a texto livre): a foto do nó não sai de novo.
+    sem_foto: bool = False
+
+
+# ── Decisão 21 (30/11/2026): humano a um toque, e nunca negar que é automático ──
+# Só valem com `humano_a_um_toque=True` (o runner liga pela chave da árvore de
+# dezembro). Casamento por PALAVRA INTEIRA no texto normalizado: "bot" não pode casar
+# com "botao", nem "vendedor" com um nome próprio colado.
+import re as _re
+
+_PEDE_HUMANO = _re.compile(
+    r"\b(atendente|vendedor|vendedora|humano|humana|atendimento humano|"
+    r"pessoa de verdade|pessoa real|falar com (?:alguem|uma pessoa|um vendedor|"
+    r"o vendedor|voces|o joao|joao))\b")
+_PERGUNTA_SE_E_ROBO = _re.compile(
+    r"\b(robo|bot|chatbot|automatic[oa]|maquina|inteligencia artificial|"
+    r"assistente virtual|gravacao)\b")
+
+# PROVISÓRIO: redação da F4. Não nega, não se desculpa, e deixa o humano a um toque.
+CORPO_SOU_VIRTUAL = (
+    "sou a assistente virtual da Café Canastra 🙂 te levo rápido pro vendedor certo.\n\n"
+    "se preferir falar com uma pessoa, é só escrever \"atendente\". pra seguir por "
+    "aqui, toque numa das opções 👇"
+)
+
+
+def pede_humano(texto: str | None) -> bool:
+    return bool(_PEDE_HUMANO.search(normalizar(texto or "")))
+
+
+def pergunta_se_e_robo(texto: str | None) -> bool:
+    return bool(_PERGUNTA_SE_E_ROBO.search(normalizar(texto or "")))
 
 
 # Opt-out sem IA. Casamento por IGUALDADE normalizada, NUNCA substring: "não quero
@@ -77,8 +110,13 @@ def decidir(
     terminais: dict[str, reg.Terminal],
     *,
     corpo_nudge: str | None = None,
+    humano_a_um_toque: bool = False,
 ) -> Decisao:
     """Próximo passo do fluxo. Pura: mesma entrada, mesma saída, sempre.
+
+    `humano_a_um_toque` (decisão 21, desligado por padrão): texto que pede gente
+    ("atendente", "falar com vendedor") vai direto ao vendedor do ramo, sem gastar
+    reoferta; e "é robô?" recebe a resposta verdadeira com os botões da tela.
 
     `nos` e `terminais` entram como parâmetro (e não são lidos do módulo) porque o
     runner passa as cópias já com os overrides de `valeria_flow_content` aplicados
@@ -157,6 +195,14 @@ def decidir(
             if desq:
                 extra["desqualificacao"] = desq
             return replace(d, **extra) if extra else d
+
+    if humano_a_um_toque and isinstance(evento, Texto):
+        if pede_humano(evento.conteudo):
+            return replace(_ir_para(_handoff_do_ramo(no_atual, est, nos), nos, terminais),
+                           motivo_codigo="pediu_vendedor")
+        if botoes and pergunta_se_e_robo(evento.conteudo) and _nudges(est) < reg.TETO_NUDGES:
+            # Conta como reoferta: quem insiste na pergunta chega ao vendedor pelo teto.
+            return replace(_nudge(no_atual, botoes, CORPO_SOU_VIRTUAL), sem_foto=True)
 
     if botoes and _nudges(est) < reg.TETO_NUDGES:
         return _nudge(no_atual, botoes, corpo_nudge or reg.CORPO_NUDGE)

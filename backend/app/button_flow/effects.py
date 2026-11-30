@@ -16,15 +16,22 @@ from datetime import datetime, timedelta, timezone
 from app.agent.handoff import handoff_system_marker
 from app.agent.tools import SUPERVISOR_NAME
 from app.button_flow.engine import Efeitos
+from app.leads.segmento import normalizar_segmento
 from app.leads.service import (
+    SEGMENT_HANDOFF_PIPELINE,
     add_tags_to_lead,
     append_lead_observation,
     apply_optout_side_effects,
+    atribuir_vendedor_ao_deal,
+    create_deal,
     get_open_deal,
     move_deal_to_stage_key,
+    move_deal_to_vendor_pipeline,
+    move_open_deal_for_handoff,
     save_message,
     segmento_do_lead,
     update_lead,
+    vendor_user_id_for_segment,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,8 +136,16 @@ def aplicar(
     efeitos: Efeitos, *, lead: dict, conversation_id: str,
     evidencia: dict | None = None, fluxo: str = FLUXO_RECUPERACAO,
     nota_sem_qualificacao: bool = True,
+    ramo: str | None = None, resumo: str | None = None,
+    motivo_texto: str | None = None,
 ) -> bool:
     """Aplica os efeitos da decisão. Retorna False se o fluxo NÃO deve avançar.
+
+    `ramo` é o ramo dos botões em que o lead está (atacado, private_label...). No
+    repasse da ValerIA ele vira `leads.segmento` e escolhe o funil do vendedor (ver
+    `_levar_ao_quadro_do_vendedor`). `resumo` é o que o lead respondeu e digitou; entra
+    na nota de transbordo que o vendedor lê. Os dois são opcionais: sem eles o
+    comportamento é o de antes.
 
     `nota_sem_qualificacao=False` tira da nota de transbordo a frase "Nenhuma
     qualificação por conversa — abordar direto.": a ValerIA v2 qualifica e escreve
@@ -203,7 +218,8 @@ def aplicar(
 
     if efeitos.handoff:
         _aplicar_handoff(lead, conversation_id, vendedor=efeitos.vendedor, fluxo=fluxo,
-                         nota_sem_qualificacao=nota_sem_qualificacao)
+                         nota_sem_qualificacao=nota_sem_qualificacao,
+                         ramo=ramo, resumo=resumo, motivo_texto=motivo_texto)
 
     if efeitos.recontato_dias:
         _agendar_recontato(lead, efeitos.recontato_dias, conversation_id, fluxo=fluxo)
@@ -469,8 +485,16 @@ def _silenciar_ia(lead: dict, conversation_id: str, *,
 def _aplicar_handoff(lead: dict, conversation_id: str, *,
                      vendedor: str | None = None,
                      fluxo: str = FLUXO_RECUPERACAO,
-                     nota_sem_qualificacao: bool = True) -> None:
+                     nota_sem_qualificacao: bool = True,
+                     ramo: str | None = None, resumo: str | None = None,
+                     motivo_texto: str | None = None) -> None:
     """Handoff enxuto: sem resumo por LLM (não houve conversa).
+
+    Desde 30/11/2026 (investigação do CRM, frente F2) o repasse da ValerIA de botões
+    também grava `leads.segmento` e `leads.assigned_to` e leva o card ao funil do
+    vendedor, como `agent/tools.encaminhar_humano` sempre fez. Sem isso, 390 de 431
+    leads repassados pelos botões em out+nov ficaram fora do quadro do João e fora do
+    funil B2B (`vw_funil_mes`). Ver `_levar_ao_quadro_do_vendedor`.
 
     Desde 06/11/2026 (frente F2) ele AGENDA o contato automático do vendedor
     (`handoff_rescue`) igual a `agent/tools.encaminhar_humano` — ver
@@ -506,8 +530,12 @@ def _aplicar_handoff(lead: dict, conversation_id: str, *,
     """
     lead_id = lead["id"]
     vendedor = vendedor or SUPERVISOR_NAME
-    motivo = _motivo_handoff(fluxo)
-    segmento = segmento_do_lead(lead)
+    # `motivo_texto` é para o repasse que NÃO foi pedido pelo lead (o automático por
+    # tempo): o prefixo com o nome do fluxo fica, porque é por ele que as views
+    # reconhecem o repasse dos botões (`motivo ILIKE 'bot de bot%'`).
+    motivo = f"{fluxo}: {motivo_texto}" if motivo_texto else _motivo_handoff(fluxo)
+    assume =fluxo in FLUXOS_QUE_ASSUMEM_CONTROLE_HUMANO
+    segmento = segmento_do_repasse(lead, ramo) if assume else segmento_do_lead(lead)
     # b67f1c6b: o vendedor vira chave do cadastro `vendedores`. Aqui quem decide é o FLUXO
     # (o terminal do Arthur ou do João), então o nome manda; o João é reserva só quando é
     # ele quem recebe (o cartão enviado é o dele). Rótulo = `vendedores.nome`; cadastro
@@ -545,17 +573,27 @@ def _aplicar_handoff(lead: dict, conversation_id: str, *,
     except Exception as exc:
         logger.warning("[BUTTON FLOW] marcador de handoff não gravado p/ conv %s: %s",
                        conversation_id, exc)
-    atualizar_metadata(lead, {
-        "handoff": {
-            "vendedor_id": vendedor_id,
-            "vendedor": vendedor,
-            "segmento": segmento,
-            "motivo": motivo,
-            # BRT, igual a `encaminhar_humano` (tools._TZ_BR). ISO com offset nos dois.
-            "at": datetime.now(_TZ_BR).isoformat(),
-            "origem": "button_flow",
-        },
-    }, rotulo="metadata.handoff")
+    carimbo: dict = {
+        "vendedor_id": vendedor_id,
+        "vendedor": vendedor,
+        "segmento": segmento,
+        "motivo": motivo,
+        # BRT, igual a `encaminhar_humano` (tools._TZ_BR). ISO com offset nos dois.
+        "at": datetime.now(_TZ_BR).isoformat(),
+        "origem": "button_flow",
+    }
+    # Decisão 22 (30/11/2026): os estados vão também no carimbo, que é o que a
+    # varredura de conversões lê (`conversions/sweep.py`). Só quando o runner os calculou.
+    try:
+        from app.leads.repasse import estados_do_turno
+        _estados = estados_do_turno()
+        if _estados is not None:
+            carimbo["qualificado_regra"] = bool(_estados.get("qualificado"))
+            carimbo["pediu_humano"] = bool(_estados.get("pediu_humano"))
+    except Exception as exc:
+        logger.warning("[BUTTON FLOW] estados do repasse não lidos p/ lead %s: %s",
+                       lead_id, exc)
+    atualizar_metadata(lead, {"handoff": carimbo}, rotulo="metadata.handoff")
     # B3 (7b143561): evento `lead_events.repasse`, um por repasse — o carimbo acima
     # sobrescreve o anterior. Fail-soft: marcador e carimbo já estão gravados.
     try:
@@ -569,11 +607,86 @@ def _aplicar_handoff(lead: dict, conversation_id: str, *,
         logger.error("[BUTTON FLOW] evento repasse do lead %s não gravado: %s", lead_id, exc)
     _agendar_contato_do_vendedor(lead, conversation_id, vendedor_id=vendedor_id,
                                  vendedor=vendedor, fluxo=fluxo)
-    _mover_deal(lead_id, *STAGE_QUER_REPOR)
+    no_quadro = assume and _levar_ao_quadro_do_vendedor(
+        lead, segmento=segmento, vendedor_id=vendedor_id, vendedor=vendedor, motivo=motivo)
+    if not no_quadro:
+        # Recuperação (sempre) e ValerIA quando o quadro falhou: o desfecho antigo.
+        _mover_deal(lead_id, *STAGE_QUER_REPOR)
     nota = f"➡️ [TRANSBORDO p/ {vendedor}] {motivo}."
-    if nota_sem_qualificacao:
+    if resumo:
+        nota += f" {resumo}"
+    elif nota_sem_qualificacao:
         nota += " Nenhuma qualificação por conversa — abordar direto."
     anotar(lead_id, conversation_id, nota)
+
+
+def _quadro_habilitado() -> bool:
+    """Kill switch do card no repasse da ValerIA de botões. Ligado por padrão: é o
+    conserto. `VALERIA_REPASSE_CRIA_CARD=off` volta ao comportamento de antes sem deploy."""
+    import os
+    return (os.getenv("VALERIA_REPASSE_CRIA_CARD") or "on").strip().lower() not in (
+        "0", "off", "false")
+
+
+def segmento_do_repasse(lead: dict, ramo: str | None) -> str | None:
+    """Segmento que o repasse grava: o ramo clicado quando ele tem funil de vendedor.
+
+    O clique é mais novo que o `leads.segmento` (o lead de consumo que tocou "Quero em
+    quantidade" virou atacado). Ramo sem funil de vendedor (consumo, entrada) não
+    sobrescreve o que o lead já tem.
+    """
+    do_ramo = normalizar_segmento(ramo)
+    if do_ramo in SEGMENT_HANDOFF_PIPELINE:
+        return do_ramo
+    return segmento_do_lead(lead) or do_ramo
+
+
+def _levar_ao_quadro_do_vendedor(lead: dict, *, segmento: str | None,
+                                 vendedor_id: str | None, vendedor: str,
+                                 motivo: str) -> bool:
+    """Segmento e responsável no lead, e o card no funil do vendedor. Fail-soft.
+
+    A MESMA sequência de `agent/tools.encaminhar_humano` (bloco do `deal_title`):
+    segmento com funil de vendedor move o card aberto (qualquer origem) para lá, senão
+    move o card de landing page, senão cria um; segmento sem funil de vendedor
+    (consumo, nenhum) reaproveita o card aberto ou cria um na categoria. Devolve True
+    quando há card ao final.
+    """
+    if not _quadro_habilitado():
+        return False
+    lead_id = lead["id"]
+    try:
+        responsavel = vendor_user_id_for_segment(segmento) or vendedor_id
+    except Exception:
+        responsavel = vendedor_id
+    campos: dict = {}
+    if segmento and normalizar_segmento(lead.get("segmento")) != segmento:
+        campos["segmento"] = segmento
+    if responsavel and lead.get("assigned_to") != responsavel:
+        campos["assigned_to"] = responsavel
+    if campos:
+        try:
+            update_lead(lead_id, **campos)
+            lead.update(campos)
+        except Exception as exc:
+            logger.error("[BUTTON FLOW] segmento/responsável não gravados no repasse do "
+                         "lead %s (%s): %s", lead_id, campos, exc)
+    try:
+        titulo = f"{vendedor} - {motivo}"
+        if segmento in SEGMENT_HANDOFF_PIPELINE:
+            deal = (move_deal_to_vendor_pipeline(lead_id, segmento, title=titulo)
+                    or move_open_deal_for_handoff(lead_id, title=titulo)
+                    or create_deal(lead_id, title=titulo, category=segmento,
+                                   dedupe_open=True))
+        else:
+            deal = create_deal(lead_id, title=titulo, category=segmento, dedupe_open=True)
+        if responsavel and isinstance(deal, dict):
+            atribuir_vendedor_ao_deal(deal, responsavel)
+        return isinstance(deal, dict)
+    except Exception as exc:
+        logger.error("[BUTTON FLOW] card do repasse não criado p/ lead %s (segmento %s): %s",
+                     lead_id, segmento, exc, exc_info=True)
+        return False
 
 
 def _agendar_contato_do_vendedor(lead: dict, conversation_id: str, *,

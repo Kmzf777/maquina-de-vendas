@@ -86,8 +86,13 @@ from app.agent.tools import (
     SUPERVISOR_PHONE,
 )
 from app.button_flow import config, effects, interativo, valeria_content, valeria_registry as reg
+from app.button_flow import valeria_arvore as arvore
 from app.button_flow import valeria_engine as motor
+from app.button_flow import valeria_entrada_anuncio as entrada_anuncio
 from app.button_flow import valeria_entrada_lp as entrada_lp
+from app.button_flow import valeria_politica as politica
+from app.button_flow import valeria_resumo as resumo_lead
+from app.button_flow import valeria_texto_livre as texto_livre
 from app.button_flow import flows
 from app.button_flow.engine import Clique, Mensagem, Texto, normalizar
 from app.button_flow.runner import (
@@ -484,7 +489,7 @@ def proximo_estado(estado, node: str, marcar_nudge: bool = False) -> dict:
     # F3: o ramo da conversa fica no estado (o terminal não diz ramo, e a reabertura
     # precisa saber de quem é o lead), e quem volta a falar deixa de estar
     # "desqualificado" (o evento em `lead_events` fica como histórico).
-    no = reg.NOS.get(node)
+    no = arvore.NOS_TODOS.get(node)
     if no is not None and no.ramo != "entrada":
         base["ramo"] = no.ramo
     base.pop("desqualificado", None)
@@ -671,9 +676,12 @@ def _carregar_conteudo() -> tuple[dict, dict, str | None, str | None, dict]:
         overrides = {}
     nudge = (overrides.get(reg.CHAVE_NUDGE) or {}).get("corpo")
     rotulo_lista = (overrides.get(reg.CHAVE_ROTULO_LISTA) or {}).get("corpo")
+    # `arvore.nos()`/`terminais()` devolvem o registry de sempre com as chaves
+    # desligadas (padrão); ligadas, a árvore de dezembro/2026. Os overrides de tela
+    # valem por cima das duas.
     return (
-        valeria_content.aplicar(reg.NOS, overrides),
-        valeria_content.aplicar_terminais(reg.TERMINAIS, overrides),
+        valeria_content.aplicar(arvore.nos(), overrides),
+        valeria_content.aplicar_terminais(arvore.terminais(), overrides),
         nudge or None,
         rotulo_lista or None,
         valeria_content.historico_de_rotulos(overrides),
@@ -776,7 +784,8 @@ async def _e_robo_do_lead(lead: dict, conversation_id: str, evento) -> bool:
 
 
 def _decidir(no: str | None, evento, estado, nos: dict, terminais: dict,
-             corpo_nudge: str | None) -> motor.Decisao:
+             corpo_nudge: str | None, *,
+             entrada_do_anuncio: str | None = None) -> motor.Decisao:
     """Decisão do turno, com a exceção do PRIMEIRO CONTATO.
 
     Quem ainda não viu tela nenhuma não está respondendo a botão: rodar o motor
@@ -790,12 +799,15 @@ def _decidir(no: str | None, evento, estado, nos: dict, terminais: dict,
     """
     if no is not None:
         return motor.decidir(no, evento, estado, nos, terminais,
-                             corpo_nudge=corpo_nudge)
+                             corpo_nudge=corpo_nudge,
+                             humano_a_um_toque=arvore.ligada())
     if _e_pedido_de_saida(evento):
         return motor.decidir(reg.NO_ENTRADA, evento, {}, nos, terminais,
                              corpo_nudge=corpo_nudge)
     # Lead de LP: a origem do formulário já disse o ramo (`valeria_entrada_lp`).
     no_lp = estado.get(entrada_lp.CHAVE_ENTRADA) if isinstance(estado, dict) else None
+    # Decisão 18: o anúncio que já diz o ramo entra pela mesma porta da LP.
+    no_lp = no_lp or entrada_do_anuncio
     abertura = entrada_lp.ABERTURA_POR_ENTRADA.get(no_lp) if isinstance(no_lp, str) else None
     if abertura and no_lp in nos:
         return motor.Decisao(
@@ -821,7 +833,9 @@ def _contexto_de_envio(destino: reg.No | None, decisao: motor.Decisao) -> dict:
     que a próxima tela mostra, e o `{prazo}` sai dos dias que o motor acabou de
     agendar.
     """
-    contexto: dict = {}
+    # Política primeiro (mínimo, frete, quando o vendedor chama): marcador sem valor
+    # some com a linha. Corpo que não usa marcador não muda.
+    contexto: dict = dict(politica.contexto())
     if destino is not None and destino.produto:
         contexto["preco"] = preco_do_no(destino)
     prazo = _prazo_humano(decisao.efeitos.recontato_dias)
@@ -856,7 +870,7 @@ async def _enviar(decisao: motor.Decisao, *, lead: dict, conversation: dict,
             resultado = await enviar_no(provider, destino, no, contexto,
                                         corpo=mensagem.corpo,
                                         rotulo_lista=rotulo_lista,
-                                        sem_foto=decisao.marcar_nudge)
+                                        sem_foto=_sem_foto(decisao))
         elif terminal is not None:
             resultado = await enviar_terminal(provider, destino, terminal,
                                               contexto, corpo=mensagem.corpo)
@@ -872,10 +886,15 @@ async def _enviar(decisao: motor.Decisao, *, lead: dict, conversation: dict,
     if resultado is None:
         return
     await _persistir_mensagem(conversation, lead, mensagem, contexto, no, resultado,
-                              sem_foto=decisao.marcar_nudge, terminal=terminal,
+                              sem_foto=_sem_foto(decisao), terminal=terminal,
                               rotulo_lista=rotulo_lista)
     await _enviar_cartao(provider, destino, terminal, channel,
                          conversation=conversation, lead=lead)
+
+
+def _sem_foto(decisao) -> bool:
+    """Reoferta e resposta colada na mesma tela não reenviam a foto do nó."""
+    return bool(decisao.marcar_nudge or getattr(decisao, "sem_foto", False))
 
 
 def _cartao_do_terminal(terminal: reg.Terminal | None,
@@ -1073,19 +1092,48 @@ async def _executar_turno(
     nos, terminais, corpo_nudge, rotulo_lista, rotulos_antigos = (
         await asyncio.to_thread(_carregar_conteudo))
     no = no_atual(estado)
+    if no and no not in nos and no not in terminais and no in arvore.NOS_TODOS:
+        # O lead está numa tela da OUTRA árvore (a chave `VALERIA_ARVORE_DEZ` mudou no
+        # meio do atendimento). Sem isto o motor leria "nó desconhecido" e o mandaria
+        # para T_HUMANO, que é mudo. As telas que faltam entram só para este turno.
+        nos = {**{k: v for k, v in arvore.NOS_TODOS.items() if k not in nos}, **nos}
     # O motor recebe o estado com o histórico de rótulos SOBREPOSTO; `proximo_estado`
     # (abaixo) recebe o estado ORIGINAL, para o histórico não ser espelhado dentro do
     # `flow_state`. Ver `_com_historico`.
-    decisao = _decidir(no, evento, _com_historico(estado, rotulos_antigos),
-                       nos, terminais, corpo_nudge)
+    decisao = _decidir(
+        no, evento, _com_historico(estado, rotulos_antigos), nos, terminais, corpo_nudge,
+        entrada_do_anuncio=(entrada_anuncio.entrada_do_anuncio(lead, texto)
+                            if no is None else None))
 
     if decisao.ignorar:
         logger.info("%s evento ignorado (nó=%s) conv=%s wamid=%s", _LOG,
                     decisao.proximo_no, conversation_id, wamid)
         return
 
+    # Decisão 12: texto livre que ia virar reoferta passa antes pela IA (desligado por
+    # padrão, e mudo enquanto a política da F1 não existir). Ver `valeria_texto_livre`.
+    respondeu_ia = False
+    if _cabe_resposta_da_ia(decisao, evento, estado, texto, message_type):
+        resposta = await texto_livre.responder(
+            texto, ramo=_ramo_do_estado(estado, no), lead_id=lead_id)
+        if resposta:
+            decisao = _com_resposta_da_ia(decisao, resposta, nos)
+            respondeu_ia = True
+
+    # O que o lead respondeu até aqui, com o clique deste turno (decisões 20 e 22).
+    respostas = _respostas_com_o_turno(estado, no, evento, decisao)
+    ramo_do_turno = _ramo_do_turno(estado, no, decisao, nos)
+    resumo = None
+    estados = None
+    if decisao.efeitos.handoff:
+        digitados = await asyncio.to_thread(_textos_digitados, conversation_id)
+        estados = resumo_lead.estados(respostas, decisao.motivo_codigo)
+        resumo = resumo_lead.resumo(respostas, digitados, ramo_do_turno,
+                                    decisao.motivo_codigo) or None
+
     from app.leads.repasse import motivo_do_repasse
-    with motivo_do_repasse(decisao.motivo_codigo if decisao.efeitos.handoff else None):
+    with motivo_do_repasse(decisao.motivo_codigo if decisao.efeitos.handoff else None,
+                           estados):
         avancar = await asyncio.to_thread(
             effects.aplicar, decisao.efeitos, lead=lead,
             conversation_id=conversation_id,
@@ -1095,6 +1143,9 @@ async def _executar_turno(
             # carimbaria "bot de recuperação" num lead que nunca esteve numa onda de
             # recuperação — mentira de auditoria no card mais valioso do funil.
             fluxo=effects.FLUXO_VALERIA,
+            # O ramo vira `leads.segmento` e escolhe o funil do vendedor; o resumo
+            # entra na nota que o João lê (30/11/2026).
+            ramo=ramo_do_turno, resumo=resumo,
         )
     if not avancar:
         # Só o opt-out devolve False. Confirmar "não te mando mais nada" sem ter
@@ -1114,7 +1165,13 @@ async def _executar_turno(
                             ramo=getattr(no_do_clique, "ramo", None))
 
     campos = proximo_estado(estado, decisao.proximo_no,
-                            marcar_nudge=decisao.marcar_nudge)
+                            marcar_nudge=decisao.marcar_nudge and not respondeu_ia)
+    if respostas:
+        campos[resumo_lead.CHAVE] = respostas
+    if respondeu_ia:
+        campos[_CHAVE_RESPOSTAS_IA] = _respostas_ia(estado) + 1
+    # Quem voltou a falar zera os lembretes: a contagem é por parada (decisão 13).
+    campos.pop("lembretes", None)
     if deal and deal.get("stage_id"):
         # Referência do guarda "o vendedor já mexeu no card" no próximo turno.
         # `stage_id` é a ÚNICA coluna de etapa que `get_open_deal` projeta.
@@ -1144,6 +1201,83 @@ async def _desqualificar(lead: dict, conversation: dict, campos: dict, motivo: s
     except Exception as exc:
         logger.warning("%s desqualificação não gravada conv=%s: %s", _LOG,
                        conversation.get("id"), exc)
+
+
+# ── Respostas, ramo e textos do lead (decisões 20 e 22) ─────────────────────
+_CHAVE_RESPOSTAS_IA = "respostas_ia"
+
+
+def _respostas_ia(estado) -> int:
+    valor = estado.get(_CHAVE_RESPOSTAS_IA, 0) if isinstance(estado, dict) else 0
+    return valor if isinstance(valor, int) and not isinstance(valor, bool) else 0
+
+
+def _ramo_do_estado(estado, no: str | None) -> str | None:
+    """Ramo gravado no estado; senão o do nó em que o lead está."""
+    ramo = estado.get("ramo") if isinstance(estado, dict) else None
+    if isinstance(ramo, str) and ramo:
+        return ramo
+    declarado = arvore.NOS_TODOS.get(no or "")
+    return declarado.ramo if declarado is not None and declarado.ramo != "entrada" else None
+
+
+def _ramo_do_turno(estado, no: str | None, decisao, nos: dict) -> str | None:
+    """Ramo no instante do repasse. O clique que muda de ramo (C1 "Quero em
+    quantidade") já vale: o destino, quando é nó, diz o ramo novo."""
+    destino = nos.get(decisao.proximo_no)
+    if destino is not None and destino.ramo != "entrada":
+        return destino.ramo
+    return _ramo_do_estado(estado, no)
+
+
+def _respostas_com_o_turno(estado, no: str | None, evento, decisao) -> list[dict]:
+    """`flow_state.respostas` mais o clique deste turno, se ele casou com um botão."""
+    if not isinstance(evento, Clique) or decisao.marcar_nudge or no is None:
+        return resumo_lead.respostas_do(estado)
+    return resumo_lead.com_resposta(estado, no, evento.payload, evento.titulo)
+
+
+def _textos_digitados(conversation_id: str) -> list[str]:
+    """Últimos textos que o lead DIGITOU nesta conversa (clique não entra). Fail-soft."""
+    try:
+        linhas = (
+            get_supabase().table("messages")
+            .select("content, message_type, metadata, created_at")
+            .eq("conversation_id", conversation_id).eq("role", "user")
+            .order("created_at", desc=True).limit(30).execute().data
+        ) or []
+    except Exception as exc:
+        logger.warning("%s textos do lead não lidos conv=%s: %s", _LOG, conversation_id, exc)
+        return []
+    textos: list[str] = []
+    for linha in reversed(linhas):
+        meta = linha.get("metadata") if isinstance(linha.get("metadata"), dict) else {}
+        conteudo = (linha.get("content") or "").strip()
+        if meta.get("payload") or linha.get("message_type") == "button":
+            continue
+        if not conteudo or conteudo.startswith("["):
+            continue
+        textos.append(conteudo)
+    return textos[-resumo_lead.MAX_DIGITADOS:]
+
+
+def _cabe_resposta_da_ia(decisao, evento, estado, texto: str,
+                         message_type: str | None) -> bool:
+    """Só a REOFERTA comum a um texto digitado, e até o teto por atendimento."""
+    return (decisao.marcar_nudge and not getattr(decisao, "sem_foto", False)
+            and isinstance(evento, Texto) and texto_livre.ligado()
+            and texto_livre.e_pergunta_em_texto(texto, message_type)
+            and _respostas_ia(estado) < texto_livre.TETO_RESPOSTAS)
+
+
+def _com_resposta_da_ia(decisao, resposta: str, nos: dict):
+    """A resposta da IA + a pergunta da tela em que o lead está, com os mesmos botões."""
+    from dataclasses import replace
+    no = nos.get(decisao.proximo_no)
+    pergunta = (no.corpo.strip().split("\n\n")[-1] if no is not None else "").strip()
+    corpo = f"{resposta}\n\n{pergunta}" if pergunta else resposta
+    return replace(decisao, mensagem=Mensagem(corpo=corpo, botoes=decisao.mensagem.botoes),
+                   sem_foto=True)
 
 
 def _rotulo_clicado(evento) -> str:
