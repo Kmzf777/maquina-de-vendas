@@ -12,10 +12,9 @@ Decisões do Rafael (DECISOES.md, 30/11/2026):
   7. prazo do private label: 15 dias úteis, podendo variar;
   27. horário do João: 10h às 16h, de segunda a sexta.
 
-PENDENTE da F1: faixa de preço e lote mínimo do private label (decisão 17). Enquanto
-`FAIXA_PL`/`LOTE_PL` estiverem vazios, as telas P4/P4b seguem com o texto atual. Dá
-para preencher sem deploy pelas variáveis `VALERIA_POLITICA_FAIXA_PL` e
-`VALERIA_POLITICA_LOTE_PL`.
+Private label (decisão 17): lote mínimo de 100 unidades (POLITICA-B2B.md §3). O preço
+"a partir de" sai do catálogo no envio (`valeria_runner.faixa_pl_do_catalogo`); dá para
+fixar os dois sem deploy por `VALERIA_POLITICA_FAIXA_PL` e `VALERIA_POLITICA_LOTE_PL`.
 """
 from __future__ import annotations
 
@@ -25,8 +24,8 @@ from datetime import datetime, timedelta, timezone
 PEDIDO_MINIMO = "R$ 500"
 FRETE = "a partir de R$ 55, calculado pelo João conforme a região e o volume do pedido"
 PRAZO_PL = "15 dias úteis"
-FAIXA_PL = ""
-LOTE_PL = ""
+FAIXA_PL = ""                 # vazio = menor preço de 250 g do catálogo (private label)
+LOTE_PL = "100 unidades"      # POLITICA-B2B.md §3; Microlote também (Rodada 2, N27)
 
 # Horário em que o João responde (decisão 27). Feriado não é tratado.
 JOAO_ABRE = 10

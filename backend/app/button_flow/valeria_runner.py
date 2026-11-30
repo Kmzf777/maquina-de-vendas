@@ -320,8 +320,11 @@ def preco_do_no(no: reg.No) -> str:
         from app.agent.catalog import _fetch_active_products
         from app.agent.catalog import _normalize as _normalizar
         from app.agent.pricing import match_products
+        # O setor é o ramo do nó, salvo nas telas que mostram preço de um setor sem
+        # serem do ramo dele (a NH de quem pede humano: preço do atacado).
+        setor = arvore.SETOR_DO_PRECO.get(no.id, no.ramo)
         do_setor = [p for p in _fetch_active_products()
-                    if _normalizar(p.get("sector")) == no.ramo]
+                    if _normalizar(p.get("sector")) == setor]
         candidatos = match_products(no.produto, do_setor)
     except Exception as exc:
         logger.warning("%s catálogo indisponível p/ %r — sem preço: %s",
@@ -343,6 +346,31 @@ def preco_do_no(no: reg.No) -> str:
             return ""
         return (preco or "").strip()
     return _faixa_a_partir_de(no.produto, candidatos)
+
+
+def faixa_pl_do_catalogo() -> str:
+    """"a partir de R$ X o pacote de 250 g" pelo menor preço de 250 g do private label.
+
+    Decisão 17. Do catálogo, e não de número escrito no código: preço no texto
+    envelhece em silêncio. Catálogo fora ou preço ilegível devolve "" (a linha some).
+    """
+    try:
+        from app.agent.catalog import _fetch_active_products
+        from app.agent.catalog import _normalize as _normalizar
+        from app.agent.pricing import parse_brl
+        candidatos = [
+            p for p in _fetch_active_products()
+            if _normalizar(p.get("sector")) == "private_label"
+            and "250" in (p.get("name") or "")
+            and isinstance(p.get("price_formatted"), str)
+        ]
+        if not candidatos:
+            return ""
+        menor = min(candidatos, key=lambda p: parse_brl(p["price_formatted"]))
+        return f"{PREFIXO_FAIXA} {menor['price_formatted'].strip()} o pacote de 250 g"
+    except Exception as exc:
+        logger.warning("%s faixa de preço do private label indisponível: %s", _LOG, exc)
+        return ""
 
 
 def _prazo_humano(dias: int | None) -> str:
@@ -800,7 +828,8 @@ def _decidir(no: str | None, evento, estado, nos: dict, terminais: dict,
     if no is not None:
         return motor.decidir(no, evento, estado, nos, terminais,
                              corpo_nudge=corpo_nudge,
-                             humano_a_um_toque=arvore.ligada())
+                             humano_a_um_toque=arvore.ligada(),
+                             tela_de_preco=arvore.tela_de_preco)
     if _e_pedido_de_saida(evento):
         return motor.decidir(reg.NO_ENTRADA, evento, {}, nos, terminais,
                              corpo_nudge=corpo_nudge)
@@ -836,6 +865,9 @@ def _contexto_de_envio(destino: reg.No | None, decisao: motor.Decisao) -> dict:
     # Política primeiro (mínimo, frete, quando o vendedor chama): marcador sem valor
     # some com a linha. Corpo que não usa marcador não muda.
     contexto: dict = dict(politica.contexto())
+    if (destino is not None and "{faixa_pl}" in (destino.corpo or "")
+            and not contexto.get("faixa_pl")):
+        contexto["faixa_pl"] = faixa_pl_do_catalogo()
     if destino is not None and destino.produto:
         contexto["preco"] = preco_do_no(destino)
     prazo = _prazo_humano(decisao.efeitos.recontato_dias)
@@ -1232,6 +1264,11 @@ def _ramo_do_turno(estado, no: str | None, decisao, nos: dict) -> str | None:
 
 def _respostas_com_o_turno(estado, no: str | None, evento, decisao) -> list[dict]:
     """`flow_state.respostas` mais o clique deste turno, se ele casou com um botão."""
+    if getattr(decisao, "pediu_humano", False) and no is not None:
+        # Digitou pedindo gente e foi levado à tela de preço (N38): a marca fica nas
+        # respostas para o repasse sair como "pediu humano".
+        return resumo_lead.com_resposta(estado, f"{no}:texto", resumo_lead.ID_PEDIU_HUMANO,
+                                        "pediu atendente por texto")
     if not isinstance(evento, Clique) or decisao.marcar_nudge or no is None:
         return resumo_lead.respostas_do(estado)
     return resumo_lead.com_resposta(estado, no, evento.payload, evento.titulo)

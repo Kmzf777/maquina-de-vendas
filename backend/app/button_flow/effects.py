@@ -590,6 +590,12 @@ def _aplicar_handoff(lead: dict, conversation_id: str, *,
         if _estados is not None:
             carimbo["qualificado_regra"] = bool(_estados.get("qualificado"))
             carimbo["pediu_humano"] = bool(_estados.get("pediu_humano"))
+            if _estados.get("qualificado") and isinstance(_estados.get("criterios"), dict):
+                gravar_qualificacao(lead, {
+                    "at": carimbo["at"],
+                    "segmento": segmento,
+                    "criterios": _estados["criterios"],
+                })
     except Exception as exc:
         logger.warning("[BUTTON FLOW] estados do repasse não lidos p/ lead %s: %s",
                        lead_id, exc)
@@ -626,6 +632,29 @@ def _quadro_habilitado() -> bool:
     import os
     return (os.getenv("VALERIA_REPASSE_CRIA_CARD") or "on").strip().lower() not in (
         "0", "off", "false")
+
+
+# Funil do card de quem pede gente sem ter escolhido ramo (Rodada 2, N4).
+FUNIL_DE_QUEM_PEDE_HUMANO = "atacado"
+
+
+def _vai_para_o_joao(vendedor: str | None) -> bool:
+    return "arthur" not in (vendedor or "").lower()
+
+
+def gravar_qualificacao(lead: dict, qualificacao: dict | None) -> bool:
+    """Carimbo `leads.metadata.qualificacao` (decisão 22), lido pela varredura de conversões.
+
+    Contrato com a F6 (`conversions/eligibility.qualificacao_at`): `{"at", "segmento",
+    "criterios": {tipo_negocio, pedido_500, preco_ok, prazo, cnpj_ou_mei}}`, gravado UMA
+    vez, só quando a regra fechou. `at` nunca é regravado.
+    """
+    if not isinstance(qualificacao, dict) or not qualificacao.get("criterios"):
+        return False
+    if isinstance((lead.get("metadata") or {}).get("qualificacao"), dict):
+        return False
+    return atualizar_metadata(lead, {"qualificacao": qualificacao},
+                              rotulo="metadata.qualificacao")
 
 
 def segmento_do_repasse(lead: dict, ramo: str | None) -> str | None:
@@ -678,6 +707,17 @@ def _levar_ao_quadro_do_vendedor(lead: dict, *, segmento: str | None,
                     or move_open_deal_for_handoff(lead_id, title=titulo)
                     or create_deal(lead_id, title=titulo, category=segmento,
                                    dedupe_open=True))
+        elif _vai_para_o_joao(vendedor):
+            # Rodada 2, N4 (30/11/2026): quem chega ao João sem ramo com funil de
+            # vendedor (dúvida do consumo, "atendente" no menu) também aparece no quadro
+            # dele, em "João - Atacado". O `leads.segmento` NÃO vira atacado: o lead não
+            # disse isso, e gravá-lo inflaria o funil B2B e o sinal de anúncio.
+            titulo = f"{titulo} (pediu humano, sem ramo)"
+            deal = (move_deal_to_vendor_pipeline(lead_id, FUNIL_DE_QUEM_PEDE_HUMANO,
+                                                 title=titulo)
+                    or create_deal(lead_id, title=titulo, dedupe_open=True,
+                                   pipeline_name=SEGMENT_HANDOFF_PIPELINE[
+                                       FUNIL_DE_QUEM_PEDE_HUMANO]))
         else:
             deal = create_deal(lead_id, title=titulo, category=segmento, dedupe_open=True)
         if responsavel and isinstance(deal, dict):

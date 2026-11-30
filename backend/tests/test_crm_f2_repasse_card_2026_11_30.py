@@ -109,12 +109,27 @@ def test_ramo_clicado_vence_o_segmento_antigo_do_lead(lead):
     assert _colunas(m)["segmento"] == "atacado"
 
 
-def test_duvida_do_consumo_mantem_o_segmento_e_cria_card_na_categoria(lead):
+def test_quem_pede_humano_sem_ramo_vai_para_joao_atacado_sem_virar_atacado(lead):
+    """Rodada 2, N4: card em "João - Atacado"; `leads.segmento` não vira atacado."""
     with _crm() as m:
         _repassar(lead, ramo="consumo")
-    m.mover_vendedor.assert_not_called()
-    assert m.criar_card.call_args.kwargs["category"] == "consumo"
+    assert m.mover_vendedor.call_args.args[:2] == ("lead-1", "atacado")
+    assert "pediu humano" in m.mover_vendedor.call_args.kwargs["title"]
+    assert m.criar_card.call_args.kwargs["pipeline_name"] == "João - Atacado"
     assert _colunas(m)["segmento"] == "consumo"
+    with _crm() as m:
+        _repassar(lead, ramo=None)
+    assert m.mover_vendedor.call_args.args[:2] == ("lead-1", "atacado")
+
+
+def test_exportacao_sem_segmento_nao_cai_no_funil_do_joao(lead):
+    assert effects._vai_para_o_joao("João Brás") is True
+    assert effects._vai_para_o_joao("Arthur") is False
+    with _crm() as m, patch("app.leads.repasse.vendedor_do_repasse",
+                            return_value=(None, "Arthur")):
+        effects.aplicar(Efeitos(handoff=True, vendedor="Arthur"), lead=lead,
+                        conversation_id="c1", fluxo=effects.FLUXO_VALERIA, ramo=None)
+    m.mover_vendedor.assert_not_called()
 
 
 def test_falha_ao_criar_card_nao_derruba_o_repasse_e_cai_no_desfecho_antigo(lead):
@@ -174,6 +189,34 @@ def test_estados_do_runner_vao_para_o_carimbo_do_lead(lead):
             _repassar(lead, ramo="atacado")
     assert lead["metadata"]["handoff"]["qualificado_regra"] is True
     assert lead["metadata"]["handoff"]["pediu_humano"] is False
+    assert "qualificacao" not in lead["metadata"]      # sem critérios, sem carimbo
+
+
+CRITERIOS = {"tipo_negocio": "Cafeteria", "pedido_500": True, "preco_ok": True,
+             "prazo": "Próximos 15 dias", "cnpj_ou_mei": True}
+
+
+def test_carimbo_de_qualificacao_no_formato_da_f6_e_gravado_uma_vez(lead):
+    estados = {"qualificado": True, "pediu_humano": False, "criterios": CRITERIOS}
+    with _crm():
+        with repasse.motivo_do_repasse("fim_dos_botoes", estados):
+            _repassar(lead, ramo="atacado")
+    q = lead["metadata"]["qualificacao"]
+    assert q["segmento"] == "atacado" and q["criterios"] == CRITERIOS
+    assert q["at"] == lead["metadata"]["handoff"]["at"]
+    primeiro = q["at"]
+    with _crm():
+        with repasse.motivo_do_repasse("fim_dos_botoes", estados):
+            _repassar(lead, ramo="atacado")
+    assert lead["metadata"]["qualificacao"]["at"] == primeiro
+
+
+def test_pediu_humano_sem_fechar_a_regra_nao_ganha_carimbo(lead):
+    with _crm():
+        with repasse.motivo_do_repasse("pediu_vendedor",
+                                       {"qualificado": False, "pediu_humano": True}):
+            _repassar(lead, ramo="atacado")
+    assert "qualificacao" not in lead["metadata"]
 
 
 def _registrar(estados, monkeypatch, *, flag: str | None = None):

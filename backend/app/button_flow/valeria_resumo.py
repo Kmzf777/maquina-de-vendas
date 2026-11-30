@@ -36,7 +36,10 @@ _RAMO_HUMANO = {"atacado": "atacado", "private_label": "marca própria",
 _PRAZO_COM_DATA = {"dias15", "mes", "dias30", "meses23"}
 _ACEITOU_OFERTA = {("NP", "serve"), ("N5", "sim"), ("N5b", "sim"), ("B3", "sim"),
                    ("P4", "sim"), ("P4b", "sim")}
-_PEDE_HUMANO = {"pessoa", "duvida"}
+# Marca gravada nas respostas quando o lead DIGITOU pedindo gente e foi levado antes à
+# tela de preço (Rodada 2, N38).
+ID_PEDIU_HUMANO = "pediu_humano"
+_PEDE_HUMANO = {"pessoa", "duvida", "falar_joao", ID_PEDIU_HUMANO}
 _MOTIVOS_PEDIU_HUMANO = {"pediu_vendedor", "ruido"}
 
 
@@ -79,16 +82,46 @@ def qualifica(respostas: list[dict]) -> bool:
 
 
 def pediu_humano(respostas: list[dict], motivo_codigo: str | None) -> bool:
-    """Chegou ao vendedor pedindo gente (botão ou texto), e não pelo fim do fluxo."""
+    """Pediu gente em algum momento (botão ou texto), e não só chegou ao fim do fluxo.
+
+    Vale para quem pediu e passou antes pela tela de preço (Rodada 2, N38): a marca
+    `ID_PEDIU_HUMANO` fica nas respostas quando o texto "atendente" o levou até lá.
+    """
     if motivo_codigo in _MOTIVOS_PEDIU_HUMANO:
         return True
-    return bool(respostas) and respostas[-1].get("id") in _PEDE_HUMANO
+    return any(r.get("id") in _PEDE_HUMANO for r in respostas)
+
+
+def criterios(respostas: list[dict]) -> dict | None:
+    """Os critérios da decisão 22 que o lead cumpriu, ou None se a regra não fechou.
+
+    Forma combinada com a F6 (`leads.metadata.qualificacao.criterios`). `cnpj_ou_mei`
+    só existe no atacado: brinde passa com CPF (decisão 9) e o private label não
+    pergunta CNPJ (Rodada 2, N23); nos dois a chave fica None.
+    """
+    if not qualifica(respostas):
+        return None
+    m = _mapa(respostas)
+    rotulo = {r["no"]: (r.get("rotulo") or r["id"]) for r in respostas}
+    if "B1" in m:
+        tipo, prazo, cnpj = "brinde", rotulo.get("B2"), None
+    elif "P1" in m and "N1" not in m:
+        tipo, prazo, cnpj = f"marca própria: {rotulo.get('P1')}", rotulo.get("P3"), None
+    else:
+        tipo, prazo, cnpj = rotulo.get("N1"), rotulo.get("N4"), True
+    return {"tipo_negocio": tipo, "pedido_500": True, "preco_ok": True,
+            "prazo": prazo, "cnpj_ou_mei": cnpj}
 
 
 def estados(respostas: list[dict], motivo_codigo: str | None) -> dict:
-    """`{"qualificado": bool, "pediu_humano": bool}` para o evento `repasse`."""
-    return {"qualificado": qualifica(respostas),
-            "pediu_humano": pediu_humano(respostas, motivo_codigo)}
+    """`{"qualificado", "pediu_humano"}` para o evento `repasse`; com `criterios`
+    quando a regra fechou (vira o carimbo `metadata.qualificacao`)."""
+    saida = {"qualificado": qualifica(respostas),
+             "pediu_humano": pediu_humano(respostas, motivo_codigo)}
+    detalhe = criterios(respostas)
+    if detalhe:
+        saida["criterios"] = detalhe
+    return saida
 
 
 def resumo(respostas: list[dict], digitados: list[str] | None = None,

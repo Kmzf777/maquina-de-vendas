@@ -42,6 +42,8 @@ class Decisao(DecisaoBase):
     # Reenvio da MESMA tela com outro corpo que não é nudge (resposta a "é robô?",
     # resposta da IA a texto livre): a foto do nó não sai de novo.
     sem_foto: bool = False
+    # O lead DIGITOU pedindo gente e foi levado à tela de preço (N38).
+    pediu_humano: bool = False
 
 
 # ── Decisão 21 (30/11/2026): humano a um toque, e nunca negar que é automático ──
@@ -111,6 +113,7 @@ def decidir(
     *,
     corpo_nudge: str | None = None,
     humano_a_um_toque: bool = False,
+    tela_de_preco=None,
 ) -> Decisao:
     """Próximo passo do fluxo. Pura: mesma entrada, mesma saída, sempre.
 
@@ -198,6 +201,12 @@ def decidir(
 
     if humano_a_um_toque and isinstance(evento, Texto):
         if pede_humano(evento.conteudo):
+            # Rodada 2, N38: quem ainda não viu preço passa antes pela tela de preço do
+            # caminho dele, que tem o botão do vendedor (dois toques). `pediu_humano`
+            # faz o runner marcar o pedido nas respostas.
+            antes = tela_de_preco(no_atual, est) if tela_de_preco else None
+            if antes and antes != no_atual and antes in nos:
+                return replace(_ir_para(antes, nos, terminais), pediu_humano=True)
             return replace(_ir_para(_handoff_do_ramo(no_atual, est, nos), nos, terminais),
                            motivo_codigo="pediu_vendedor")
         if botoes and pergunta_se_e_robo(evento.conteudo) and _nudges(est) < reg.TETO_NUDGES:

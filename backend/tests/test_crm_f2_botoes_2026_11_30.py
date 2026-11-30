@@ -94,15 +94,22 @@ def test_atacado_mostra_preco_minimo_e_frete_na_segunda_tela(dez):
     np_ = dez["NP"]
     assert all(m in np_.corpo for m in ("{preco}", "{minimo}", "{frete}"))
     assert {b.id: b.destino for b in np_.botoes} == {
-        "serve": "N2", "pessoa": "T_HANDOFF", "nao_agora": "T_ADIAR"}
+        "serve": "N2", "falar_joao": "T_HANDOFF", "nao_agora": "T_ADIAR"}
     texto = runner._resolver(np_.corpo, {**politica.contexto(), "preco": "R$ 28,70"})
     assert "R$ 500" in texto and "a partir de R$ 55" in texto and "{" not in texto
 
 
 def test_menu_ganha_brinde_e_humano_a_um_toque(dez):
     menu = {b.id: b.destino for b in dez["N0"].botoes}
-    assert menu["brinde"] == "B1" and menu["pessoa"] == "T_HANDOFF"
+    # N38: quem pede gente no menu passa antes pela tela de preço (dois toques).
+    assert menu["brinde"] == "B1" and menu["pessoa"] == "NH"
     assert dez["N0"].tela == "lista"
+    nh = dez["NH"]
+    assert {b.id: b.destino for b in nh.botoes} == {"falar_joao": "T_HANDOFF",
+                                                    "nao_agora": "T_ADIAR"}
+    assert all(m in nh.corpo for m in ("{preco}", "{minimo}", "{frete}"))
+    assert nh.ramo == "entrada"      # passar por aqui não faz do lead um lead de atacado
+    assert {b.id: b.destino for b in dez["C1"].botoes}["duvida"] == "NH"
 
 
 def test_brinde_nao_pergunta_cnpj_e_termina_no_joao(dez):
@@ -113,14 +120,83 @@ def test_brinde_nao_pergunta_cnpj_e_termina_no_joao(dez):
     assert "CPF" in dez["B1"].corpo
 
 
-def test_private_label_so_troca_a_linha_quando_a_politica_traz_os_dois_numeros(dez, monkeypatch):
-    assert dez["P4"].corpo == reg.NOS["P4"].corpo        # faixa pendente da F1
-    monkeypatch.setenv("VALERIA_POLITICA_FAIXA_PL", "R$ 22 a R$ 30")
-    monkeypatch.setenv("VALERIA_POLITICA_LOTE_PL", "100 pacotes")
-    p4 = arvore.nos()["P4"]
-    texto = runner._resolver(p4.corpo, politica.contexto())
-    assert "R$ 22 a R$ 30" in texto and "100 pacotes" in texto
-    assert "sai do catálogo" not in texto
+def test_private_label_mostra_preco_do_catalogo_e_lote_minimo(dez, monkeypatch):
+    produtos = [
+        {"sector": "Private Label", "name": "PL 250g embalagem nossa", "price_formatted": "R$ 26,70"},
+        {"sector": "Private Label", "name": "PL 250g embalagem do cliente", "price_formatted": "R$ 25,70"},
+        {"sector": "Private Label", "name": "PL 500g", "price_formatted": "R$ 47,70"},
+        {"sector": "Atacado", "name": "Clássico 250g", "price_formatted": "R$ 28,70"},
+    ]
+    monkeypatch.setattr("app.agent.catalog._fetch_active_products", lambda: produtos)
+    assert runner.faixa_pl_do_catalogo() == "a partir de R$ 25,70 o pacote de 250 g"
+    p4 = dez["P4"]
+    texto = runner._resolver(p4.corpo, runner._contexto_de_envio(p4, motor.Decisao(proximo_no="P4")))
+    assert "a partir de R$ 25,70 o pacote de 250 g, em lote mínimo de 100 unidades." in texto
+    assert "sai do catálogo" not in texto and "{" not in texto
+
+
+def test_private_label_sem_catalogo_corta_a_linha_de_preco(dez, monkeypatch):
+    def _fora():
+        raise RuntimeError("catálogo fora")
+    monkeypatch.setattr("app.agent.catalog._fetch_active_products", _fora)
+    p4 = dez["P4"]
+    texto = runner._resolver(p4.corpo, runner._contexto_de_envio(p4, motor.Decisao(proximo_no="P4")))
+    assert "lote mínimo" not in texto and "{" not in texto
+    assert texto.endswith("gostaria de ser encaminhado ao vendedor?")
+
+
+# ── Quem pede humano antes de ver preço (Rodada 2, N38 e N4) ────────────────
+@pytest.mark.parametrize("no,estado,esperado", [
+    ("N0", {}, "NH"),                                         # sem ramo
+    ("C1", {"ramo": "consumo"}, "NH"),
+    ("N1", {"ramo": "atacado"}, "NP"),
+    ("P2", {"ramo": "private_label"}, "P4"),
+    ("B1", {"ramo": "atacado"}, "B3"),
+    ("E2", {"ramo": "exportacao"}, None),                     # Arthur: sem preço a mostrar
+    ("N5", {"ramo": "atacado"}, None),                        # já está vendo preço
+    ("N3", {"ramo": "atacado", "respostas": [{"no": "NP", "id": "serve"}]}, None),
+])
+def test_tela_de_preco_de_quem_pede_humano(no, estado, esperado):
+    assert arvore.tela_de_preco(no, estado) == esperado
+
+
+def test_texto_atendente_antes_do_preco_mostra_o_preco_e_nao_repassa(dez):
+    d = motor.decidir("P2", Texto("quero falar com atendente"), {"ramo": "private_label"},
+                      dez, reg.TERMINAIS, humano_a_um_toque=True,
+                      tela_de_preco=arvore.tela_de_preco)
+    assert d.proximo_no == "P4" and d.pediu_humano is True
+    assert d.efeitos.handoff is False and d.marcar_nudge is False
+
+
+def test_texto_atendente_depois_do_preco_vai_direto_ao_vendedor(dez):
+    d = motor.decidir("N5", Texto("quero falar com atendente"), {"ramo": "atacado"},
+                      dez, reg.TERMINAIS, humano_a_um_toque=True,
+                      tela_de_preco=arvore.tela_de_preco)
+    assert d.proximo_no == "T_HANDOFF" and d.motivo_codigo == "pediu_vendedor"
+
+
+@pytest.mark.asyncio
+async def test_pessoa_no_menu_em_dois_toques_chega_ao_joao_sem_virar_atacado(v1, monkeypatch):
+    monkeypatch.setenv(arvore.CHAVE_ENV, "on")
+    estado = await v1("Falar com uma pessoa", payload="pessoa", no="N0")
+    assert estado["node"] == "NH" and "ramo" not in estado
+    assert v1.registro["efeitos"] == [] or v1.registro["efeitos"][-1].handoff is False
+    estado = await v1("Falar com o João", payload="falar_joao")
+    assert estado["node"] == "T_HANDOFF"
+    assert v1.chamadas[-1]["ramo"] is None            # effects põe o card em João - Atacado
+    assert v1.estados[-1] == {"qualificado": False, "pediu_humano": True}
+
+
+@pytest.mark.asyncio
+async def test_atendente_digitado_no_private_label_fica_marcado_ate_o_repasse(v1, monkeypatch):
+    monkeypatch.setenv(arvore.CHAVE_ENV, "on")
+    v1.conversa["flow_state"] = {"flow": reg.FLOW_ID, "node": "P2", "nudges": 0,
+                                 "ramo": "private_label"}
+    estado = await v1("quero falar com um atendente")
+    assert estado["node"] == "P4" and estado["nudges"] == 0
+    estado = await v1("Sim, quero falar", payload="sim")
+    assert estado["node"] == "T_HANDOFF_PL"
+    assert v1.estados[-1]["pediu_humano"] is True and v1.estados[-1]["qualificado"] is False
 
 
 @pytest.mark.asyncio
@@ -138,7 +214,10 @@ async def test_arvore_dez_atacado_passa_pela_tela_de_preco_e_qualifica(v1, monke
     await t("Este mês ou o outro", payload="mes")
     estado = await t("Sim, quero falar", payload="sim")
     assert estado["node"] == "T_HANDOFF"
-    assert t.estados[-1] == {"qualificado": True, "pediu_humano": False}
+    assert t.estados[-1]["qualificado"] is True and t.estados[-1]["pediu_humano"] is False
+    assert t.estados[-1]["criterios"] == {
+        "tipo_negocio": "Cafeteria", "pedido_500": True, "preco_ok": True,
+        "prazo": "Este mês ou o outro", "cnpj_ou_mei": True}
     assert "Preço e mínimo: Serve pra mim" in t.chamadas[-1]["resumo"]
 
 
@@ -155,19 +234,6 @@ async def test_arvore_dez_brinde_chega_ao_joao_como_atacado_sem_cnpj(v1, monkeyp
     assert estado["node"] == "T_HANDOFF"
     assert t.chamadas[-1]["ramo"] == "atacado"
     assert t.estados[-1]["qualificado"] is True
-
-
-@pytest.mark.asyncio
-async def test_arvore_dez_pessoa_no_menu_e_texto_atendente_passam_marcados(v1, monkeypatch):
-    monkeypatch.setenv(arvore.CHAVE_ENV, "on")
-    estado = await v1("Falar com uma pessoa", payload="pessoa", no="N0")
-    assert estado["node"] == "T_HANDOFF"
-    assert v1.estados[-1] == {"qualificado": False, "pediu_humano": True}
-    v1.conversa["flow_state"] = {"flow": reg.FLOW_ID, "node": "P2", "nudges": 0,
-                                 "ramo": "private_label"}
-    estado = await v1("quero falar com um atendente")
-    assert estado["node"] == "T_HANDOFF_PL" and v1.codigos[-1] == "pediu_vendedor"
-    assert v1.estados[-1]["pediu_humano"] is True
 
 
 @pytest.mark.asyncio
@@ -219,8 +285,9 @@ def _r(*pares):
 def test_atacado_completo_com_cnpj_e_prazo_qualifica():
     r = _r(("N1", "cafeteria"), ("NP", "serve"), ("N2", "ate100"), ("NC", "mei"),
            ("N3", "trocar"), ("N4", "dias15"), ("N5", "sim"))
-    assert resumo_lead.estados(r, "fim_dos_botoes") == {"qualificado": True,
-                                                        "pediu_humano": False}
+    e = resumo_lead.estados(r, "fim_dos_botoes")
+    assert e["qualificado"] is True and e["pediu_humano"] is False
+    assert e["criterios"]["cnpj_ou_mei"] is True
 
 
 @pytest.mark.parametrize("falta", [("N4", "sem_data"), ("NC", "sem_cnpj")])
@@ -231,7 +298,13 @@ def test_sem_prazo_com_data_ou_sem_cnpj_e_repassado_mas_nao_qualificado(falta):
 
 
 def test_brinde_qualifica_sem_cnpj():
-    assert resumo_lead.qualifica(_r(("B1", "ate200"), ("B2", "mes"), ("B3", "sim"))) is True
+    r = _r(("B1", "ate200"), ("B2", "mes"), ("B3", "sim"))
+    assert resumo_lead.qualifica(r) is True
+    # Contrato com a F6: no brinde e no private label a chave fica None (não se aplica).
+    assert resumo_lead.criterios(r)["cnpj_ou_mei"] is None
+    pl = _r(("P1", "tenho_marca"), ("P2", "ate500"), ("P3", "dias30"), ("P4", "sim"))
+    assert resumo_lead.criterios(pl)["cnpj_ou_mei"] is None
+    assert resumo_lead.criterios(_r(("N1", "cafeteria"))) is None
 
 
 def test_marca_propria_qualifica_com_lote_prazo_e_aceite():
@@ -280,7 +353,7 @@ async def test_turnos_guardam_as_respostas_e_o_repasse_leva_ramo_resumo_e_estado
     assert kw["ramo"] == "atacado"
     assert "Negócio: Cafeteria" in kw["resumo"] and "quanto custa o kg?" in kw["resumo"]
     assert "QUALIFICADO pela regra" in kw["resumo"]
-    assert t.estados[-1] == {"qualificado": True, "pediu_humano": False}
+    assert t.estados[-1]["qualificado"] is True and t.estados[-1]["pediu_humano"] is False
 
 
 @pytest.mark.asyncio

@@ -52,10 +52,37 @@ _NP = reg.No(
     produto="Clássico 250g",
     botoes=(
         reg.Botao("serve", "Serve pra mim", "N2"),
-        reg.Botao("pessoa", "Falar com uma pessoa", "T_HANDOFF"),
+        reg.Botao("falar_joao", "Falar com o João", "T_HANDOFF"),
         reg.Botao("nao_agora", "Não agora", "T_ADIAR"),
     ),
 )
+
+# Rodada 2, N38 e N4 (30/11/2026): quem pede humano ANTES de ver preço recebe na hora
+# preço, mínimo e frete e, logo abaixo, o botão "Falar com o João" (dois toques). Vale
+# para quem pede sem ter escolhido ramo: linha "Falar com uma pessoa" do menu, "Tenho
+# uma dúvida" do consumo e o texto "atendente" digitado no menu.
+# `ramo="entrada"` de propósito: passar por aqui NÃO faz do lead um lead de atacado. O
+# card dele vai para "João - Atacado" por outra regra (`effects`, N4), sem gravar
+# `leads.segmento`.
+_NH = reg.No(
+    id="NH", rotulo_interno="NH · Pediu humano: preço antes", tela="botoes", ramo="entrada",
+    corpo=(
+        "claro! já te deixo com o João, nosso vendedor.\n\n"
+        "pra você já ir sabendo: no atacado o Clássico 250g gira em torno de {preco} a "
+        "unidade.\n\n"
+        "o pedido mínimo é de {minimo}.\n\n"
+        "o frete é {frete}.\n\n"
+        "é só tocar aqui embaixo 👇"
+    ),
+    produto="Clássico 250g",
+    botoes=(
+        reg.Botao("falar_joao", "Falar com o João", "T_HANDOFF"),
+        reg.Botao("nao_agora", "Não agora", "T_ADIAR"),
+    ),
+)
+# O preço da NH é o do ATACADO, mas o nó não é do ramo: quem resolve `{preco}` precisa
+# saber em que setor do catálogo procurar.
+SETOR_DO_PRECO = {"NH": "atacado"}
 
 _B1 = reg.No(
     id="B1", rotulo_interno="B1 · Brinde: quantidade", tela="botoes", ramo="atacado",
@@ -98,12 +125,17 @@ _B3 = reg.No(
 
 # Linha do P4/P4b que a faixa de preço substitui (decisão 17).
 _LINHA_PL_ANTIGA = "o valor por pacote sai do catálogo, conforme o lote."
-_LINHA_PL_NOVA = "o pacote fica na faixa de {faixa_pl}, com lote mínimo de {lote_pl}."
+_LINHA_PL_NOVA = "{faixa_pl}, em lote mínimo de {lote_pl}."
 
 
 def _com_faixa_pl(no: reg.No) -> reg.No:
-    """P4/P4b com faixa e lote, só quando a política trouxer os DOIS números."""
-    if not (politica.faixa_pl() and politica.lote_pl()):
+    """P4/P4b com preço e lote mínimo (decisão 17).
+
+    O lote vem da política (100 unidades). O preço (`{faixa_pl}`) é resolvido no envio:
+    da variável `VALERIA_POLITICA_FAIXA_PL` ou, sem ela, do menor preço de 250 g do
+    setor private label no catálogo. Sem preço a linha inteira some.
+    """
+    if not politica.lote_pl():
         return no
     return replace(no, corpo=no.corpo.replace(_LINHA_PL_ANTIGA, _LINHA_PL_NOVA))
 
@@ -119,14 +151,19 @@ def _nos_dez() -> dict[str, reg.No]:
                   descricao="presente de empresa, evento, fim de ano"),
         por_id["consumo"],
         por_id["exportacao"],
-        reg.Botao("pessoa", "Falar com uma pessoa", "T_HANDOFF",
+        reg.Botao("pessoa", "Falar com uma pessoa", "NH",
                   descricao="um vendedor te chama"),
     )
+    c1 = base["C1"]
     return {
         **base,
         "N0": replace(n0, botoes=menu),
         "N1": replace(base["N1"], botoes=_para(base["N1"].botoes, "NP")),
         "NP": _NP,
+        "NH": _NH,
+        # "Tenho uma dúvida" do consumo também passa pela tela de preço (N38).
+        "C1": replace(c1, botoes=tuple(
+            replace(b, destino="NH") if b.id == "duvida" else b for b in c1.botoes)),
         "B1": _B1, "B2": _B2, "B3": _B3,
         "P4": _com_faixa_pl(base["P4"]),
         "P4b": _com_faixa_pl(base["P4b"]),
@@ -163,10 +200,36 @@ def terminais() -> dict[str, reg.Terminal]:
 
 # União das duas árvores: quem lê "que nó é este?" fora do turno (varreduras, ramo do
 # estado) precisa achar o nó mesmo depois de a chave mudar no meio de um atendimento.
-NOS_TODOS: dict[str, reg.No] = {**reg.NOS, "NP": _NP, "B1": _B1, "B2": _B2, "B3": _B3}
+NOS_TODOS: dict[str, reg.No] = {**reg.NOS, "NP": _NP, "NH": _NH,
+                                "B1": _B1, "B2": _B2, "B3": _B3}
 
 # Telas em que o lead já viu preço (para "sumiu antes/depois do preço").
-NOS_COM_PRECO = reg.NOS_COM_PRECO | {"NP", "B3"}
+NOS_COM_PRECO = reg.NOS_COM_PRECO | {"NP", "NH", "B3"}
+
+
+def tela_de_preco(no_atual: str, estado: dict | None) -> str | None:
+    """Para onde vai quem DIGITA pedindo gente (N38), ou None para o repasse direto.
+
+    Quem já viu preço (está numa tela de preço ou passou por uma) vai direto ao
+    vendedor. Quem não viu passa antes pela tela de preço do caminho em que está:
+    atacado → NP, brinde → B3, private label → P4 (a oferta já tem "Sim, quero falar"),
+    sem ramo ou consumo → NH. Exportação vai direto ao Arthur: não há preço a mostrar.
+    """
+    est = estado if isinstance(estado, dict) else {}
+    respondidos = {r.get("no") for r in est.get("respostas") or [] if isinstance(r, dict)}
+    if no_atual in NOS_COM_PRECO or respondidos & NOS_COM_PRECO:
+        return None
+    no = NOS_TODOS.get(no_atual)
+    ramo = est.get("ramo") or (no.ramo if no is not None else None)
+    if ramo == "exportacao":
+        return None
+    if no_atual in ("B1", "B2") or "B1" in respondidos:
+        return "B3"
+    if ramo == "atacado":
+        return "NP"
+    if ramo == "private_label":
+        return "P4"
+    return "NH"
 
 # Telas de OFERTA: preço ou proposta + "gostaria de ser encaminhado?". Quem para aqui
 # de 2 a 22 h vai ao vendedor com card (decisão 14). A NP fica de fora de propósito: é a
