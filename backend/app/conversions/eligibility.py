@@ -166,16 +166,12 @@ _SEGMENTOS_REAIS = ("atacado", "private_label", "consumo", "exportacao")
 REGRA_REPASSE = "repasse"
 REGRA_DECISAO22 = "decisao22"
 
-# Critérios da decisão 22. `cnpj_ou_mei` só é exigido de quem vai revender: brinde passa com CPF
-# (decisão 9), e quem grava o carimbo deixa a chave ausente ou null nesse caso.
-CRITERIOS_QUALIFICACAO = ("tipo_negocio", "pedido_500", "preco_ok", "prazo", "cnpj_ou_mei")
-
-
 def qualified_rule() -> str:
     """`CONVERSIONS_QUALIFIED_RULE`: `repasse` (padrão, o comportamento de antes: todo repasse é
-    "qualificado") ou `decisao22` (só quem tem o carimbo `metadata.qualificacao`). A chave existe
-    porque o carimbo é gravado pelo fluxo de botões (frente F2): ligar `decisao22` antes de ele
-    existir zeraria o evento de lead nas duas plataformas."""
+    "qualificado") ou `decisao22` (só repasse com `metadata.handoff.qualificado_regra = true`). A
+    chave existe porque esse campo é gravado pelo fluxo de botões novo (frente F2): ligar `decisao22`
+    antes de ele estar em produção zeraria o evento de lead nas duas plataformas. Vale para Meta e
+    Google (decisão N57)."""
     v = (os.getenv("CONVERSIONS_QUALIFIED_RULE") or "").strip().lower()
     return REGRA_DECISAO22 if v == REGRA_DECISAO22 else REGRA_REPASSE
 
@@ -196,38 +192,24 @@ def segmento_clicado(conteudos: list[str]) -> str | None:
 
 def segmento_real(segmento_lead: str | None, lead: dict[str, Any], ramo: str | None = None,
                   clicado: str | None = None) -> str | None:
-    """Segmento do lead para o sinal: o canônico (`leads.segmento`/`stage`); sem ele, o do carimbo
-    de qualificação, o do repasse, o ramo do fluxo de botões (`flow_state.ramo`) e, por fim, o
-    botão tocado. Devolve atacado | private_label | consumo | exportacao | None."""
+    """Segmento do lead para o sinal: o canônico (`leads.segmento`/`stage`); sem ele, o do
+    repasse, o ramo do fluxo de botões (`flow_state.ramo`) e, por fim, o botão tocado. Devolve
+    atacado | private_label | consumo | exportacao | None."""
     md = lead.get("metadata") or {}
-    qualif = md.get("qualificacao") if isinstance(md.get("qualificacao"), dict) else {}
     handoff = md.get("handoff") if isinstance(md.get("handoff"), dict) else {}
-    return (_seg(segmento_lead) or _seg(qualif.get("segmento")) or _seg(handoff.get("segmento"))
-            or _seg(ramo) or _seg(clicado))
+    return _seg(segmento_lead) or _seg(handoff.get("segmento")) or _seg(ramo) or _seg(clicado)
 
 
-def qualificacao_at(lead: dict[str, Any]) -> datetime | None:
-    """Hora em que o lead ficou QUALIFICADO pela decisão 22: declarou o tipo de negócio, intenção
-    de pedir R$ 500+, viu preço e mínimo e disse que serve, deu prazo e tem CNPJ/MEI se for revender.
+def qualificado_pela_regra(handoff: dict[str, Any] | None) -> bool:
+    """Repasse de lead QUALIFICADO pela decisão 22 (tipo de negócio, intenção de pedir R$ 500+, viu
+    preço e mínimo e disse que serve, deu prazo; CNPJ/MEI só na revenda de atacado: private label e
+    brinde não exigem, decisões 9 e N23).
 
-    Contrato com quem qualifica (fluxo de botões, F2): `leads.metadata.qualificacao = {"at": <ISO>,
-    "segmento": ..., "criterios": {tipo_negocio, pedido_500, preco_ok, prazo, cnpj_ou_mei}}`,
-    gravado só quando todos os critérios foram cumpridos. Segunda trava aqui: sem `criterios`, ou
-    com um deles falso/ausente → não qualificado. "Pediu humano" sem carimbo nunca é qualificado."""
-    q = (lead.get("metadata") or {}).get("qualificacao")
-    if not isinstance(q, dict):
-        return None
-    at = parse_ts(q.get("at"))
-    criterios = q.get("criterios")
-    if at is None or not isinstance(criterios, dict):
-        return None
-    for nome in CRITERIOS_QUALIFICACAO:
-        v = criterios.get(nome)
-        if nome == "cnpj_ou_mei" and v is None:
-            continue  # brinde: não se aplica
-        if v is None or v is False or v == "":
-            return None
-    return at
+    Quem avalia a regra é o fluxo de botões (`button_flow/valeria_resumo.qualifica`, F2), que grava
+    o resultado no carimbo `leads.metadata.handoff.qualificado_regra` e no evento `repasse` (o
+    painel da F8 lê o evento). Aqui é só leitura: vale `True` explícito. Repasse da IA e repasse
+    antigo não têm o campo → não qualificado. "Pediu humano" sem fechar a regra vem `False`."""
+    return isinstance(handoff, dict) and handoff.get("qualificado_regra") is True
 
 
 def qualified_event_at(lead: dict[str, Any], segmento: str | None, rule: str | None = None) -> datetime | None:
@@ -236,14 +218,17 @@ def qualified_event_at(lead: dict[str, Any], segmento: str | None, rule: str | N
     - consumo NUNCA vai, em nenhuma regra (decisão 42): 12 dos 284 `LeadSubmitted` de out–nov eram
       de quem disse "consumo próprio" e tocou em "falar com vendedor";
     - `repasse`: a regra antiga (`qualified_handoff_ok`), na hora do repasse;
-    - `decisao22`: só com o carimbo de qualificação E segmento atacado/private label."""
+    - `decisao22`: além disso, o repasse precisa ter `qualificado_regra = true` e o segmento ser
+      atacado ou private label."""
     if segmento == "consumo":
         return None
-    rule = rule or qualified_rule()
-    if rule == REGRA_DECISAO22:
-        return qualificacao_at(lead) if segmento in SEGMENTOS else None
     handoff = (lead.get("metadata") or {}).get("handoff")
-    return parse_ts(handoff.get("at")) if qualified_handoff_ok(handoff) else None
+    if not qualified_handoff_ok(handoff):
+        return None
+    if (rule or qualified_rule()) == REGRA_DECISAO22:
+        if segmento not in SEGMENTOS or not qualificado_pela_regra(handoff):
+            return None
+    return parse_ts(handoff.get("at"))
 
 
 def stage_allowed(stage: str, ja_era_cliente: bool | None) -> bool:

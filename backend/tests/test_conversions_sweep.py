@@ -195,7 +195,7 @@ def test_qualificado_na_meta_continua_com_janela_de_7_dias(monkeypatch):
 
 _H = {"at": (CLICK + timedelta(hours=1)).isoformat(),
       "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor", "segmento": None}
-_CRIT = {"tipo_negocio": "cafeteria", "pedido_500": True, "preco_ok": True, "prazo": "dias15", "cnpj_ou_mei": True}
+_HQ = {**_H, "qualificado_regra": True, "pediu_humano": False}   # como a F2 grava (effects.py)
 
 
 def _cand(lead, **kw):
@@ -221,7 +221,7 @@ def test_leads_segmento_vence_o_botao(monkeypatch):
 
 def test_consumo_nunca_vira_qualificado_em_nenhuma_regra(monkeypatch):
     lead = _lead(stage="pending", segmento=None,
-                 metadata={"handoff": _H, "qualificacao": {"at": _H["at"], "criterios": _CRIT}})
+                 metadata={"handoff": _HQ})
     for regra in ("repasse", "decisao22"):
         assert _cand(lead, clicado="consumo", regra=regra) == []
     assert _cand(_lead(stage="pending", segmento="consumo", metadata={"handoff": _H}), regra="repasse") == []
@@ -234,44 +234,44 @@ def test_compra_de_lead_de_consumo_continua_indo(monkeypatch):
     assert _keys(rows) == ["meta:purchase:S1"] and rows[0]["segment"] == "geral"
 
 
-def test_regra_decisao22_pediu_humano_sem_carimbo_nao_e_qualificado():
-    lead = _lead(stage="pending", segmento="atacado", metadata={"handoff": _H})
-    assert _cand(lead, regra="decisao22") == []
-    assert len(_cand(lead, regra="repasse")) == 1
+def test_regra_decisao22_pediu_humano_sem_fechar_a_regra_nao_e_qualificado():
+    for h in (_H, {**_H, "qualificado_regra": False, "pediu_humano": True}, {**_H, "qualificado_regra": "true"}):
+        lead = _lead(stage="pending", segmento="atacado", metadata={"handoff": h})
+        assert _cand(lead, regra="decisao22") == [], h
+        assert len(_cand(lead, regra="repasse")) == 1
 
 
-def test_regra_decisao22_com_carimbo_completo_vai_na_hora_da_qualificacao():
-    at = (CLICK + timedelta(hours=3)).isoformat()
-    lead = _lead(stage="pending", segmento="atacado",
-                 metadata={"handoff": _H, "qualificacao": {"at": at, "segmento": "atacado", "criterios": _CRIT}})
+def test_regra_decisao22_repasse_qualificado_vai_com_segmento_e_valor():
+    lead = _lead(stage="pending", segmento="atacado", metadata={"handoff": _HQ})
     rows = _cand(lead, regra="decisao22")
     assert _keys(rows) == ["meta:qualified:C1"]
-    assert rows[0]["event_at"] == at and rows[0]["segment"] == "atacado" and rows[0]["value"] == 80.0
+    assert rows[0]["event_at"] == _HQ["at"] and rows[0]["segment"] == "atacado" and rows[0]["value"] == 80.0
 
 
-def test_regra_decisao22_criterio_faltando_ou_falso_barra():
-    at = (CLICK + timedelta(hours=3)).isoformat()
-    for crit in ({**_CRIT, "preco_ok": False}, {k: v for k, v in _CRIT.items() if k != "prazo"},
-                 {**_CRIT, "cnpj_ou_mei": False}, None, "sim"):
-        lead = _lead(stage="pending", segmento="atacado", metadata={"qualificacao": {"at": at, "criterios": crit}})
-        assert _cand(lead, regra="decisao22") == [], crit
+def test_regra_decisao22_vale_para_o_google_tambem():
+    # Decisão N57: o Google segue a mesma regra de qualificado da Meta.
+    kw = dict(entradas=GENTRADAS, sales=[], opportunity_at=None, values=VALUES, now=NOW, regra="decisao22")
+    assert build_candidates(lead=_lead(ctwa_clid=None, segmento="atacado", metadata={"handoff": _H}), **kw) == []
+    rows = build_candidates(lead=_lead(ctwa_clid=None, segmento="atacado", metadata={"handoff": _HQ}), **kw)
+    assert _keys(rows) == ["google:qualified:G1"]
 
 
-def test_regra_decisao22_brinde_sem_cnpj_passa():
-    # Decisão 9: CNPJ/MEI só para quem vai revender; brinde vem com cnpj_ou_mei ausente ou null.
-    at = (CLICK + timedelta(hours=3)).isoformat()
-    for crit in ({**_CRIT, "cnpj_ou_mei": None}, {k: v for k, v in _CRIT.items() if k != "cnpj_ou_mei"}):
-        lead = _lead(stage="pending", segmento="private_label", metadata={"qualificacao": {"at": at, "criterios": crit}})
-        assert len(_cand(lead, regra="decisao22")) == 1, crit
+def test_regra_decisao22_repasse_da_ia_sem_o_campo_nao_vai():
+    h = {"at": _H["at"], "motivo": "private label qualificado"}
+    assert _cand(_lead(stage="pending", segmento="private_label", metadata={"handoff": h}), regra="decisao22") == []
+
+
+def test_regra_decisao22_motivo_excluido_continua_barrando():
+    h = {**_HQ, "motivo": "IA temporariamente indisponível — atendimento encaminhado ao humano"}
+    assert _cand(_lead(stage="pending", segmento="atacado", metadata={"handoff": h}), regra="decisao22") == []
 
 
 def test_regra_decisao22_exige_segmento_b2b():
-    at = (CLICK + timedelta(hours=3)).isoformat()
-    q = {"qualificacao": {"at": at, "criterios": _CRIT}}
+    q = {"handoff": _HQ}
     assert _cand(_lead(stage="pending", segmento=None, metadata=q), regra="decisao22") == []
     assert _cand(_lead(stage="pending", segmento="exportacao", metadata=q), regra="decisao22") == []
     assert len(_cand(_lead(stage="pending", segmento=None, metadata=q), clicado="atacado", regra="decisao22")) == 1
-    q2 = {"qualificacao": {"at": at, "segmento": "private_label", "criterios": _CRIT}}
+    q2 = {"handoff": {**_HQ, "segmento": "private_label"}}
     assert _cand(_lead(stage="pending", segmento=None, metadata=q2), regra="decisao22")[0]["segment"] == "private_label"
 
 
