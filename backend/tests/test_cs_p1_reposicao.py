@@ -144,6 +144,8 @@ def _handle(monkeypatch, pedido, ja_existia=False, garantir=None, lead="L1"):
     monkeypatch.setattr(wp, "_contact_row", lambda a, c: {"id": 9})
     monkeypatch.setattr(wp, "_resolve_lead", lead_fn)
     monkeypatch.setattr(wp, "upsert_from_bling", nada)
+    monkeypatch.setattr(wp, "fechar_card_por_venda",
+                        lambda sale_id: {"acao": "sem_segmento", "deal_id": None})
     monkeypatch.setattr(wp, "_venda_ja_existia", lambda a, o: ja_existia)
     monkeypatch.setattr(wp, "garantir_reposicao_apos_venda",
                         garantir or (lambda lead_id, deal_id=None: chamadas.append(lead_id)))
