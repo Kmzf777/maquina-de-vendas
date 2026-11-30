@@ -206,10 +206,67 @@ async def sync_all_ad_spend(days: int = 30, origem: str = "automatica") -> dict[
     return {"google": g, "meta": m, "errors": errors, "avisos": avisos}
 
 
-def _ja_alertado(platform: str, horas: int = DEDUP_HORAS) -> bool:
+# Intervalo do tick: 3 h. 8 h sem rodada boa = duas rodadas perdidas, com folga.
+HORAS_SEM_RODADA_OK = 8
+ALERTA_PARADO_TIPO = "ad_spend_sync_stale"
+
+
+def plataformas_paradas(now: datetime | None = None, horas: int = HORAS_SEM_RODADA_OK) -> dict[str, dict]:
+    """Plataformas habilitadas cuja última rodada BOA (`ok` ou `aviso`) tem mais de `horas`:
+    {plataforma: {"ultima_ok": <ISO>, "horas": <float>}}.
+
+    Mede o TEMPO SEM RODADA BOA, não a falha gravada: em 28–30/11/2026 o worker ficou sem DNS,
+    a falha não conseguiu gravar nem a rodada nem o alerta (os dois vão para o banco) e o gasto
+    ficou 2,5 dias parado com 308 rodadas `ok` e nenhuma `falha` na tabela. Quem chama é o
+    watchdog da API, outro processo. Plataforma sem nenhuma rodada boa na tabela não entra
+    (tabela nova ou plataforma recém-ligada). Erro de leitura sobe para quem chamou."""
+    now = now or datetime.now(timezone.utc)
+    out: dict[str, dict] = {}
+    for p in _PLATAFORMAS:
+        if not _habilitada(p):
+            continue
+        res = (get_supabase().table("ad_spend_sync_runs").select("criado_em")
+               .eq("platform", p).in_("status", ["ok", "aviso"])
+               .order("criado_em", desc=True).limit(1).execute())
+        rows = getattr(res, "data", None) or []
+        if not rows or not rows[0].get("criado_em"):
+            continue
+        ultima = datetime.fromisoformat(str(rows[0]["criado_em"]).replace("Z", "+00:00"))
+        if ultima.tzinfo is None:
+            ultima = ultima.replace(tzinfo=timezone.utc)
+        idade = (now - ultima).total_seconds() / 3600
+        if idade > horas:
+            out[p] = {"ultima_ok": ultima.isoformat(), "horas": round(idade, 1)}
+    return out
+
+
+def alertar_sync_parado(now: datetime | None = None) -> list[str]:
+    """Um system_alert por plataforma parada, com dedup de 12 h por plataforma. Devolve as
+    alertadas. O alerta antigo (`ad_spend_sync_failed`) continua: ele traz o motivo da falha."""
+    from app.alerts.service import create_system_alert
+    alertadas: list[str] = []
+    for platform, info in plataformas_paradas(now).items():
+        try:
+            if _ja_alertado(platform, tipo=ALERTA_PARADO_TIPO):
+                continue
+        except Exception:  # noqa: BLE001 — melhor alerta duplicado que nenhum
+            logger.warning("ad_spend_sync: dedup do alerta de sync parado falhou", exc_info=True)
+        nome = _NOME.get(platform, platform)
+        em = datetime.fromisoformat(info["ultima_ok"]).astimezone(_TZ).strftime("%d/%m %H:%M")
+        create_system_alert(
+            ALERTA_PARADO_TIPO, f"Investimento do {nome} parado há {info['horas']:.0f} h",
+            f"A última sincronização boa do {nome} foi em {em} (há {info['horas']:.0f} h; o normal é "
+            f"uma a cada 3 h). O gasto no /trafego está desatualizado. Veja o log do worker "
+            f"(ad_spend_sync) e, se o CRM estiver fora do ar, avalie pausar os anúncios.",
+            severity="warning", metadata={"plataforma": platform, **info})
+        alertadas.append(platform)
+    return alertadas
+
+
+def _ja_alertado(platform: str, horas: int = DEDUP_HORAS, tipo: str | None = None) -> bool:
     corte = (datetime.now(timezone.utc) - timedelta(hours=horas)).isoformat()
     res = (get_supabase().table("system_alerts").select("id")
-           .eq("type", _ALERTA_TIPO).eq("resolved", False)
+           .eq("type", tipo or _ALERTA_TIPO).eq("resolved", False)
            .eq("metadata->>plataforma", platform)
            .gte("created_at", corte).limit(1).execute())
     return bool(getattr(res, "data", None))

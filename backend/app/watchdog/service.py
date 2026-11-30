@@ -451,6 +451,20 @@ def check_stuck_followup_jobs(now: datetime) -> int:
     return n
 
 
+def check_ad_spend_sync_stale(now: datetime) -> int:
+    """Sync de gasto dos anúncios sem rodada boa há mais de 8 h (`ad_spend_sync.plataformas_paradas`).
+
+    Fica no watchdog da API, e não no tick do worker, de propósito: quando é o worker que está
+    quebrado (sem DNS em 28–30/11/2026), ele não consegue gravar a própria falha."""
+    if _ENV_TAG != "production":
+        return 0
+    from app.campaigns.ad_spend_sync import alertar_sync_parado
+    alertadas = alertar_sync_parado(now)
+    if alertadas:
+        logger.warning("[WATCHDOG] ad_spend_sync_stale: %s", ", ".join(alertadas))
+    return len(alertadas)
+
+
 def _within_sla_window(now: datetime) -> bool:
     """True se `now` (UTC) cai na janela util do Check 5 (SLA_WINDOW_START-
     SLA_WINDOW_END, America/Sao_Paulo). Fora dela, `check_handoff_sla` retorna 0 SEM
@@ -1219,6 +1233,13 @@ async def run_watchdog(app) -> None:
             raise
         except Exception as exc:
             logger.error("[WATCHDOG] check check_cadence_dead falhou: %s", exc, exc_info=True)
+
+        try:
+            await asyncio.to_thread(check_ad_spend_sync_stale, now)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[WATCHDOG] check check_ad_spend_sync_stale falhou: %s", exc, exc_info=True)
 
         try:
             await asyncio.to_thread(check_daily_qa, now)

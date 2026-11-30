@@ -74,3 +74,38 @@ def test_token_que_falha_vira_erro_e_nao_zero_mudo(monkeypatch):
     import pytest
     with pytest.raises(g.AdsFetchError):
         asyncio.run(g.fetch_campaign_spend("2026-08-01", "2026-08-31"))
+
+
+def _token_com_transporte(monkeypatch, handler):
+    import asyncio
+    import httpx
+    real = httpx.AsyncClient
+    monkeypatch.setattr(g.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    return asyncio.run(g._get_access_token())
+
+
+def test_erro_de_rede_no_token_nao_acusa_o_refresh_token(monkeypatch):
+    """28-30/11/2026: worker sem DNS e o log dizia "refresh token vencido?" com a credencial boa."""
+    import httpx
+    import pytest
+
+    def sem_dns(request):
+        raise httpx.ConnectError("[Errno -3] Temporary failure in name resolution")
+    with pytest.raises(g.AdsFetchError) as e:
+        _token_com_transporte(monkeypatch, sem_dns)
+    assert "sem rede" in str(e.value) and "name resolution" in str(e.value)
+    assert "vencido" not in str(e.value)
+
+
+def test_invalid_grant_acusa_a_credencial(monkeypatch):
+    import httpx
+    import pytest
+    with pytest.raises(g.AdsFetchError) as e:
+        _token_com_transporte(monkeypatch, lambda r: httpx.Response(400, json={"error": "invalid_grant"}))
+    assert "invalid_grant" in str(e.value) and "vencido ou revogado" in str(e.value)
+
+
+def test_token_ok(monkeypatch):
+    import httpx
+    assert _token_com_transporte(monkeypatch, lambda r: httpx.Response(200, json={"access_token": "abc"})) == "abc"
