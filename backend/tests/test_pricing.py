@@ -133,13 +133,13 @@ def _make_lines(*price_qty_pairs: tuple[float, int], names: list[str] | None = N
 
 def test_compute_quote_multi_item_subtotal_global():
     """B1: subtotal global é a soma das linhas; mínimo aplicado ao global."""
-    # 100*2 + 80*1 = 280 → abaixo do mínimo de R$300 para sul_sudeste
+    # 100*2 + 80*1 = 280 → abaixo do mínimo de R$500 para sul_sudeste (decisão 5, 30/11/2026)
     lines = _make_lines((100.0, 2), (80.0, 1))
     q = compute_quote(lines, "sul_sudeste", False)
 
     assert q.subtotal == pytest.approx(280.0)
     assert q.abaixo_minimo is True
-    assert q.pedido_minimo == pytest.approx(300.0)
+    assert q.pedido_minimo == pytest.approx(500.0)
     # frete deve ser cobrado (280 < 900 e > 0)
     assert q.frete == pytest.approx(55.0)
     assert q.total == pytest.approx(335.0)
@@ -151,7 +151,7 @@ def test_compute_quote_abaixo_do_minimo():
     q = compute_quote(lines, "nordeste", False)
 
     assert q.abaixo_minimo is True
-    assert q.pedido_minimo == pytest.approx(300.0)
+    assert q.pedido_minimo == pytest.approx(500.0)
     assert q.frete == pytest.approx(75.0)  # nordeste, não atingiu grátis
 
 
@@ -168,14 +168,14 @@ def test_compute_quote_frete_gratis_na_faixa():
 
 
 def test_compute_quote_frete_cobrado():
-    """sul_sudeste: 300 <= subtotal < 900 → frete = R$55."""
-    lines = _make_lines((350.0, 1))  # subtotal = 350
+    """sul_sudeste: 500 <= subtotal < 900 → frete = R$55."""
+    lines = _make_lines((550.0, 1))  # subtotal = 550
     q = compute_quote(lines, "sul_sudeste", False)
 
-    assert q.subtotal == pytest.approx(350.0)
+    assert q.subtotal == pytest.approx(550.0)
     assert q.frete == pytest.approx(55.0)
     assert q.frete_gratis is False
-    assert q.total == pytest.approx(405.0)
+    assert q.total == pytest.approx(605.0)
     assert q.abaixo_minimo is False
 
 
@@ -332,14 +332,14 @@ def test_format_quote_frete_gratis_label():
 
 def test_format_quote_aviso_minimo_quando_aplicavel():
     """Quando abaixo do mínimo, o texto deve conter aviso com o valor mínimo."""
-    lines = _make_lines((100.0, 1))  # subtotal = 100 < 300
+    lines = _make_lines((100.0, 1))  # subtotal = 100 < 500
     q = compute_quote(lines, "sul_sudeste", False)
     assert q.abaixo_minimo is True
 
     text = format_quote(q)
     text_lower = text.lower()
 
-    assert "300" in text
+    assert "500" in text
     assert "mínimo" in text_lower or "minimo" in text_lower
 
 
