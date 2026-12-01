@@ -8,8 +8,11 @@
 -- novas viram "—"), então a ordem não quebra a tela.
 -- Depois: recarregar o cache do PostgREST com SIGUSR1.
 
+-- DONO: rodar como supabase_admin (dono da view). As funções voltam com o postgres de dono.
+
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+SET LOCAL ROLE postgres;
 
 -- 1. fn_lead_b2b (definição de 20261022b_segmento.sql)
 CREATE OR REPLACE FUNCTION public.fn_lead_b2b(p_lead uuid)
@@ -204,6 +207,8 @@ AS $function$
 $function$;
 
 -- 3. A view perde as duas colunas do fim: CREATE OR REPLACE não remove coluna, então DROP + CREATE.
+--    A view é do supabase_admin: volta ao papel de quem conectou.
+RESET ROLE;
 DROP VIEW IF EXISTS analytics.vw_funil_mes;
 CREATE VIEW analytics.vw_funil_mes WITH (security_invoker = true) AS
 WITH v AS (

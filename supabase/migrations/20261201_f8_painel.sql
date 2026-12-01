@@ -33,12 +33,22 @@
 --   pediu humano             = lead_events.event_type='repasse'     com metadata.pediu_humano=true
 -- Enquanto a F2 não subir, as duas contagens ficam em 0 e a tela mostra "sem dado ainda".
 --
+-- DONO (igual à 20261022e): em produção as views `analytics.*` são de supabase_admin e
+-- CREATE OR REPLACE VIEW exige o dono. APLICAR COMO supabase_admin (psql -U supabase_admin),
+-- não como postgres: como postgres a parte 5 falha e a transação inteira é desfeita.
+-- As três funções são do postgres, e duas são SECURITY DEFINER: para não passarem a rodar como
+-- superusuário, as partes 1 a 4 rodam com SET LOCAL ROLE postgres; a parte 5 volta ao papel
+-- de quem conectou.
+--
 -- NAO E APLICADA PELO DEPLOY. Aplicar à mão ANTES do push do frontend, pelo psql do supabase_db.
 -- Reexecutar é seguro. Depois: recarregar o cache do PostgREST com SIGUSR1.
 -- Desfazer: scripts/f8/rollback_20261201_painel.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+-- Partes 1 a 4: funções, com o postgres de dono (ver DONO no cabeçalho).
+SET LOCAL ROLE postgres;
 
 -- ── 1. fn_lead_b2b: segmento gravado ou, na falta, o ramo clicado ─────────────────────
 CREATE OR REPLACE FUNCTION public.fn_lead_b2b(p_lead uuid)
@@ -347,6 +357,9 @@ BEGIN
 END $$;
 
 -- ── 5. analytics.vw_funil_mes: três estados ──────────────────────────────────────────
+-- De volta ao papel de quem conectou (supabase_admin, dono da view).
+RESET ROLE;
+
 -- As 12 colunas de antes ficam como estão (definição lida de produção em 30/11/2026). No fim:
 --   qualificados_politica  decisão 22 (repasse com metadata.qualificado_regra = true)
 --   pediram_humano         decisão 22 (repasse com pediu_humano)
