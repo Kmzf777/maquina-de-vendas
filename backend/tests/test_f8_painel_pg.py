@@ -241,6 +241,27 @@ select 'b2b=' || b2b || '|n=' || leads_marketing || '|q=' || qualificados_politi
     assert "b2b=false|n=1|q=0|ph=0" in linhas, linhas
 
 
+# ── 7. Donos: aplicada como supabase_admin, nada muda de dono ───────────────────────
+@_precisa_pg
+def test_aplicada_como_supabase_admin_as_funcoes_continuam_do_postgres():
+    """Em produção as views `analytics.*` são de `supabase_admin` e `CREATE OR REPLACE VIEW` exige o
+    dono: a migration tem de ser aplicada como `supabase_admin` (`psql -U supabase_admin`), igual à
+    20261022e. Só que as três funções são do `postgres`, e `dashboard_kpis` e
+    `dashboard_funnel_conversion` são SECURITY DEFINER: recriadas pelo `supabase_admin` passariam a
+    rodar como superusuário. A migration troca de papel para criá-las.
+
+    Pré-condição: a migration foi aplicada neste banco com `-U supabase_admin`
+    (scripts/f8/LEIA-ME.md)."""
+    out = _psql("""
+select string_agg(p.proname || '=' || pg_get_userbyid(p.proowner), ',' order by p.proname)
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+ where n.nspname = 'public'
+   and p.proname in ('dashboard_kpis', 'dashboard_funnel_conversion', 'fn_lead_b2b');
+""").strip()
+    assert out == ("dashboard_funnel_conversion=postgres,dashboard_kpis=postgres,"
+                   "fn_lead_b2b=postgres"), out
+
+
 if __name__ == "__main__":
     if not PSQL:
         print("defina F8_PSQL (ver scripts/f8/LEIA-ME.md)")

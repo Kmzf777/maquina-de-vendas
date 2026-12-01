@@ -25,8 +25,12 @@ nenhum script roda sozinho. O código novo aceita o banco antigo:
 1. **F2 antes** (card e segmento no repasse dos botões). Sem ela os itens 44 e 45 funcionam,
    mas acham menos cards (o lead dos botões não tem card).
 2. Aplicar `supabase/migrations/20261201_f8_painel.sql` e
-   `supabase/migrations/20261201_f8_pipelines_arquivado.sql` pelo psql do `supabase_db`;
-   recarregar o PostgREST (SIGUSR1).
+   `supabase/migrations/20261201_f8_pipelines_arquivado.sql` pelo psql do `supabase_db`,
+   **como `supabase_admin`** (`psql -U supabase_admin`): a view `analytics.vw_funil_mes` é dele
+   e, como `postgres`, a migration do painel falha na parte 5 e se desfaz inteira. As funções
+   continuam do `postgres` (a migration troca de papel sozinha). Depois, recarregar o PostgREST
+   (SIGUSR1). Antes disso, o ensaio da decisão T2: `ENSAIO-MIGRACOES-F8.sql`, na pasta da
+   investigação (transação que termina em ROLLBACK).
 3. Push do código.
 4. Lotes, um por vez, cada um com a simulação mostrada antes:
    - `backend/scripts/f8_fechar_cards_de_quem_comprou.py` (57 cards → Ganho);
@@ -61,6 +65,8 @@ docker exec -i $S psql -U postgres -h localhost -d f8 -X -c "create schema if no
   -c "create extension if not exists pg_trgm with schema extensions" \
   -c "create extension if not exists unaccent with schema extensions"
 docker exec -i $S psql -U postgres -h localhost -d f8 -X -v ON_ERROR_STOP=0 < /tmp/schema_f8.sql
+# deixar o dono da view igual ao de produção, e aplicar as migrations como supabase_admin
+docker exec -i $S psql -U postgres -h localhost -d f8 -X -c "alter view analytics.vw_funil_mes owner to supabase_admin"
 # (47 erros esperados: schema auth ausente, OWNER TO supabase_admin, default privileges)
 
 # aplicar as migrations e rodar (no Windows, da raiz do worktree)
