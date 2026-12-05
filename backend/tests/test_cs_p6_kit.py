@@ -1,49 +1,64 @@
-"""P6 / Task 6.3 — o que conta como venda de KIT DE DEGUSTAÇÃO."""
+"""O que conta como KIT DE DEGUSTAÇÃO (P6 / Task 6.3, refeito pela decisão KIT de 04/12/2026).
+
+Decisão do Rafael: kit é identificado SÓ pelo id do produto no Bling, e só por estes quatro.
+Descrição não decide. Ficam de fora por escolha dele: `16536419853` e `9256328993` (sem venda
+desde julho) e `16719862354` ("personalizado").
+"""
 import pytest
 
 from app.follow_up import kit as K
 
+OS_QUATRO = [16637692216, 16658150270, 16697411791, 16701798396]
+FORA_POR_DECISAO = [16536419853, 9256328993, 16719862354]
+
 
 def test_skus_de_kit_das_duas_contas_bling():
-    assert K.SKUS_KIT["default"] == frozenset(
-        {16536419853, 16637692216, 16658150270, 9256328993})
+    assert K.SKUS_KIT["default"] == frozenset({16637692216, 16658150270})
     assert K.SKUS_KIT["secundaria"] == frozenset({16697411791, 16701798396})
-    assert K.SKUS_KIT_TODOS == K.SKUS_KIT["default"] | K.SKUS_KIT["secundaria"]
+    assert K.SKUS_KIT_TODOS == frozenset(OS_QUATRO)
 
 
-@pytest.mark.parametrize("sku", [16536419853, 16637692216, 16658150270, 9256328993,
-                                 16697411791, 16701798396])
+@pytest.mark.parametrize("sku", OS_QUATRO)
 def test_sku_de_kit_e_kit_mesmo_com_descricao_qualquer(sku):
+    assert K.item_e_kit({"bling_product_id": sku, "descricao": "Pedido 123"})
     assert K.venda_e_kit([{"bling_product_id": sku, "descricao": "Pedido 123"}])
 
 
 def test_sku_em_texto_tambem_casa():
-    assert K.venda_e_kit([{"bling_product_id": "16536419853", "descricao": None}])
+    assert K.venda_e_kit([{"bling_product_id": "16637692216", "descricao": None}])
+
+
+@pytest.mark.parametrize("sku", FORA_POR_DECISAO)
+def test_os_tres_ids_antigos_nao_sao_kit(sku):
+    assert not K.venda_e_kit([{"bling_product_id": sku, "descricao": "KIT DEGUSTAÇÃO"}])
 
 
 @pytest.mark.parametrize("descricao", [
     "Kit Degustação", "KIT DEGUSTAÇÃO 1°", "kit degustacao", "Kit  Degustação 2",
     "Meu KIT degust. especial",
+    "Kit Café Filtrado Drip Coffee Canastra Suave 30un", "Café Clássico Moído 250g", "", None,
 ])
-def test_descricao_kit_degust_casa_sem_acento_sem_caixa(descricao):
-    assert K.venda_e_kit([{"bling_product_id": 0, "descricao": descricao}])
+@pytest.mark.parametrize("sku", [0, None, "", 123])
+def test_descricao_nao_decide(descricao, sku):
+    assert not K.item_e_kit({"bling_product_id": sku, "descricao": descricao})
+    assert not K.venda_e_kit([{"bling_product_id": sku, "descricao": descricao}])
 
 
-@pytest.mark.parametrize("descricao", [
-    "Kit Café Filtrado Drip Coffee Canastra Suave 30un",  # existe em produção: NÃO é kit
-    "Café Clássico Moído 250g", "", None,
-])
-def test_o_que_nao_e_kit(descricao):
-    assert not K.venda_e_kit([{"bling_product_id": 0, "descricao": descricao}])
+def test_venda_com_kit_e_outro_produto_tem_kit_mas_nao_e_so_de_kit():
+    itens = [{"bling_product_id": 1, "descricao": "Café Clássico"},
+             {"bling_product_id": 16637692216, "descricao": "KIT DEGUSTAÇÃO"}]
+    assert K.venda_e_kit(itens)
+    assert not K.venda_so_de_kit(itens)
 
 
-def test_venda_com_kit_e_outro_produto_e_kit():
-    assert K.venda_e_kit([
-        {"bling_product_id": 1, "descricao": "Café Clássico"},
-        {"bling_product_id": 9256328993, "descricao": "KIT DEGUSTAÇÃO"},
-    ])
+def test_venda_so_de_kit():
+    assert K.venda_so_de_kit([{"bling_product_id": 16637692216}])
+    assert K.venda_so_de_kit([{"bling_product_id": 16637692216}, {"bling_product_id": "16701798396"}])
+    # item sem id (lançado à mão) não é kit: a venda deixa de ser "só de kit"
+    assert not K.venda_so_de_kit([{"bling_product_id": 16637692216}, {"bling_product_id": None, "descricao": "Kit Degustação"}])
 
 
 def test_venda_sem_itens_nao_e_kit():
-    assert not K.venda_e_kit([])
-    assert not K.venda_e_kit(None)
+    for vazio in ([], None):
+        assert not K.venda_e_kit(vazio)
+        assert not K.venda_so_de_kit(vazio)

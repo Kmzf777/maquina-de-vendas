@@ -153,3 +153,49 @@ def test_webhook_sem_lead_nao_mexe_em_card(monkeypatch):
 def test_importacao_sem_pos_venda_nao_mexe_em_card(monkeypatch):
     reg = _importacao(monkeypatch, _pedido([CAFE]), pos_venda=False)
     assert reg.vendas and reg.fechar == [] and reg.reposicao == []
+
+
+# ── Parte 2: kit degustação (decisões G1 e KIT) ──────────────────────────────────────
+
+@CAMINHOS
+@pytest.mark.parametrize("produto_id", OS_QUATRO)
+def test_venda_so_de_kit_nao_fecha_card_nem_abre_reposicao(monkeypatch, caminho, produto_id):
+    reg = caminho(monkeypatch, _pedido([_kit(produto_id)]))
+    assert reg.fechar == [], "G1: venda de kit não fecha o card como Ganho"
+    assert reg.reposicao == [], "G1: venda de kit não cria card de Reposição"
+
+
+@CAMINHOS
+def test_venda_de_kit_e_gravada_do_mesmo_jeito(monkeypatch, caminho):
+    # A compra vai à Meta e ao Google a partir de `sales` (conversions/sweep): a venda de kit
+    # continua sendo gravada com o lead, igual a qualquer outra.
+    reg = caminho(monkeypatch, _pedido([_kit()]))
+    assert reg.vendas == [(555, "L1", "default")]
+
+
+@CAMINHOS
+def test_dois_kits_no_mesmo_pedido_ainda_e_venda_de_kit(monkeypatch, caminho):
+    reg = caminho(monkeypatch, _pedido([_kit(KIT_DEFAULT_1), _kit(KIT_DEFAULT_2)]))
+    assert reg.fechar == [] and reg.reposicao == []
+
+
+@CAMINHOS
+def test_kit_junto_com_outro_produto_e_pedido_de_verdade(monkeypatch, caminho):
+    # K1: o lead sai da degustação "no primeiro pedido com item que não seja kit".
+    reg = caminho(monkeypatch, _pedido([_kit(), CAFE]))
+    assert reg.fechar == ["SALE-1"] and reg.reposicao == [("L1", "D-GANHO")]
+
+
+@CAMINHOS
+@pytest.mark.parametrize("produto_id", [16536419853, 9256328993, 16719862354, None])
+def test_descricao_de_kit_nao_decide(monkeypatch, caminho, produto_id):
+    # KIT: só os quatro ids. Os três ids antigos e o item sem id, mesmo com "Kit Degustação"
+    # na descrição, são venda comum.
+    reg = caminho(monkeypatch, _pedido([_kit(produto_id, "Kit Degustação personalizado")]))
+    assert reg.fechar == ["SALE-1"] and reg.reposicao == [("L1", "D-GANHO")]
+
+
+@CAMINHOS
+def test_pedido_sem_itens_nao_e_kit(monkeypatch, caminho):
+    reg = caminho(monkeypatch, _pedido([]))
+    assert reg.fechar == ["SALE-1"]
