@@ -1,0 +1,614 @@
+{
+ "now": "2026-12-04T15:00:00+00:00",
+ "casos": [
+  {
+   "nome": "01 repasse da IA, leads.segmento=atacado",
+   "lead": {
+    "id": "L01",
+    "stage": "pending",
+    "segmento": "atacado",
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": "atacado",
+      "motivo": "Lead qualificado",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "agent"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "02 botoes, private label pelo ramo, sem segmento gravado",
+   "lead": {
+    "id": "L02",
+    "stage": "pending",
+    "segmento": null,
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": null,
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": "private_label",
+   "clicado": "private_label"
+  },
+  {
+   "nome": "03 botoes, consumo pelo ramo e pelo botao, sem segmento gravado",
+   "lead": {
+    "id": "L03",
+    "stage": "pending",
+    "segmento": null,
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": null,
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": "consumo",
+   "clicado": "consumo"
+  },
+  {
+   "nome": "04 leads.segmento=consumo repassado (como a F2 grava)",
+   "lead": {
+    "id": "L04",
+    "stage": "pending",
+    "segmento": "consumo",
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": "consumo",
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "05 botoes, pediu humano no menu, sem ramo",
+   "lead": {
+    "id": "L05",
+    "stage": "pending",
+    "segmento": null,
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": null,
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "06 repasse com qualificado_regra=false e pediu_humano",
+   "lead": {
+    "id": "L06",
+    "stage": "pending",
+    "segmento": "atacado",
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": "atacado",
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow",
+      "qualificado_regra": false,
+      "pediu_humano": true
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "07 atacado com orcamento (oportunidade 1h atras)",
+   "lead": {
+    "id": "L07",
+    "stage": "pending",
+    "segmento": "atacado",
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": "atacado",
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": "2026-12-04T14:00:00+00:00",
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "08 compra a 10 dias do clique, repasse 9 dias atras",
+   "lead": {
+    "id": "L08",
+    "stage": "pending",
+    "segmento": "atacado",
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": "atacado",
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-11-25T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-11-24T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META-10",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-11-24T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE-10",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [
+    {
+     "id": "S-10D",
+     "lead_id": "L08",
+     "sold_at": "2026-12-04T10:00:00+00:00",
+     "created_at": "2026-12-04T10:00:00+00:00",
+     "value": 800,
+     "freight": null,
+     "status": null
+    }
+   ],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "09 ja era cliente, repassado",
+   "lead": {
+    "id": "L09",
+    "stage": "pending",
+    "segmento": "atacado",
+    "ja_era_cliente": true,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": "atacado",
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "10 consumo que comprou",
+   "lead": {
+    "id": "L10",
+    "stage": "pending",
+    "segmento": "consumo",
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": "consumo",
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [
+    {
+     "id": "S-CONS",
+     "lead_id": "L10",
+     "sold_at": "2026-12-04T09:00:00+00:00",
+     "created_at": "2026-12-04T09:00:00+00:00",
+     "value": 180,
+     "freight": null,
+     "status": null
+    }
+   ],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "11 repasse por IA fora do ar (motivo excluido)",
+   "lead": {
+    "id": "L11",
+    "stage": "pending",
+    "segmento": "atacado",
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": "atacado",
+      "motivo": "IA temporariamente indisponível — atendimento encaminhado ao humano",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "12 sem repasse, so clique",
+   "lead": {
+    "id": "L12",
+    "stage": "pending",
+    "segmento": "atacado",
+    "ja_era_cliente": null,
+    "metadata": {},
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": null
+  },
+  {
+   "nome": "13 exportacao pelo botao, sem segmento gravado",
+   "lead": {
+    "id": "L13",
+    "stage": "pending",
+    "segmento": null,
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": null,
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "ctwa_clid": "CLK-META",
+      "campanha_nome": "Campanha de teste"
+     }
+    },
+    {
+     "occurred_at": "2026-12-02T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-GOOGLE",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": "exportacao",
+   "clicado": "exportacao"
+  },
+  {
+   "nome": "14 consumo pelo botao, so clique Google",
+   "lead": {
+    "id": "L14",
+    "stage": "pending",
+    "segmento": null,
+    "ja_era_cliente": null,
+    "metadata": {
+     "handoff": {
+      "vendedor": "Joao",
+      "segmento": null,
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor",
+      "at": "2026-12-03T15:00:00+00:00",
+      "origem": "button_flow"
+     }
+    },
+    "created_at": "2026-11-04T15:00:00+00:00",
+    "ctwa_clid": null,
+    "gclid": null,
+    "gbraid": null,
+    "wbraid": null
+   },
+   "entradas": [
+    {
+     "occurred_at": "2026-12-01T15:00:00+00:00",
+     "metadata": {
+      "gclid": "CLK-G-14",
+      "campanha_nome": "Campanha de teste"
+     }
+    }
+   ],
+   "sales": [],
+   "opportunity_at": null,
+   "ramo": null,
+   "clicado": "consumo"
+  }
+ ]
+}
