@@ -32,12 +32,17 @@ nenhum script roda sozinho. O código novo aceita o banco antigo:
    (SIGUSR1). Antes disso, o ensaio da decisão T2: `ENSAIO-MIGRACOES-F8.sql`, na pasta da
    investigação (transação que termina em ROLLBACK).
 3. Push do código.
-4. Lotes, um por vez, cada um com a simulação mostrada antes:
-   - `backend/scripts/f8_fechar_cards_de_quem_comprou.py` (57 cards → Ganho);
-   - `scripts/f8/arquivar_em_atencao.sql` (171 cards → Perdido `sem_resposta`; 210 para a lista da F5);
+4. Lotes, um por vez, cada um com a simulação guardada e mostrada antes. As contagens andam
+   com o tempo: refazer a simulação no dia. Os de Python rodam pelo executor
+   `scripts/f8/acerto.sh` (a imagem da API não leva `backend/scripts`):
+   - `scripts/f8/acerto.sh f8_fechar_cards_de_quem_comprou` (cards → Ganho; venda só de kit
+     degustação fica de fora, decisão G1);
    - `scripts/f8/arquivar_funis_importacao.sql` (2 funis fora do seletor);
-   - `backend/scripts/f8_alertas_auto_resolver.py` (5.078 alertas) e depois `ALERT_AUTO_RESOLVE=on`;
-   - `scripts/leads/mesclar_duplicados_telefone.py` (403 grupos; ferramenta de 13/10/2026).
+   - `scripts/f8/acerto.sh f8_alertas_auto_resolver` e depois `ALERT_AUTO_RESOLVE=on` no
+     `backend/.env` da VPS (chave posta só no serviço some no deploy seguinte);
+   - `scripts/leads/mesclar_duplicados_telefone.py` (decisão P10: só os grupos de mesmo nome).
+   - **Fora desta sequência:** `scripts/f8/arquivar_em_atencao.sql`. Pela decisão N9 ele só
+     roda junto com a cadência nova.
 
 ## Desfazer
 
@@ -46,7 +51,7 @@ nenhum script roda sozinho. O código novo aceita o banco antigo:
 | Migration do painel | `scripts/f8/rollback_20261201_painel.sql` |
 | Coluna `archived_at` | `alter table pipelines drop column archived_at` |
 | Lote de alertas | `update system_alerts set resolved=false, resolved_at=null where resolved_at='<instante do lote>'` |
-| Arquivamento de "Em atenção" | comando no cabeçalho de `arquivar_em_atencao.sql` |
+| Arquivamento de "Em atenção" | `scripts/f8/desfazer_arquivar_em_atencao.sql` (devolve etapa, `stage` e data guardados pelo lote) |
 | Fusão de duplicados | `backup-<data>.json` gravado pelo próprio script antes de aplicar |
 | Código | `git revert` dos commits da branch |
 

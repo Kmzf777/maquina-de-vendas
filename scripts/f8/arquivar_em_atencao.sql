@@ -3,6 +3,10 @@
 -- F8, decisões 47 e 48: card parado em "Em atenção" há mais de 30 dias, nos funis de
 -- prospecção do João, vira Perdido com motivo `sem_resposta`. SÓ COM O OK DO RAFAEL.
 --
+-- NÃO RODAR AGORA. Decisão N9 do Rafael (reafirmada na validação de 04/12/2026): este lote só
+-- entra junto com a cadência nova, com o alerta que obriga o João a marcar o motivo. Ele NÃO faz
+-- parte do deploy conjunto F2+F6+F8 nem dos acertos que vêm logo depois.
+--
 -- Quem ENTRA no lote (todas as condições):
 --   - funil "João - Atacado" ou "João - Private Label", etapa `em_atencao`, card aberto;
 --   - na etapa há mais de 30 dias;
@@ -15,7 +19,8 @@
 --
 -- Contagem em 30/11/2026: 634 cards em "Em atenção"; 394 há mais de 30 dias; desses,
 -- 171 entram no lote, 210 vão para a lista de tentativa, 9 são de quem comprou e 4 têm
--- mensagem recente do lead.
+-- mensagem recente do lead. A contagem anda com o tempo (em 04/12/2026 já eram 473 vencidos e
+-- 239 no lote): refazer a simulação no dia.
 --
 -- O que NÃO acontece: nenhuma mensagem sai. O UPDATE é direto na tabela, então o evento
 -- `deal_closed_lost` (que alimenta automações e a pesquisa de perda) NÃO é emitido. Os gatilhos
@@ -23,16 +28,14 @@
 -- João está pausada (decisão 1) e o passo 0 confere que não há job pendente para estes leads.
 --
 -- Rode primeiro como está: termina em ROLLBACK e mostra as contagens. Para gravar, troque o
--- ROLLBACK final por COMMIT. Guarde a saída do passo 2 (ids do lote) antes de gravar.
+-- ROLLBACK final por COMMIT.
 --
--- Desfazer (os cards do lote levam o mesmo `closed_at` e o texto abaixo em `lost_reason`):
---   update deals d set stage_id = s.id, stage = 'novo', closed_at = null, lost_reason = null,
---          lost_reason_code = null, updated_at = now()
---     from pipeline_stages s
---    where s.pipeline_id = d.pipeline_id and s.key = 'em_atencao'
---      and d.lost_reason = 'Arquivado em lote (F8): mais de 30 dias em Em atenção sem resposta';
---   (o gatilho de etapa reinicia `entered_stage_at`: a data original de entrada em "Em atenção"
---    fica só em lead_events.)
+-- Desfazer: `scripts/f8/desfazer_arquivar_em_atencao.sql`. Antes de arquivar, o passo 2 guarda
+-- em `public.f8_lote_em_atencao` a etapa, o `stage` e a data de entrada de CADA card do lote, e
+-- o desfazer devolve exatamente esses valores. (Até 05/12/2026 o desfazer escrito aqui gravava
+-- um `stage` fixo, e o valor original é `em_atencao` em 631 de 634 cards: a validação de 04/12
+-- pegou.) A tabela não tem dado de cliente: só ids de card e de lead. Fica fechada para a API
+-- (RLS ligado, sem permissão para `anon` e `authenticated`).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -74,11 +77,29 @@ SELECT e.lead_id, p.name AS funil, e.entered_stage_at::date AS em_atencao_desde
  WHERE NOT e.comprou AND NOT e.teve_humano
  ORDER BY e.entered_stage_at;
 
--- Passo 2: ids do lote (guardar antes de gravar).
-SELECT e.deal_id, e.lead_id
-  FROM f8_em_atencao e
+-- Passo 2: guarda o estado de cada card do lote, para o desfazer devolver o que era.
+CREATE TABLE IF NOT EXISTS public.f8_lote_em_atencao (
+    deal_id          uuid PRIMARY KEY,
+    lead_id          uuid,
+    pipeline_id      uuid,
+    stage_id         uuid,
+    stage            text,
+    entered_stage_at timestamptz,
+    arquivado_em     timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.f8_lote_em_atencao ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.f8_lote_em_atencao FROM anon, authenticated;
+
+INSERT INTO public.f8_lote_em_atencao (deal_id, lead_id, pipeline_id, stage_id, stage, entered_stage_at)
+SELECT d.id, d.lead_id, d.pipeline_id, d.stage_id, d.stage, d.entered_stage_at
+  FROM f8_em_atencao e JOIN deals d ON d.id = e.deal_id
  WHERE NOT e.comprou AND e.teve_humano AND NOT e.lead_falou_30d
- ORDER BY e.entered_stage_at;
+ON CONFLICT (deal_id) DO NOTHING;
+
+SELECT b.deal_id, b.lead_id, b.stage, b.entered_stage_at
+  FROM public.f8_lote_em_atencao b
+ WHERE b.deal_id IN (SELECT deal_id FROM f8_em_atencao)
+ ORDER BY b.entered_stage_at;
 
 -- Passo 3: o arquivamento.
 UPDATE deals d

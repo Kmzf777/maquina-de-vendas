@@ -8,8 +8,11 @@ DECISOES.md, itens 4 e 11):
 
   segmento  grava `leads.segmento` e `leads.assigned_to` em TODOS os repassados pelos
             botões desde 01/10/2026 que estejam sem um dos dois. Não cria card.
-  cards     para os repasses dos últimos 30 dias (padrão; `--dias`): leva o card ao
-            funil do vendedor (move o que existir em funil de entrada, senão cria).
+  cards     para os repasses feitos a partir de uma DATA FIXA (`--desde AAAA-MM-DD`, padrão
+            31/10/2026, o começo dos "últimos 30 dias" da decisão de 30/11): leva o card ao
+            funil do vendedor (move o que existir em funil de entrada, senão cria). A data é
+            fixa de propósito: com "últimos 30 dias" a janela andava e, a cada dia de espera,
+            mais leads da decisão ficavam sem card.
   presos    os leads parados em T_HUMANO, T_ADIADO ou T_SEM_CNPJ com a última mensagem
             sem resposta: IA desligada, humano no controle, card no funil do João,
             nota e evento de repasse com motivo "resgate". NÃO grava `metadata.handoff`
@@ -19,23 +22,35 @@ DECISOES.md, itens 4 e 11):
 NENHUM subcomando envia mensagem ao lead. Todos rodam em SIMULAÇÃO por padrão: listam o
 que fariam e não escrevem nada. Só `--aplicar` grava.
 
-Uso (dentro do container da API, depois do deploy):
-    python -m scripts.crm_f2_conserto_repasse_botoes segmento
-    python -m scripts.crm_f2_conserto_repasse_botoes cards --dias 30
-    python -m scripts.crm_f2_conserto_repasse_botoes presos
-    python -m scripts.crm_f2_conserto_repasse_botoes segmento --aplicar
+`--saida <arquivo.jsonl>` guarda uma linha por lead com o que seria (ou foi) gravado e o VALOR
+DE ANTES. É o único jeito de desfazer o `segmento` depois: sem esse arquivo não se sabe o que
+era nulo. Guarde a saída da simulação e a da aplicação.
+
+Onde roda: a imagem da API NÃO leva esta pasta (`backend/.dockerignore` exclui `scripts/`).
+Na VPS, use o executor, que copia a pasta para dentro do contêiner da API e guarda a saída:
+
+    scripts/f8/acerto.sh crm_f2_conserto_repasse_botoes segmento
+    scripts/f8/acerto.sh crm_f2_conserto_repasse_botoes cards --desde 2026-10-31
+    scripts/f8/acerto.sh crm_f2_conserto_repasse_botoes presos
+    scripts/f8/acerto.sh crm_f2_conserto_repasse_botoes segmento --aplicar   # só com o ok do Rafael
 """
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
+import re
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger("crm_f2_conserto")
 
 DESDE = "2026-10-01T03:00:00+00:00"      # 01/10/2026 00:00 em Brasília
+# `cards`: data fixa do corte (dia em Brasília). A decisão 11 do Rafael, de 30/11/2026, foi
+# "card para os repasses dos últimos 30 dias": 31/10/2026 em diante.
+DESDE_CARDS = "2026-10-31"
+_TZ_BR = timezone(timedelta(hours=-3))
 PAGINA = 500
 NOS_PRESOS = ("T_HUMANO", "T_ADIADO", "T_SEM_CNPJ")
 
@@ -56,6 +71,44 @@ _CLIQUES_DO_RAMO = {
 def _sb():
     from app.db.supabase import get_supabase
     return get_supabase()
+
+
+def inicio_do_dia(dia: str) -> datetime:
+    """`AAAA-MM-DD` → 00:00 desse dia em Brasília."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", dia or ""):
+        raise ValueError(f"data inválida: {dia!r} (use AAAA-MM-DD)")
+    ano, mes, d = (int(x) for x in dia.split("-"))
+    return datetime(ano, mes, d, tzinfo=_TZ_BR)
+
+
+class Registro:
+    """Simulação guardada: uma linha JSON por lead, gravada na hora (um lote interrompido no
+    meio deixa registrado o que já foi feito). Sem arquivo, não grava nada."""
+
+    def __init__(self, caminho: str | None, comando: str, aplicado: bool):
+        self.caminho, self.comando, self.aplicado = caminho, comando, aplicado
+        if caminho:
+            open(caminho, "w", encoding="utf-8").close()
+
+    def anotar(self, lead_id: str, **campos) -> None:
+        if not self.caminho:
+            return
+        linha = {"comando": self.comando, "lead_id": lead_id, "aplicado": self.aplicado,
+                 "em": datetime.now(timezone.utc).isoformat(), **campos}
+        with open(self.caminho, "a", encoding="utf-8") as f:
+            f.write(json.dumps(linha, ensure_ascii=False, default=str) + "\n")
+
+
+_SEM_REGISTRO = Registro(None, "", False)
+
+
+def _responsavel_do_segmento(segmento: str | None) -> str | None:
+    from app.leads.repasse import vendedor_do_repasse
+    from app.leads.service import vendor_user_id_for_segment
+    reserva = segmento != "exportacao"
+    return vendor_user_id_for_segment(segmento) or vendedor_do_repasse(
+        segmento=None, vendedor="Joao Bras" if reserva else "Arthur",
+        reserva_joao=reserva)[0]
 
 
 def _paginar(consulta_de) -> list[dict]:
@@ -135,10 +188,9 @@ def _curto(lead_id: str) -> str:
 
 
 # ── segmento ────────────────────────────────────────────────────────────────
-def cmd_segmento(sb, aplicar: bool) -> Counter:
+def cmd_segmento(sb, aplicar: bool, registro: Registro = _SEM_REGISTRO) -> Counter:
     from app.button_flow.effects import segmento_do_repasse
-    from app.leads.service import update_lead, vendor_user_id_for_segment
-    from app.leads.repasse import vendedor_do_repasse
+    from app.leads.service import update_lead
 
     conta: Counter = Counter()
     for lead_id, rep in repasses_dos_botoes(sb).items():
@@ -148,10 +200,7 @@ def cmd_segmento(sb, aplicar: bool) -> Counter:
             continue
         ramo = ramo_da_conversa(sb, _conversa(sb, rep["conversation_id"]))
         segmento = segmento_do_repasse(lead, ramo)
-        reserva = segmento != "exportacao"
-        responsavel = vendor_user_id_for_segment(segmento) or vendedor_do_repasse(
-            segmento=None, vendedor="Joao Bras" if reserva else "Arthur",
-            reserva_joao=reserva)[0]
+        responsavel = _responsavel_do_segmento(segmento)
         campos: dict = {}
         if segmento and not lead.get("segmento"):
             campos["segmento"] = segmento
@@ -161,23 +210,29 @@ def cmd_segmento(sb, aplicar: bool) -> Counter:
             conta["já completo" if segmento else "ramo desconhecido (não mexe)"] += 1
             continue
         conta[f"grava {'+'.join(sorted(campos))} ({segmento or 'sem segmento'})"] += 1
+        registro.anotar(lead_id, antes={c: lead.get(c) for c in campos}, grava=campos)
         if aplicar:
             update_lead(lead_id, **campos)
     return conta
 
 
 # ── cards ───────────────────────────────────────────────────────────────────
-def cmd_cards(sb, aplicar: bool, dias: int) -> Counter:
+def cmd_cards(sb, aplicar: bool, desde: str = DESDE_CARDS,
+              registro: Registro = _SEM_REGISTRO) -> Counter:
     from app.button_flow import effects
     from app.leads.repasse import vendedor_do_repasse
     from app.leads.service import SEGMENT_HANDOFF_PIPELINE
 
-    corte = datetime.now(timezone.utc) - timedelta(days=dias)
+    corte = inicio_do_dia(desde)
+    rotulo_do_corte = corte.strftime("%d/%m/%Y")
     os.environ["VALERIA_REPASSE_CRIA_CARD"] = "on"
     conta: Counter = Counter()
     for lead_id, rep in repasses_dos_botoes(sb).items():
-        if datetime.fromisoformat(str(rep["at"]).replace("Z", "+00:00")) < corte:
-            conta[f"repasse com mais de {dias} dias (sem card, por decisão)"] += 1
+        quando = datetime.fromisoformat(str(rep["at"]).replace("Z", "+00:00"))
+        if quando.tzinfo is None:
+            quando = quando.replace(tzinfo=timezone.utc)
+        if quando < corte:
+            conta[f"repasse antes de {rotulo_do_corte} (sem card, por decisão)"] += 1
             continue
         lead = _lead(sb, lead_id)
         if not lead or lead.get("opt_out"):
@@ -199,6 +254,8 @@ def cmd_cards(sb, aplicar: bool, dias: int) -> Counter:
         acao = (f"move de '{funil}' para '{destino}'" if funil and destino
                 else f"cria card em '{destino or 'funil da categoria ' + str(segmento)}'")
         conta[acao] += 1
+        registro.anotar(lead_id, acao=acao, antes={"funil": funil}, segmento=segmento,
+                        repasse_em=str(rep["at"]))
         if aplicar:
             reserva = segmento != "exportacao"
             vid, nome = vendedor_do_repasse(
@@ -230,7 +287,8 @@ def presos(sb) -> list[dict]:
     return saida
 
 
-def cmd_presos(sb, aplicar: bool, com_contato: bool) -> Counter:
+def cmd_presos(sb, aplicar: bool, com_contato: bool,
+               registro: Registro = _SEM_REGISTRO) -> Counter:
     from app.agent.handoff import handoff_system_marker
     from app.button_flow import effects
     from app.button_flow import valeria_resumo as resumo_lead
@@ -257,6 +315,12 @@ def cmd_presos(sb, aplicar: bool, com_contato: bool) -> Counter:
         conta[f"{no} → João ({segmento or 'sem segmento'})"] += 1
         print(f"  {_curto(lead['id'])}  {no:<11} {str(ultima['created_at'])[:10]}  "
               f"{(ultima.get('content') or '')[:70]!r}")
+        registro.anotar(lead["id"], acao=f"resgate de {no}", conversation_id=conv["id"],
+                        antes={"ai_enabled": lead.get("ai_enabled"),
+                               "human_control": lead.get("human_control"),
+                               "segmento": lead.get("segmento"),
+                               "assigned_to": lead.get("assigned_to"), "node": no},
+                        segmento=segmento)
         if not aplicar:
             continue
         vid, nome = repasse.vendedor_do_repasse(segmento=None, vendedor="Joao Bras")
@@ -306,24 +370,34 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("comando", choices=("segmento", "cards", "presos"))
     ap.add_argument("--aplicar", action="store_true",
                     help="grava de verdade (sem isto, só simula)")
-    ap.add_argument("--dias", type=int, default=30,
-                    help="cards: idade máxima do repasse, em dias")
+    ap.add_argument("--desde", default=DESDE_CARDS, metavar="AAAA-MM-DD",
+                    help="cards: data fixa do corte, dia em Brasília "
+                         f"(padrão {DESDE_CARDS}, decisão de 30/11/2026)")
+    ap.add_argument("--saida", metavar="ARQUIVO.jsonl",
+                    help="guarda uma linha por lead com o que seria gravado e o valor de antes")
     ap.add_argument("--com-contato-automatico", action="store_true",
                     help="presos: agenda também o template do João (envia mensagem)")
     args = ap.parse_args(argv)
+    try:
+        inicio_do_dia(args.desde)
+    except ValueError as exc:
+        ap.error(str(exc))
 
     sb = _sb()
+    registro = Registro(args.saida, args.comando, args.aplicar)
     modo = "APLICANDO" if args.aplicar else "SIMULAÇÃO (nada é gravado)"
     print(f"== {args.comando}: {modo} ==")
     if args.comando == "segmento":
-        conta = cmd_segmento(sb, args.aplicar)
+        conta = cmd_segmento(sb, args.aplicar, registro)
     elif args.comando == "cards":
-        conta = cmd_cards(sb, args.aplicar, args.dias)
+        conta = cmd_cards(sb, args.aplicar, args.desde, registro)
     else:
-        conta = cmd_presos(sb, args.aplicar, args.com_contato_automatico)
+        conta = cmd_presos(sb, args.aplicar, args.com_contato_automatico, registro)
     for chave, n in sorted(conta.items(), key=lambda kv: -kv[1]):
         print(f"{n:>5}  {chave}")
     print(f"{sum(conta.values()):>5}  total")
+    if args.saida:
+        print(f"simulação guardada em {args.saida}")
     return 0
 
 

@@ -8,20 +8,40 @@ sem card (`sales.deal_id` nulo). São esses 57 que este script fecha: para cada 
 válida MAIS RECENTE sem card, posterior à criação do card. Os outros ficam para olho humano
 (a venda é anterior ao card: pode ser cliente antigo em nova negociação).
 
+Venda SÓ de kit degustação não conta (decisão G1 do Rafael, 04/12/2026): kit não fecha o card
+como Ganho. Se o lead tem um kit e um pedido de verdade, o card fecha pelo pedido.
+
 Usa a mesma função do caminho ao vivo (`card_comercial.fechar_card_por_venda`): mesma escolha
 de card, mesmo valor, mesma idempotência. Nenhuma mensagem sai e a Reposição NÃO é aberta
 aqui (o webhook só abre para venda de até 7 dias; estas são antigas).
 
-Sem argumento é SIMULAÇÃO: lista o que faria e não grava.
+Sem argumento é SIMULAÇÃO: lista o que faria e não grava. A lista impressa traz o card e a
+venda de cada lead: guarde-a, é com ela que se desfaz (a etapa anterior de cada card fica em
+`lead_events.metadata.de_key`).
 
-    python -m scripts.f8_fechar_cards_de_quem_comprou            # simulação
-    python -m scripts.f8_fechar_cards_de_quem_comprou --aplicar  # grava (só com o ok do Rafael)
+Onde roda: a imagem da API NÃO leva esta pasta. Na VPS, pelo executor, que guarda a saída:
+
+    scripts/f8/acerto.sh f8_fechar_cards_de_quem_comprou            # simulação
+    scripts/f8/acerto.sh f8_fechar_cards_de_quem_comprou --aplicar  # grava (só com o ok do Rafael)
 """
 import json
 import sys
 
 from app.db.supabase import get_supabase
+from app.follow_up.kit import venda_so_de_kit
 from app.leads import card_comercial as cc
+
+
+def _vendas_so_de_kit(sb, sale_ids: list[str]) -> set[str]:
+    """Das vendas dadas, as que são SÓ de kit degustação (lê `sale_items`)."""
+    if not sale_ids:
+        return set()
+    itens = (sb.table("sale_items").select("sale_id, bling_product_id")
+             .in_("sale_id", sale_ids).limit(10000).execute().data or [])
+    por_venda: dict[str, list[dict]] = {}
+    for item in itens:
+        por_venda.setdefault(item["sale_id"], []).append(item)
+    return {sale_id for sale_id in sale_ids if venda_so_de_kit(por_venda.get(sale_id))}
 
 
 def candidatos() -> list[dict]:
@@ -45,8 +65,11 @@ def candidatos() -> list[dict]:
         vendas = (sb.table("sales").select("id, lead_id, deal_id, value, status, sold_at")
                   .in_("lead_id", lead_ids[i:i + 100]).is_("deal_id", "null")
                   .neq("status", "cancelada").execute().data or [])
+        de_kit = _vendas_so_de_kit(sb, [v["id"] for v in vendas])
         por_lead_venda: dict[str, list[dict]] = {}
         for v in vendas:
+            if v["id"] in de_kit:
+                continue        # G1: venda só de kit não fecha card
             por_lead_venda.setdefault(v["lead_id"], []).append(v)
         for lead_id, vs in por_lead_venda.items():
             card = cc.escolher_card_aberto(por_lead[lead_id], cc.FUNIS_PROSPECCAO)
