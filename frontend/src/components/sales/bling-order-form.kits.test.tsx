@@ -27,39 +27,66 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const KIT_1 = 16637692216; // um dos quatro ids de kit degustação (decisão KIT)
+const KIT_ANTIGO = 16536419853; // "Kit Degustação" antigo: fora da lista, por decisão do Rafael
+
 function mockCatalogo() {
   const urls: string[] = [];
   global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     urls.push(url);
     let data: unknown[] = [];
-    if (url.includes("q=kit%20degust")) data = [produto(3, "KIT DEGUSTAÇÃO 1°", 80)];
+    if (url.includes("q=kit%20degust"))
+      data = [produto(KIT_ANTIGO, "Kit Degustação", 60), produto(KIT_1, "KIT DEGUSTAÇÃO 1°", 80)];
     else if (url.startsWith("/api/bling/products"))
-      data = [produto(1, "Café Clássico Moído 250g", 28.7), produto(2, "Kit Degustação", 60)];
+      data = [produto(1, "Café Clássico Moído 250g", 28.7), produto(KIT_ANTIGO, "Kit Degustação", 60)];
     return { ok: true, json: async () => ({ data }) } as Response;
   }) as unknown as typeof fetch;
   return urls;
 }
 
-describe("BlingOrderForm — kits no topo (P4.5)", () => {
-  it("abre o seletor com o grupo Kits antes dos demais produtos", async () => {
+const opcoes = () =>
+  screen
+    .getAllByRole("button")
+    .filter((b) => /KIT|Kit|Café/.test(b.textContent ?? ""))
+    .filter((b) => !/Selecione/.test(b.textContent ?? ""));
+
+describe("BlingOrderForm — kits degustação em destaque e no topo (P4.5; E5 de 05/12/2026)", () => {
+  it("o kit dos quatro ids é o PRIMEIRO produto da lista, antes de tudo", async () => {
     const urls = mockCatalogo();
     render(<BlingOrderForm meta={META} onChange={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /Selecione o produto/ }));
-    expect(await screen.findByText("Kits")).toBeTruthy();
+    expect(await screen.findByText("Kits degustação")).toBeTruthy();
     await screen.findByText("Café Clássico Moído 250g");
-    const nomes = screen
-      .getAllByRole("button")
-      .map((b) => b.textContent ?? "")
-      .filter((t) => /KIT|Kit|Café/.test(t));
-    const iKit1 = nomes.findIndex((t) => t.includes("KIT DEGUSTAÇÃO 1°"));
-    const iKit = nomes.findIndex((t) => t.startsWith("Kit Degustação"));
-    const iCafe = nomes.findIndex((t) => t.includes("Café Clássico"));
-    expect(iKit1).toBeGreaterThanOrEqual(0);
-    expect(iKit).toBeGreaterThanOrEqual(0);
-    expect(iKit1).toBeLessThan(iCafe);
-    expect(iKit).toBeLessThan(iCafe);
+    const nomes = opcoes().map((b) => b.textContent ?? "");
+    expect(nomes[0]).toContain("KIT DEGUSTAÇÃO 1°");
     expect(urls.some((u) => u.includes("q=kit%20degust"))).toBe(true);
+  });
+
+  it("o kit tem marca visual de destaque; os outros produtos não", async () => {
+    mockCatalogo();
+    render(<BlingOrderForm meta={META} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Selecione o produto/ }));
+    const kit = (await screen.findByText("KIT DEGUSTAÇÃO 1°")).closest("button")!;
+    expect(kit.getAttribute("data-kit")).toBe("true");
+    expect(within(kit).getByText("Kit degustação")).toBeTruthy();
+    const cafe = (await screen.findByText("Café Clássico Moído 250g")).closest("button")!;
+    expect(cafe.getAttribute("data-kit")).toBeNull();
+    expect(within(cafe).queryByText("Kit degustação")).toBeNull();
+  });
+
+  it("kit antigo, que só tem o nome, não sobe nem ganha destaque", async () => {
+    mockCatalogo();
+    render(<BlingOrderForm meta={META} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Selecione o produto/ }));
+    await screen.findByText("Café Clássico Moído 250g");
+    const antigos = opcoes().filter((b) => (b.textContent ?? "").startsWith("Kit Degustação"));
+    expect(antigos).toHaveLength(1);
+    expect(antigos[0].getAttribute("data-kit")).toBeNull();
+    const nomes = opcoes().map((b) => b.textContent ?? "");
+    expect(nomes.findIndex((t) => t.includes("KIT DEGUSTAÇÃO 1°"))).toBeLessThan(
+      nomes.findIndex((t) => t.startsWith("Kit Degustação")),
+    );
   });
 
   it("escolher um kit que só veio pela busca de kits preenche a linha", async () => {
