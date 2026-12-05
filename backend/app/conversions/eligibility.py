@@ -43,6 +43,19 @@ def dry_run_enabled() -> bool:
     return (os.getenv("CONVERSIONS_DRY_RUN") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def opportunity_enabled() -> bool:
+    """`CONVERSIONS_OPPORTUNITY_ENABLED` (padrão DESLIGADA): se a varredura gera o estágio
+    `opportunity` (`Oportunidade_Criada` no Google, `InitiateCheckout` na Meta).
+
+    Decisão P1 do Rafael (04/12/2026). Com a F8 todo orçamento move o card para "Proposta Enviada"
+    e o gatilho `trg_lead_events_deals_etapa` grava `etapa/proposta_enviada`, que é uma das duas
+    fontes da oportunidade (`sweep.opportunity_from`). Sem esta chave o evento, parado desde
+    11/09/2026, voltaria a sair a cada orçamento. A M1 reservou `Oportunidade_Criada` ao "lead bom"
+    marcado pelo vendedor: até essa marcação existir, nenhuma oportunidade sai. O card continua
+    andando; só o evento fica parado. Evento enviado não tem volta: por isso nasce desligada."""
+    return (os.getenv("CONVERSIONS_OPPORTUNITY_ENABLED") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def age_bucket(age: timedelta) -> str:
     """Faixa de idade do evento no relatório de simulação."""
     if age <= timedelta(days=7):

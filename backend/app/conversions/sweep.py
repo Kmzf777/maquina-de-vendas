@@ -14,7 +14,8 @@ from typing import Any
 
 from app.conversions.eligibility import (
     WINDOW, Click, age_bucket, attributed_click, backfill_window, build_dedupe_key, build_event_id,
-    clicks_from_entradas, clicks_from_lead_fallback, parse_ts, qualified_event_at, segment_for,
+    clicks_from_entradas, clicks_from_lead_fallback, opportunity_enabled, parse_ts,
+    qualified_event_at, segment_for,
     segmento_clicado, segmento_real, stage_allowed, ROTULO_SEGMENTO,
 )
 from app.db.paginacao import paginar
@@ -131,6 +132,8 @@ def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sa
     - `qualified` segue `qualified_event_at`: todo repasse válido, de qualquer segmento, como em
       produção (D4); a regra `decisao22` (`regra`; ausente → `CONVERSIONS_QUALIFIED_RULE`) está
       aposentada e fica desligada;
+    - `opportunity` só entra com `CONVERSIONS_OPPORTUNITY_ENABLED` ligada (P1; padrão desligada):
+      o orçamento move o card, mas o evento fica reservado ao "lead bom" (M1);
     - compra na Meta: janela clique→compra de 90 dias (`click_window`); o limite de envio (evento
       com até 7 dias) continua valendo;
     - o clique (`lead`) NÃO vira evento: no Google já é contado pelas conversões do site e por
@@ -157,7 +160,8 @@ def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sa
     at = _ts(qualified_event_at(lead, seg_real, regra))
     if at:
         eventos.append(("qualified", at, values.get((segment, "qualified")), None))
-    opp = _ts(opportunity_at)
+    # P1: a oportunidade só sai com `CONVERSIONS_OPPORTUNITY_ENABLED` ligada (padrão desligada).
+    opp = _ts(opportunity_at) if opportunity_enabled() else None
     if opp:
         eventos.append(("opportunity", opp, values.get((segment, "opportunity")), None))
     for s in sales:

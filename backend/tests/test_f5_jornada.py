@@ -436,7 +436,9 @@ def test_toque_sem_click_id_nao_gera_conversao():
                             opportunity_at=CLICK + timedelta(hours=20), values=VALUES, now=NOW) == []
 
 
-def test_toque_sem_click_id_nao_muda_a_conversao_do_clique_real():
+def test_toque_sem_click_id_nao_muda_a_conversao_do_clique_real(monkeypatch):
+    # A oportunidade só sai com a chave ligada (decisão P1, 04/12/2026).
+    monkeypatch.setenv("CONVERSIONS_OPPORTUNITY_ENABLED", "true")
     build_candidates, CLICK, ENTRADAS, NOW, VALUES, _lead = _sweep()
     sales = [{"id": "S1", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=1)).isoformat(),
               "value": 180, "status": "registrada"}]
