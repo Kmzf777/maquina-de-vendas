@@ -10,11 +10,10 @@ Ficam de fora por escolha dele: `16536419853` e `9256328993` (sem venda desde ju
 `16719862354` ("personalizado"). Consequência conhecida: item lançado à mão no CRM, sem id de
 produto, nunca é kit, mesmo com "Kit Degustação" na descrição.
 
-Duas perguntas diferentes:
-- `venda_e_kit`: a venda tem ALGUM item de kit (é o que o follow-up do João pergunta);
-- `venda_so_de_kit`: a venda é SÓ de kit. É a que decide o card (decisão G1): venda só de kit
-  não fecha o card como Ganho nem abre a Reposição; kit junto com outro produto é pedido de
-  verdade (K1: o lead sai da degustação "no primeiro pedido com item que não seja kit").
+Uma pergunta só, `venda_e_kit`: a venda tem ALGUM item de kit? É ela que o follow-up do João
+usa e é ela que decide o card. Decisões G1 (04/12) e E2 (05/12/2026), palavras do Rafael:
+"qualquer venda que tenha um kit degustação" não fecha o card como Ganho nem abre a Reposição,
+mesmo com outro produto no mesmo pedido. A venda é gravada do mesmo jeito.
 """
 from __future__ import annotations
 
@@ -42,9 +41,3 @@ def item_e_kit(item: Mapping[str, Any]) -> bool:
 def venda_e_kit(itens: Iterable[Mapping[str, Any]] | None) -> bool:
     """A venda tem ALGUM item de kit? Venda sem itens não é kit."""
     return any(item_e_kit(item) for item in (itens or ()))
-
-
-def venda_so_de_kit(itens: Iterable[Mapping[str, Any]] | None) -> bool:
-    """TODOS os itens da venda são kit? Venda sem itens não é kit."""
-    itens = list(itens or ())
-    return bool(itens) and all(item_e_kit(item) for item in itens)

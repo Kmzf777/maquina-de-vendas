@@ -35,8 +35,8 @@ nenhum script roda sozinho. O código novo aceita o banco antigo:
 4. Lotes, um por vez, cada um com a simulação guardada e mostrada antes. As contagens andam
    com o tempo: refazer a simulação no dia. Os de Python rodam pelo executor
    `scripts/f8/acerto.sh` (a imagem da API não leva `backend/scripts`):
-   - `scripts/f8/acerto.sh f8_fechar_cards_de_quem_comprou` (cards → Ganho; venda só de kit
-     degustação fica de fora, decisão G1);
+   - `scripts/f8/acerto.sh f8_fechar_cards_de_quem_comprou` (cards → Ganho; venda que tenha kit
+     degustação fica de fora, decisões G1 e E2);
    - `scripts/f8/arquivar_funis_importacao.sql` (2 funis fora do seletor);
    - `scripts/f8/acerto.sh f8_alertas_auto_resolver` e depois `ALERT_AUTO_RESOLVE=on` no
      `backend/.env` da VPS (chave posta só no serviço some no deploy seguinte);

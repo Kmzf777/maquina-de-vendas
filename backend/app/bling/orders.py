@@ -295,15 +295,15 @@ def _map_bling_items(pedido: dict) -> list[dict]:
     return saida
 
 
-def pedido_so_de_kit(pedido: dict) -> bool:
-    """O pedido do Bling é SÓ de kit degustação (os quatro ids de `follow_up/kit.py`)?
+def pedido_tem_kit(pedido: dict) -> bool:
+    """O pedido do Bling tem ALGUM item de kit degustação (os quatro ids de `follow_up/kit.py`)?
 
-    Decisão G1 do Rafael (04/12/2026): venda de kit não fecha o card como Ganho e não abre a
-    Reposição. A venda é gravada normalmente; é de `sales` que a compra segue para a Meta e o
-    Google. Kit junto com outro produto é pedido de verdade.
+    Decisões G1 (04/12) e E2 (05/12/2026) do Rafael: "qualquer venda que tenha um kit degustação"
+    não fecha o card como Ganho e não abre a Reposição, mesmo com outro produto junto. A venda é
+    gravada normalmente; é de `sales` que a compra segue para a Meta e o Google.
     """
-    from app.follow_up.kit import venda_so_de_kit
-    return venda_so_de_kit(_map_bling_items(pedido))
+    from app.follow_up.kit import venda_e_kit
+    return venda_e_kit(_map_bling_items(pedido))
 
 
 def _insert_sale(row: dict) -> str:
@@ -564,8 +564,16 @@ async def create_order(client, *, lead_id: str, deal_id: str | None, contact_id:
     # Fecha o deal, como faz o POST /api/sales. Fica AQUI e nao no router para
     # que o caminho da fila (jobs.py retentando) tambem mova o card — senao a
     # venda que passou pelo 202 deixaria o deal parado no funil para sempre.
+    # E4 (05/12/2026): pedido com kit degustacao nao fecha o card nem abre a Reposicao, igual a
+    # venda que chega pelo Bling. O pedido e a venda ja estao gravados acima.
+    from app.follow_up.kit import venda_e_kit
+    tem_kit = venda_e_kit(itens)
+    if tem_kit:
+        logger.info("[BLING] pedido %s tem kit degustacao: card %s e Reposicao nao mexidos",
+                    order_id, deal_id)
+
     movido = False
-    if deal_id:
+    if deal_id and not tem_kit:
         try:
             movido = bool(await asyncio.to_thread(_move_deal_to_won, deal_id))
         except Exception:
@@ -579,7 +587,7 @@ async def create_order(client, *, lead_id: str, deal_id: str | None, contact_id:
     # Reposicao (spec P1.4): o POST /api/sales cria o card via `sale_created`; este
     # caminho nao emite o evento, entao chama direto. Deal informado so conta se foi
     # MOVIDO para ganho; sem deal, vale o deal de origem do lead. Nunca levanta.
-    if movido or not deal_id:
+    if not tem_kit and (movido or not deal_id):
         await asyncio.to_thread(garantir_reposicao_apos_venda, lead_id,
                                 deal_id if movido else None)
 
