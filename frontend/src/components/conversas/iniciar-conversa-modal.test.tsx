@@ -60,7 +60,7 @@ describe("IniciarConversaModal", () => {
     expect(await screen.findByText("Iniciar conversa")).toBeTruthy();
     expect(screen.getByText(/Micheli Souza/)).toBeTruthy();
     expect(screen.getByText(/5534988861441/)).toBeTruthy();
-    const select = screen.getByLabelText("Número") as HTMLSelectElement;
+    const select = (await screen.findByLabelText("Número")) as HTMLSelectElement;
     const opcoes = Array.from(select.options).map((o) => o.textContent);
     expect(opcoes).toContain("NUMERO ARTHUR");
     expect(opcoes).toContain("NUMERO JOAO");
@@ -90,7 +90,7 @@ describe("IniciarConversaModal", () => {
     render(<IniciarConversaModal leadId="L1" onClose={vi.fn()} onIniciada={onIniciada} />);
     const enviar = (await screen.findByRole("button", { name: "Enviar" })) as HTMLButtonElement;
     expect(enviar.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Número"), { target: { value: "canal-1" } });
+    fireEvent.change(await screen.findByLabelText("Número"), { target: { value: "canal-1" } });
     fireEvent.click(await screen.findByText("modelo_um"));
     expect(enviar.disabled).toBe(false);
     fireEvent.click(enviar);
