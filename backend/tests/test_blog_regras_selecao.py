@@ -38,6 +38,14 @@ def test_bloqueia_alegacao_de_saude():
         assert "saude" in tipos(f"<p>{t}</p>"), t
 
 
+def test_saude_sem_falso_positivo_de_lavoura():
+    # Casos reais do 1º guia de teste (05/12/2026): falavam da planta e da colheita, não de saúde.
+    assert problemas_do_texto("<p>dias frescos, o que desacelera o metabolismo da planta</p>") == []
+    assert problemas_do_texto("<p>colher no momento exato previne a entrada de grãos verdes</p>") == []
+    assert "saude" in tipos("<p>o café acelera o metabolismo</p>")
+    assert "saude" in tipos("<p>previne doenças do coração</p>")
+
+
 def test_bloqueia_preco_custo_origem_e_html():
     assert "preco" in tipos("<p>Sai por R$ 39,90</p>")
     assert "preco" in tipos("<p>custa 40 reais</p>")

@@ -1,0 +1,5 @@
+# Só a imagem do serviço `blog` (Dockerfile.blog): o robô do blog. A API e o worker da ValerIA não carregam isto.
+-r requirements.txt
+faster-whisper>=1.0,<2.0
+playwright>=1.48,<2.0
+yt-dlp>=2025.1.1
