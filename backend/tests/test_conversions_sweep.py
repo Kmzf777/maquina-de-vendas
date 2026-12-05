@@ -80,7 +80,8 @@ def test_repasse_antes_do_clique_nao_tem_clique_atribuido():
     assert rows == []
 
 
-def test_oportunidade_e_venda():
+def test_oportunidade_e_venda(monkeypatch):
+    monkeypatch.setenv("CONVERSIONS_OPPORTUNITY_ENABLED", "true")
     sales = [{"id": "S1", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=1)).isoformat(), "value": 180, "status": "registrada"},
              {"id": "S2", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=1)).isoformat(), "value": 99, "status": "cancelada"}]
     rows = build_candidates(lead=_lead(), entradas=ENTRADAS, sales=sales,
@@ -411,6 +412,57 @@ def test_horario_sem_fuso_nao_derruba_a_varredura():
     rows = build_candidates(lead=lead, entradas=ENTRADAS, sales=[], opportunity_at=None, values=VALUES, now=NOW)
     assert _keys(rows) == ["meta:qualified:C1"]
     assert _by_key(rows)["meta:qualified:C1"]["event_at"] == (CLICK + timedelta(hours=1)).isoformat()
+
+
+# ── evento de oportunidade atrás de chave (decisão P1 do Rafael, 04/12/2026) ──
+
+def _opp(monkeypatch, valor=None):
+    if valor is None:
+        monkeypatch.delenv("CONVERSIONS_OPPORTUNITY_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("CONVERSIONS_OPPORTUNITY_ENABLED", valor)
+    lead = _lead(metadata={"handoff": {"at": (CLICK + timedelta(hours=1)).isoformat(), "motivo": "ok"}})
+    return _keys(build_candidates(lead=lead, entradas=ENTRADAS, sales=[], opportunity_at=CLICK + timedelta(hours=20),
+                                  values=VALUES, now=NOW))
+
+
+def test_oportunidade_nao_sai_com_a_chave_no_padrao(monkeypatch):
+    # P1: o orçamento move o card para Proposta (F8), mas `Oportunidade_Criada` (Google) e
+    # `InitiateCheckout` (Meta) ficam reservados ao "lead bom" (M1). O evento de lead não muda.
+    assert _opp(monkeypatch) == ["meta:qualified:C1"]
+
+
+def test_oportunidade_so_sai_com_a_chave_ligada(monkeypatch):
+    for desligado in ("", "false", "off", "0", "nao"):
+        assert _opp(monkeypatch, desligado) == ["meta:qualified:C1"], desligado
+    for ligado in ("true", "1", "on", "YES"):
+        assert _opp(monkeypatch, ligado) == ["meta:opportunity:C1", "meta:qualified:C1"], ligado
+
+
+def _tabelas_orcamento_que_moveu_o_card():
+    ent = {"event_type": "entrada", "occurred_at": CLICK.isoformat(), "lead_id": "L1", "metadata": {"ctwa_clid": "C1"}}
+    etapa = {"event_type": "etapa", "occurred_at": (CLICK + timedelta(hours=3)).isoformat(), "lead_id": "L1",
+             "metadata": {"para_key": "proposta_enviada", "deal_id": "D1"}}
+    return {"ad_conversion_values": [], "lead_events": [ent, etapa], "leads": [_lead(stage="pending")], "sales": [],
+            "quotes": [{"id": "Q1", "lead_id": "L1", "status": "enviado", "quoted_at": "2026-10-07",
+                        "created_at": (CLICK + timedelta(hours=3)).isoformat()}],
+            "conversations": [], "messages": []}
+
+
+def test_run_sweep_orcamento_que_moveu_o_card_nao_enfileira_oportunidade(monkeypatch):
+    monkeypatch.delenv("CONVERSIONS_OPPORTUNITY_ENABLED", raising=False)
+    upserts, log = [], []
+    monkeypatch.setattr(sweep_mod, "get_supabase", lambda: _fake_sb(_tabelas_orcamento_que_moveu_o_card(), upserts, log))
+    sweep_mod.run_sweep(now=NOW)
+    assert [r["dedupe_key"] for rows, _kw in upserts for r in rows] == []
+
+
+def test_run_sweep_com_a_chave_ligada_enfileira_a_oportunidade(monkeypatch):
+    monkeypatch.setenv("CONVERSIONS_OPPORTUNITY_ENABLED", "true")
+    upserts, log = [], []
+    monkeypatch.setattr(sweep_mod, "get_supabase", lambda: _fake_sb(_tabelas_orcamento_que_moveu_o_card(), upserts, log))
+    sweep_mod.run_sweep(now=NOW)
+    assert [r["dedupe_key"] for rows, _kw in upserts for r in rows] == ["meta:opportunity:C1"]
 
 
 # ── opportunity_from ────────────────────────────────────────────────────────

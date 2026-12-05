@@ -67,3 +67,18 @@ def test_compra_so_muda_onde_a_decisao_p3_manda(atual):
             assert agora - ref == {"meta:purchase:S-10D"} and ref <= agora
         else:
             assert agora == ref, nome
+
+
+def test_oportunidade_nao_sai_com_as_chaves_no_padrao(atual):
+    # P1: nenhum evento de oportunidade enquanto `CONVERSIONS_OPPORTUNITY_ENABLED` estiver desligada.
+    assert any(r["stage"] == "opportunity" for linhas in REFERENCIA.values() for r in linhas)
+    for nome, linhas in atual.items():
+        assert _projetar(linhas, "opportunity") == [], nome
+
+
+def test_oportunidade_com_a_chave_ligada_e_a_de_producao(monkeypatch):
+    for k in CHAVES:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("CONVERSIONS_OPPORTUNITY_ENABLED", "true")
+    for nome, linhas in rodar(build_candidates, DADOS).items():
+        assert _projetar(linhas, "opportunity") == _projetar(REFERENCIA[nome], "opportunity"), nome
