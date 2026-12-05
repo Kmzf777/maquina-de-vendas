@@ -2,7 +2,7 @@
  * Kits de degustação em destaque e no topo do seletor de produtos.
  *
  * Call de 01/10: o kit é venda direta, a mais comum da conversa, e se perdia no meio do
- * catálogo por ordem alfabética. Decisão E5 do Rafael (05/12/2026): "os produtos kit dos 2
+ * catálogo por ordem alfabética. Decisão E4 do Rafael (05/12/2026): "os produtos kit dos 2
  * blings devem ter um destaque e aparecer como primeiro produto listado".
  *
  * QUEM É KIT: só o produto com um destes quatro ids do Bling (decisão KIT, 04/12/2026). O nome

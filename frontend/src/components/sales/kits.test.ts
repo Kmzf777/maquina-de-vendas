@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { IDS_KIT_DEGUSTACAO, comKitsNoTopo, ehKitDegustacao, kitsPrimeiro } from "./kits";
 
 // Decisão KIT do Rafael (04/12/2026): kit degustação é SÓ o produto com um destes quatro ids do
-// Bling. O nome não decide. Decisão E5 (05/12/2026): "os produtos kit dos 2 blings devem ter um
+// Bling. O nome não decide. Decisão E4 (05/12/2026): "os produtos kit dos 2 blings devem ter um
 // destaque e aparecer como primeiro produto listado".
 const K1 = 16637692216; // KIT DEGUSTAÇÃO 1° (conta default)
 const K2 = 16658150270; // KIT DEGUSTAÇÃO 2 (conta default)

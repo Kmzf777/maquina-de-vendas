@@ -465,7 +465,7 @@ export function BlingOrderForm({
 
   /** Uma opção do seletor de produto da linha `i`. */
   const opcaoDeProduto = (p: BlingProduct, i: number, linha: OrderLine) => {
-    // E5 (05/12/2026): o kit degustação tem marca visual, além de vir primeiro.
+    // E4 (05/12/2026): o kit degustação tem marca visual, além de vir primeiro.
     const kit = ehKitDegustacao(p);
     return (
     <button

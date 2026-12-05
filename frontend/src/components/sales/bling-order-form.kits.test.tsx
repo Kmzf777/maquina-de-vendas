@@ -51,7 +51,7 @@ const opcoes = () =>
     .filter((b) => /KIT|Kit|Café/.test(b.textContent ?? ""))
     .filter((b) => !/Selecione/.test(b.textContent ?? ""));
 
-describe("BlingOrderForm — kits degustação em destaque e no topo (P4.5; E5 de 05/12/2026)", () => {
+describe("BlingOrderForm — kits degustação em destaque e no topo (P4.5; E4 de 05/12/2026)", () => {
   it("o kit dos quatro ids é o PRIMEIRO produto da lista, antes de tudo", async () => {
     const urls = mockCatalogo();
     render(<BlingOrderForm meta={META} onChange={vi.fn()} />);

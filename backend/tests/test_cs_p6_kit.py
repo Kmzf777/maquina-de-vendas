@@ -64,7 +64,7 @@ def test_venda_sem_itens_nao_e_kit():
 
 def test_a_lista_do_seletor_de_produtos_do_crm_e_a_mesma():
     # O seletor de produtos (frontend/src/components/sales/kits.ts) põe os kits em destaque e no
-    # topo (decisão E5, 05/12/2026). A lista de ids de lá tem de ser a daqui: uma fonte só.
+    # topo (decisão E4, 05/12/2026). A lista de ids de lá tem de ser a daqui: uma fonte só.
     import re
     from pathlib import Path
     texto = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "components" / "sales"
