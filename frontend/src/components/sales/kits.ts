@@ -1,35 +1,44 @@
 /**
- * Kits de degustação no topo do seletor de produtos (call de 01/10): o kit é
- * venda direta, a mais comum da conversa, e se perdia no meio do catálogo por
- * ordem alfabética — às vezes nem vinha na primeira página.
+ * Kits de degustação em destaque e no topo do seletor de produtos.
  *
- * Critério por nome ("kit degust", sem caixa nem acento), o mesmo do P3/P6
- * para `sale_items.descricao`. Os SKUs mudam entre as duas contas Bling; o nome
- * é o que as duas têm em comum.
+ * Call de 01/10: o kit é venda direta, a mais comum da conversa, e se perdia no meio do
+ * catálogo por ordem alfabética. Decisão E5 do Rafael (05/12/2026): "os produtos kit dos 2
+ * blings devem ter um destaque e aparecer como primeiro produto listado".
+ *
+ * QUEM É KIT: só o produto com um destes quatro ids do Bling (decisão KIT, 04/12/2026). O nome
+ * não decide: "Kit Degustação" antigo, "KIT DEGUSTAÇÃO" de R$ 1 e o "personalizado" ficam na
+ * ordem normal, sem destaque. A mesma lista vive em `backend/app/follow_up/kit.py`, e o teste
+ * `backend/tests/test_cs_p6_kit.py` confere que as duas são iguais.
  */
-import { foldText } from "@/lib/search";
+export const IDS_KIT_DEGUSTACAO: ReadonlySet<number> = new Set<number>([
+  16637692216, // KIT DEGUSTAÇÃO 1° (conta default)
+  16658150270, // KIT DEGUSTAÇÃO 2 (conta default)
+  16697411791, // Kit Degustação 1 (conta secundaria)
+  16701798396, // Kit Degustação 2 (conta secundaria)
+]);
 
+/**
+ * Termo da busca que traz os kits à parte. É só o jeito de PEDIR os quatro ao catálogo (os
+ * quatro nomes contêm "kit degust"); quem decide se o produto é kit é o id, logo abaixo.
+ */
 export const TERMO_KIT = "kit degust";
 
-export function ehKitDegustacao(nome: string | null | undefined): boolean {
-  return !!nome && foldText(nome).includes(TERMO_KIT);
+export function ehKitDegustacao(produto: { id: number } | null | undefined): boolean {
+  return !!produto && IDS_KIT_DEGUSTACAO.has(Number(produto.id));
 }
 
 /** Kits primeiro, o resto depois — ordem relativa preservada nos dois grupos. */
-export function kitsPrimeiro<T extends { nome: string }>(lista: T[]): T[] {
-  const kits = lista.filter((p) => ehKitDegustacao(p.nome));
+export function kitsPrimeiro<T extends { id: number }>(lista: T[]): T[] {
+  const kits = lista.filter(ehKitDegustacao);
   if (kits.length === 0) return lista;
-  return [...kits, ...lista.filter((p) => !ehKitDegustacao(p.nome))];
+  return [...kits, ...lista.filter((p) => !ehKitDegustacao(p))];
 }
 
 /** Kits buscados à parte + página do catálogo, sem repetir produto. */
-export function comKitsNoTopo<T extends { id: number; nome: string }>(
-  kits: T[],
-  pagina: T[],
-): T[] {
+export function comKitsNoTopo<T extends { id: number }>(kits: T[], pagina: T[]): T[] {
   const vistos = new Set<number>();
   const out: T[] = [];
-  for (const p of [...kits.filter((k) => ehKitDegustacao(k.nome)), ...kitsPrimeiro(pagina)]) {
+  for (const p of [...kits.filter(ehKitDegustacao), ...kitsPrimeiro(pagina)]) {
     if (vistos.has(p.id)) continue;
     vistos.add(p.id);
     out.push(p);
