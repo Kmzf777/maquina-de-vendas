@@ -5,9 +5,12 @@ Parte 1 (decisão 44, F8): a LIGAÇÃO que faltava testar. A validação de 04/1
 testes do webhook trocavam a função por um dublê e não olhavam o que ela recebia. Aqui o que se
 confere é o que o webhook e a importação CHAMAM, com o pedido que o Bling devolve.
 
-Parte 2 (decisões G1 e KIT, 04/12/2026): venda só de kit degustação não fecha o card como Ganho
-e não abre card de Reposição; a venda é gravada do mesmo jeito (é de `sales` que a compra segue
-para a Meta e o Google).
+Parte 2 (decisões G1 e KIT, 04/12/2026, e E2, 05/12/2026): QUALQUER venda que tenha um kit
+degustação não fecha o card como Ganho e não abre card de Reposição, mesmo com outro produto
+junto (palavras do Rafael: "qualquer venda que tenha um kit degustação"). A venda é gravada do
+mesmo jeito (é de `sales` que a compra segue para a Meta e o Google).
+
+Parte 3 (decisão E4, 05/12/2026): a mesma regra no pedido criado pelo CRM (`create_order`).
 """
 import asyncio
 from datetime import datetime, timedelta, timezone
@@ -159,7 +162,7 @@ def test_importacao_sem_pos_venda_nao_mexe_em_card(monkeypatch):
 
 @CAMINHOS
 @pytest.mark.parametrize("produto_id", OS_QUATRO)
-def test_venda_so_de_kit_nao_fecha_card_nem_abre_reposicao(monkeypatch, caminho, produto_id):
+def test_venda_de_kit_nao_fecha_card_nem_abre_reposicao(monkeypatch, caminho, produto_id):
     reg = caminho(monkeypatch, _pedido([_kit(produto_id)]))
     assert reg.fechar == [], "G1: venda de kit não fecha o card como Ganho"
     assert reg.reposicao == [], "G1: venda de kit não cria card de Reposição"
@@ -180,10 +183,13 @@ def test_dois_kits_no_mesmo_pedido_ainda_e_venda_de_kit(monkeypatch, caminho):
 
 
 @CAMINHOS
-def test_kit_junto_com_outro_produto_e_pedido_de_verdade(monkeypatch, caminho):
-    # K1: o lead sai da degustação "no primeiro pedido com item que não seja kit".
-    reg = caminho(monkeypatch, _pedido([_kit(), CAFE]))
-    assert reg.fechar == ["SALE-1"] and reg.reposicao == [("L1", "D-GANHO")]
+@pytest.mark.parametrize("itens", [[_kit(), CAFE], [CAFE, _kit(KIT_SECUNDARIA_2)], [CAFE, CAFE, _kit()]],
+                         ids=["kit+cafe", "cafe+kit", "cafe+cafe+kit"])
+def test_kit_junto_com_outro_produto_tambem_nao_fecha_card(monkeypatch, caminho, itens):
+    # E2 (05/12/2026): "qualquer venda que tenha um kit degustação".
+    reg = caminho(monkeypatch, _pedido(itens))
+    assert reg.vendas == [(555, "L1", "default")]
+    assert reg.fechar == [] and reg.reposicao == []
 
 
 @CAMINHOS
@@ -199,3 +205,82 @@ def test_descricao_de_kit_nao_decide(monkeypatch, caminho, produto_id):
 def test_pedido_sem_itens_nao_e_kit(monkeypatch, caminho):
     reg = caminho(monkeypatch, _pedido([]))
     assert reg.fechar == ["SALE-1"]
+
+
+# ── Parte 3: pedido criado pelo CRM (decisão E4) ─────────────────────────────────────
+
+import app.bling.orders as orders
+from app.leads import reposicao
+
+
+class _Q:
+    def __init__(self, sb, tabela):
+        self.sb, self.tabela = sb, tabela
+
+    def __getattr__(self, _nome):
+        return lambda *a, **k: self
+
+    def insert(self, linhas):
+        self.sb.inserts.setdefault(self.tabela, []).append(linhas)
+        return self
+
+    def execute(self):
+        return type("R", (), {"data": [{"id": "SALE-1"}]})()
+
+
+class _SB:
+    def __init__(self):
+        self.inserts = {}
+
+    def table(self, nome):
+        return _Q(self, nome)
+
+
+class _ClienteCRM:
+    async def post(self, path, json=None):
+        return {"data": {"id": 999}}
+
+    async def get(self, path, params=None):
+        return {"data": {"id": 999, "numero": 1, "situacao": {"id": 6}}}
+
+
+def _item(produto_id, descricao="Item"):
+    return {"bling_product_id": produto_id, "descricao": descricao, "quantidade": 1,
+            "valor_unitario": 85, "desconto_percentual": 0}
+
+
+def _pedido_pelo_crm(monkeypatch, itens, deal_id="D1"):
+    sb = _SB()
+    movidos, reposicoes = [], []
+    monkeypatch.setattr(orders, "get_supabase", lambda: sb)
+    monkeypatch.setattr(orders.config, "account", lambda _a: orders.config.BlingAccount(
+        key="default", label="default", client_id="", client_secret="", store_id=None, situacao_id=None))
+    monkeypatch.setattr(orders, "_move_deal_to_won", lambda d: movidos.append(d) or True)
+    monkeypatch.setattr(orders, "_deal_de_origem_do_lead", lambda _l: "D-ORIGEM")
+    monkeypatch.setattr(reposicao, "ensure_reposicao_deal",
+                        lambda lead_id, deal_id=None: reposicoes.append((lead_id, deal_id)))
+    out = asyncio.run(orders.create_order(
+        _ClienteCRM(), lead_id="L1", deal_id=deal_id, contact_id=5, sold_at="2026-12-05", sold_by=None,
+        itens=itens, payment={"method_id": 1, "terms": [0]}, seller_id=None))
+    return out, movidos, reposicoes, sb
+
+
+def test_pedido_comum_pelo_crm_fecha_o_card_e_abre_reposicao(monkeypatch):
+    out, movidos, reposicoes, _sb = _pedido_pelo_crm(monkeypatch, [_item(123, "Café")])
+    assert out["sale_id"] == "SALE-1" and movidos == ["D1"] and reposicoes == [("L1", "D1")]
+
+
+@pytest.mark.parametrize("itens", [[_item(KIT_DEFAULT_1)], [_item(KIT_SECUNDARIA_1), _item(123, "Café")]],
+                         ids=["so-kit", "kit+cafe"])
+@pytest.mark.parametrize("deal_id", ["D1", None], ids=["com-card", "sem-card"])
+def test_pedido_com_kit_pelo_crm_nao_fecha_card_nem_abre_reposicao(monkeypatch, itens, deal_id):
+    out, movidos, reposicoes, sb = _pedido_pelo_crm(monkeypatch, itens, deal_id=deal_id)
+    assert movidos == [] and reposicoes == []
+    # o pedido existe e a venda foi gravada: é de `sales` que a compra segue para as plataformas
+    assert out["bling_order_id"] == 999 and out["sale_id"] == "SALE-1"
+    assert len(sb.inserts["sales"]) == 1 and len(sb.inserts["sale_items"]) == 1
+
+
+def test_descricao_de_kit_no_pedido_pelo_crm_nao_decide(monkeypatch):
+    _out, movidos, reposicoes, _sb = _pedido_pelo_crm(monkeypatch, [_item(16536419853, "Kit Degustação")])
+    assert movidos == ["D1"] and reposicoes == [("L1", "D1")]

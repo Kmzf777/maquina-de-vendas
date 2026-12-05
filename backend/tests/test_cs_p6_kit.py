@@ -44,21 +44,19 @@ def test_descricao_nao_decide(descricao, sku):
     assert not K.venda_e_kit([{"bling_product_id": sku, "descricao": descricao}])
 
 
-def test_venda_com_kit_e_outro_produto_tem_kit_mas_nao_e_so_de_kit():
-    itens = [{"bling_product_id": 1, "descricao": "Café Clássico"},
-             {"bling_product_id": 16637692216, "descricao": "KIT DEGUSTAÇÃO"}]
-    assert K.venda_e_kit(itens)
-    assert not K.venda_so_de_kit(itens)
+def test_venda_com_kit_e_outro_produto_e_venda_de_kit():
+    # E2 (05/12/2026), palavras do Rafael: "qualquer venda que tenha um kit degustação".
+    assert K.venda_e_kit([{"bling_product_id": 1, "descricao": "Café Clássico"},
+                          {"bling_product_id": 16637692216, "descricao": "KIT DEGUSTAÇÃO"}])
+    assert K.venda_e_kit([{"bling_product_id": None, "descricao": "frete"},
+                          {"bling_product_id": "16701798396"}])
 
 
-def test_venda_so_de_kit():
-    assert K.venda_so_de_kit([{"bling_product_id": 16637692216}])
-    assert K.venda_so_de_kit([{"bling_product_id": 16637692216}, {"bling_product_id": "16701798396"}])
-    # item sem id (lançado à mão) não é kit: a venda deixa de ser "só de kit"
-    assert not K.venda_so_de_kit([{"bling_product_id": 16637692216}, {"bling_product_id": None, "descricao": "Kit Degustação"}])
+def test_so_existe_uma_pergunta_sobre_kit():
+    # A regra "venda SÓ de kit" (05/12 de manhã) foi trocada pela E2: não pode sobrar no módulo.
+    assert not hasattr(K, "venda_so_de_kit")
 
 
 def test_venda_sem_itens_nao_e_kit():
     for vazio in ([], None):
         assert not K.venda_e_kit(vazio)
-        assert not K.venda_so_de_kit(vazio)

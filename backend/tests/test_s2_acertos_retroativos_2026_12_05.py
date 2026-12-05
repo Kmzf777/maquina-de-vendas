@@ -4,7 +4,7 @@
    cobria os repasses desde 31/10, e em 04/12 38 leads de 31/10 a 04/11 já ficariam sem card.
 2. Simulação GUARDADA: `--saida` grava, por lead, o que seria escrito e o valor de antes. Sem
    isso o acerto de segmento e responsável não tinha como ser desfeito.
-3. Venda só de kit degustação não fecha card no acerto acumulado (decisão G1).
+3. Venda com kit degustação não fecha card no acerto acumulado (decisões G1 e E2).
 4. Os scripts rodam FORA da imagem: `backend/.dockerignore` exclui `scripts/`, então "dentro do
    contêiner da API" não funcionava. `scripts/f8/acerto.sh` copia a pasta e executa.
 5. O lote "Em atenção → Perdido" guarda o `stage` de cada card e o desfazer devolve esse valor
@@ -137,10 +137,10 @@ def _banco_de_vendas(itens_por_venda):
     return banco
 
 
-def test_acerto_acumulado_pula_a_venda_so_de_kit(monkeypatch):
+def test_acerto_acumulado_pula_toda_venda_que_tenha_kit(monkeypatch):
     banco = _banco_de_vendas([[123], [16637692216], [16637692216, 123], [16536419853], []])
     monkeypatch.setattr(fechar, "get_supabase", lambda: banco)
-    assert sorted(c["sale_id"] for c in fechar.candidatos()) == ["S1", "S3", "S4", "S5"]
+    assert sorted(c["sale_id"] for c in fechar.candidatos()) == ["S1", "S4", "S5"]
 
 
 def test_com_kit_e_pedido_o_card_fecha_pelo_pedido(monkeypatch):
