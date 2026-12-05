@@ -1,0 +1,357 @@
+{
+ "origem": "ROTEIRO-EXECUCAO-TESTADOR.txt (30/11/2026), conversas 1 a 7",
+ "conversas": [
+  {
+   "nome": "1 atacado completo",
+   "telefone": "5534999990001",
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pro meu negócio"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Cafeteria"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "quanto custa o kg?"
+      },
+      {
+       "texto": "do clássico"
+      },
+      {
+       "texto": "em grão"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "deixa eu ver"
+      },
+      {
+       "toque": "30 a 100 kg"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Sim, tenho CNPJ"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Quero trocar"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Próximos 15 dias"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Sim, quero falar"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "e aí, tem novidade?"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "nome": "2 café com a sua marca",
+   "telefone": "5534999990002",
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Com a minha marca"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Já tenho a marca"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "100 a 500"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Próximos 30 dias"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Sim, quero falar"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "nome": "3 consumo e tenho uma dúvida",
+   "telefone": "5534999990003",
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pra consumo próprio"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Tenho uma dúvida"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "nome": "4 quem só digita",
+   "telefone": "5534999990004",
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "quero comprar café"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "alô?"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "tem alguém aí"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "preciso falar com alguém"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "nome": "5 exportação",
+   "telefone": "5534999990005",
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pra exportação"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Europa"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pelo meu CNPJ"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Comprar e revender"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Sim, quero falar"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "nome": "6 sem CNPJ",
+   "telefone": "5534999990006",
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pro meu negócio"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Loja ou empório"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Até 30 kg por mês"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Não tenho CNPJ"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "nome": "7 não agora e pedido para parar",
+   "telefone": "5534999990007",
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Com a minha marca"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Quero criar do zero"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Até 100 pacotes"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Ainda sem data"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Não agora"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Em 30 dias"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "parar"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

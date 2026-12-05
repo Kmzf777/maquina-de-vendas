@@ -1,0 +1,1421 @@
+{
+ "commit": "6f1317c90689a57b1cf9df0dbdbe483855d6b01c",
+ "conversas": {
+  "1 atacado completo": {
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990001",
+       "body": "oi! aqui é a Valéria, do comercial da Café Canastra ☕\n\npra eu já te levar pro que importa e não te encher de coisa que não tem a ver com você, me diz: o café é pra qual caso?",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pro meu negócio"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990001",
+       "body": "boa! e que tipo de negócio você tem?",
+       "buttons": [
+        [
+         "cafeteria",
+         "Cafeteria"
+        ],
+        [
+         "loja",
+         "Loja ou empório"
+        ],
+        [
+         "outro",
+         "Outro tipo"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Cafeteria"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990001",
+       "body": "e quanto café você usa por mês, mais ou menos?",
+       "buttons": [
+        [
+         "ate30",
+         "Até 30 kg por mês"
+        ],
+        [
+         "ate100",
+         "30 a 100 kg"
+        ],
+        [
+         "mais100",
+         "Mais de 100 kg"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "quanto custa o kg?"
+      },
+      {
+       "texto": "do clássico"
+      },
+      {
+       "texto": "em grão"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990001",
+       "body": "pra seguir, é só tocar numa das opções abaixo 👇",
+       "buttons": [
+        [
+         "ate30",
+         "Até 30 kg por mês"
+        ],
+        [
+         "ate100",
+         "30 a 100 kg"
+        ],
+        [
+         "mais100",
+         "Mais de 100 kg"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "deixa eu ver"
+      },
+      {
+       "toque": "30 a 100 kg"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990001",
+       "body": "e a compra seria com CNPJ?",
+       "buttons": [
+        [
+         "cnpj",
+         "Sim, tenho CNPJ"
+        ],
+        [
+         "mei",
+         "Sou MEI"
+        ],
+        [
+         "sem_cnpj",
+         "Não tenho CNPJ"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Sim, tenho CNPJ"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990001",
+       "body": "e hoje, como tá o seu fornecimento de café?",
+       "buttons": [
+        [
+         "trocar",
+         "Quero trocar"
+        ],
+        [
+         "segundo",
+         "Quero um segundo"
+        ],
+        [
+         "comecar",
+         "Ainda não vendo café"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Quero trocar"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990001",
+       "body": "última coisa: pra quando você precisa?",
+       "buttons": [
+        [
+         "dias15",
+         "Próximos 15 dias"
+        ],
+        [
+         "mes",
+         "Este mês ou o outro"
+        ],
+        [
+         "sem_data",
+         "Ainda sem data"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Próximos 15 dias"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990001",
+       "body": "esse é o Clássico 250g — torra escura, notas de caramelo e chocolate, 84 pontos, da nossa fazenda na Serra da Canastra.\n\ngostaria de ser encaminhado ao vendedor?",
+       "buttons": [
+        [
+         "sim",
+         "Sim, quero falar"
+        ],
+        [
+         "ver_outras",
+         "Ver outras opções"
+        ],
+        [
+         "nao_agora",
+         "Não agora"
+        ]
+       ],
+       "image_url": "https://armazenamento.invalid/valeria-botoes/atacado/foto_1_classico.jpg"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Sim, quero falar"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_text",
+       "to": "5534999990001",
+       "body": "perfeito, já chamei o João Brás aqui\n\nele te responde em instantes"
+      },
+      {
+       "method": "send_contact",
+       "to": "5534999990001",
+       "contact_name": "João - Café Canastra",
+       "contact_phone": "553491461669"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "e aí, tem novidade?"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_text",
+       "to": "5534999990001",
+       "body": "recebi sua mensagem!\n\nseu atendimento já tá com o João e ele te responde por aqui mesmo, tá?"
+      }
+     ]
+    }
+   ],
+   "estado": {
+    "lead": {
+     "segmento": null,
+     "stage": "pending",
+     "assigned_to": null,
+     "ai_enabled": false,
+     "human_control": true,
+     "opt_out": false
+    },
+    "repassado": true,
+    "no_do_fluxo": "T_HANDOFF",
+    "cards": [],
+    "jobs_agendados": [
+     "handoff_rescue"
+    ],
+    "eventos": [
+     "qualificado",
+     "repasse"
+    ]
+   }
+  },
+  "2 café com a sua marca": {
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990002",
+       "body": "oi! aqui é a Valéria, do comercial da Café Canastra ☕\n\npra eu já te levar pro que importa e não te encher de coisa que não tem a ver com você, me diz: o café é pra qual caso?",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Com a minha marca"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990002",
+       "body": "que projeto bom! você já tem uma marca criada ou tá pensando em lançar do zero?",
+       "buttons": [
+        [
+         "tenho_marca",
+         "Já tenho a marca"
+        ],
+        [
+         "criar_zero",
+         "Quero criar do zero"
+        ],
+        [
+         "tenho_graos",
+         "Já tenho os grãos"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Já tenho a marca"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990002",
+       "body": "e quantos pacotes você pensa por lote?",
+       "buttons": [
+        [
+         "ate100",
+         "Até 100 pacotes"
+        ],
+        [
+         "ate500",
+         "100 a 500"
+        ],
+        [
+         "mais500",
+         "Mais de 500"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "100 a 500"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990002",
+       "body": "e pra quando você quer lançar?",
+       "buttons": [
+        [
+         "dias30",
+         "Próximos 30 dias"
+        ],
+        [
+         "meses23",
+         "Em 2 ou 3 meses"
+        ],
+        [
+         "sem_data",
+         "Ainda sem data"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Próximos 30 dias"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990002",
+       "body": "assim fica o resultado: embalagem standup com a sua logo, café 84 pontos da nossa fazenda, torrado e empacotado por nós e pronto pra vender.\n\no valor por pacote sai do catálogo, conforme o lote.\n\ngostaria de ser encaminhado ao vendedor?",
+       "buttons": [
+        [
+         "sim",
+         "Sim, quero falar"
+        ],
+        [
+         "ver_outras",
+         "Ver outra opção"
+        ],
+        [
+         "nao_agora",
+         "Não agora"
+        ]
+       ],
+       "image_url": "https://armazenamento.invalid/valeria-botoes/private_label/foto_2.jpg"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Sim, quero falar"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_text",
+       "to": "5534999990002",
+       "body": "show, já chamei o João Brás aqui\n\nele te detalha tudo e dá o próximo passo contigo"
+      },
+      {
+       "method": "send_contact",
+       "to": "5534999990002",
+       "contact_name": "João - Café Canastra",
+       "contact_phone": "553491461669"
+      }
+     ]
+    }
+   ],
+   "estado": {
+    "lead": {
+     "segmento": null,
+     "stage": "pending",
+     "assigned_to": null,
+     "ai_enabled": false,
+     "human_control": true,
+     "opt_out": false
+    },
+    "repassado": true,
+    "no_do_fluxo": "T_HANDOFF_PL",
+    "cards": [],
+    "jobs_agendados": [
+     "handoff_rescue"
+    ],
+    "eventos": [
+     "qualificado",
+     "repasse"
+    ]
+   }
+  },
+  "3 consumo e tenho uma dúvida": {
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990003",
+       "body": "oi! aqui é a Valéria, do comercial da Café Canastra ☕\n\npra eu já te levar pro que importa e não te encher de coisa que não tem a ver com você, me diz: o café é pra qual caso?",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pra consumo próprio"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990003",
+       "body": "nossa linha completa tá na loja online, e vou te deixar um cupom de 10% de desconto pra usar lá 🎟️\n\n🔗 loja.cafecanastra.com\ncupom: *ESPECIAL10*\n\nqualquer dúvida sobre os cafés, me chama aqui.",
+       "buttons": [
+        [
+         "quantidade",
+         "Quero em quantidade"
+        ],
+        [
+         "duvida",
+         "Tenho uma dúvida"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Tenho uma dúvida"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_text",
+       "to": "5534999990003",
+       "body": "perfeito, já chamei o João Brás aqui\n\nele te responde em instantes"
+      },
+      {
+       "method": "send_contact",
+       "to": "5534999990003",
+       "contact_name": "João - Café Canastra",
+       "contact_phone": "553491461669"
+      }
+     ]
+    }
+   ],
+   "estado": {
+    "lead": {
+     "segmento": null,
+     "stage": "pending",
+     "assigned_to": null,
+     "ai_enabled": false,
+     "human_control": true,
+     "opt_out": false
+    },
+    "repassado": true,
+    "no_do_fluxo": "T_HANDOFF",
+    "cards": [],
+    "jobs_agendados": [
+     "handoff_rescue"
+    ],
+    "eventos": [
+     "desqualificado",
+     "qualificado",
+     "repasse"
+    ]
+   }
+  },
+  "4 quem só digita": {
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990004",
+       "body": "oi! aqui é a Valéria, do comercial da Café Canastra ☕\n\npra eu já te levar pro que importa e não te encher de coisa que não tem a ver com você, me diz: o café é pra qual caso?",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "quero comprar café"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990004",
+       "body": "pra seguir, é só tocar numa das opções abaixo 👇",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "alô?"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990004",
+       "body": "pra seguir, é só tocar numa das opções abaixo 👇",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "tem alguém aí"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990004",
+       "body": "pra seguir, é só tocar numa das opções abaixo 👇",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "preciso falar com alguém"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_text",
+       "to": "5534999990004",
+       "body": "perfeito, já chamei o João Brás aqui\n\nele te responde em instantes"
+      },
+      {
+       "method": "send_contact",
+       "to": "5534999990004",
+       "contact_name": "João - Café Canastra",
+       "contact_phone": "553491461669"
+      }
+     ]
+    }
+   ],
+   "estado": {
+    "lead": {
+     "segmento": null,
+     "stage": "pending",
+     "assigned_to": null,
+     "ai_enabled": false,
+     "human_control": true,
+     "opt_out": false
+    },
+    "repassado": true,
+    "no_do_fluxo": "T_HANDOFF",
+    "cards": [],
+    "jobs_agendados": [
+     "handoff_rescue"
+    ],
+    "eventos": [
+     "qualificado",
+     "repasse"
+    ]
+   }
+  },
+  "5 exportação": {
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990005",
+       "body": "oi! aqui é a Valéria, do comercial da Café Canastra ☕\n\npra eu já te levar pro que importa e não te encher de coisa que não tem a ver com você, me diz: o café é pra qual caso?",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pra exportação"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990005",
+       "body": "legal! e qual é o mercado de destino?",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "europa",
+         "Europa",
+         ""
+        ],
+        [
+         "eua",
+         "Estados Unidos",
+         ""
+        ],
+        [
+         "asia",
+         "Ásia",
+         ""
+        ],
+        [
+         "america_latina",
+         "América Latina",
+         ""
+        ],
+        [
+         "oriente_medio",
+         "Oriente Médio",
+         ""
+        ],
+        [
+         "outro",
+         "Outro mercado",
+         ""
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Europa"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990005",
+       "body": "e você exporta pelo seu próprio CNPJ ou prefere que a gente cuide dessa parte?",
+       "buttons": [
+        [
+         "cnpj_proprio",
+         "Pelo meu CNPJ"
+        ],
+        [
+         "voces_exportam",
+         "Vocês exportam"
+        ],
+        [
+         "nao_sei",
+         "Ainda não sei"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pelo meu CNPJ"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990005",
+       "body": "e o seu objetivo é…",
+       "buttons": [
+        [
+         "revender",
+         "Comprar e revender"
+        ],
+        [
+         "representante",
+         "Ser representante"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Comprar e revender"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990005",
+       "body": "com essas informações o Arthur, nosso responsável de exportação, já consegue te atender direto.\n\ngostaria de ser encaminhado a ele?",
+       "buttons": [
+        [
+         "sim",
+         "Sim, quero falar"
+        ],
+        [
+         "nao_agora",
+         "Não agora"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Sim, quero falar"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_text",
+       "to": "5534999990005",
+       "body": "combinado, já passei pro Arthur\n\nele entra em contato assim que estiver disponível"
+      },
+      {
+       "method": "send_contact",
+       "to": "5534999990005",
+       "contact_name": "Arthur - Café Canastra",
+       "contact_phone": "553432262600"
+      }
+     ]
+    }
+   ],
+   "estado": {
+    "lead": {
+     "segmento": null,
+     "stage": "pending",
+     "assigned_to": null,
+     "ai_enabled": false,
+     "human_control": true,
+     "opt_out": false
+    },
+    "repassado": true,
+    "no_do_fluxo": "T_HANDOFF_ARTHUR",
+    "cards": [],
+    "jobs_agendados": [
+     "handoff_rescue"
+    ],
+    "eventos": [
+     "qualificado",
+     "repasse"
+    ]
+   }
+  },
+  "6 sem CNPJ": {
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990006",
+       "body": "oi! aqui é a Valéria, do comercial da Café Canastra ☕\n\npra eu já te levar pro que importa e não te encher de coisa que não tem a ver com você, me diz: o café é pra qual caso?",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Pro meu negócio"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990006",
+       "body": "boa! e que tipo de negócio você tem?",
+       "buttons": [
+        [
+         "cafeteria",
+         "Cafeteria"
+        ],
+        [
+         "loja",
+         "Loja ou empório"
+        ],
+        [
+         "outro",
+         "Outro tipo"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Loja ou empório"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990006",
+       "body": "e quanto café você usa por mês, mais ou menos?",
+       "buttons": [
+        [
+         "ate30",
+         "Até 30 kg por mês"
+        ],
+        [
+         "ate100",
+         "30 a 100 kg"
+        ],
+        [
+         "mais100",
+         "Mais de 100 kg"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Até 30 kg por mês"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990006",
+       "body": "e a compra seria com CNPJ?",
+       "buttons": [
+        [
+         "cnpj",
+         "Sim, tenho CNPJ"
+        ],
+        [
+         "mei",
+         "Sou MEI"
+        ],
+        [
+         "sem_cnpj",
+         "Não tenho CNPJ"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Não tenho CNPJ"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_text",
+       "to": "5534999990006",
+       "body": "entendi! a tabela de atacado é pra quem compra com CNPJ ou MEI 🙏\n\npra comprar agora, nossa linha completa tá na loja online com 10% de desconto:\n🔗 loja.cafecanastra.com\ncupom: *ESPECIAL10*\n\nse abrir um MEI (sai rapidinho pelo gov.br), me chama aqui que eu te mando a tabela"
+      }
+     ]
+    }
+   ],
+   "estado": {
+    "lead": {
+     "segmento": null,
+     "stage": "pending",
+     "assigned_to": null,
+     "ai_enabled": true,
+     "human_control": false,
+     "opt_out": false
+    },
+    "repassado": false,
+    "no_do_fluxo": "T_SEM_CNPJ",
+    "cards": [],
+    "jobs_agendados": [],
+    "eventos": [
+     "desqualificado"
+    ]
+   }
+  },
+  "7 não agora e pedido para parar": {
+   "passos": [
+    {
+     "lead": [
+      {
+       "texto": "oi"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_list",
+       "to": "5534999990007",
+       "body": "oi! aqui é a Valéria, do comercial da Café Canastra ☕\n\npra eu já te levar pro que importa e não te encher de coisa que não tem a ver com você, me diz: o café é pra qual caso?",
+       "button": "Ver opções",
+       "rows": [
+        [
+         "negocio",
+         "Pro meu negócio",
+         "revenda, cafeteria, restaurante, hotel"
+        ],
+        [
+         "marca",
+         "Com a minha marca",
+         "café embalado com a sua logo"
+        ],
+        [
+         "consumo",
+         "Pra consumo próprio",
+         "em casa ou de presente"
+        ],
+        [
+         "exportacao",
+         "Pra exportação",
+         "mercado externo"
+        ]
+       ],
+       "header": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Com a minha marca"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990007",
+       "body": "que projeto bom! você já tem uma marca criada ou tá pensando em lançar do zero?",
+       "buttons": [
+        [
+         "tenho_marca",
+         "Já tenho a marca"
+        ],
+        [
+         "criar_zero",
+         "Quero criar do zero"
+        ],
+        [
+         "tenho_graos",
+         "Já tenho os grãos"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Quero criar do zero"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990007",
+       "body": "e quantos pacotes você pensa por lote?",
+       "buttons": [
+        [
+         "ate100",
+         "Até 100 pacotes"
+        ],
+        [
+         "ate500",
+         "100 a 500"
+        ],
+        [
+         "mais500",
+         "Mais de 500"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Até 100 pacotes"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990007",
+       "body": "e pra quando você quer lançar?",
+       "buttons": [
+        [
+         "dias30",
+         "Próximos 30 dias"
+        ],
+        [
+         "meses23",
+         "Em 2 ou 3 meses"
+        ],
+        [
+         "sem_data",
+         "Ainda sem data"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Ainda sem data"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990007",
+       "body": "assim fica o resultado: embalagem standup com a sua logo, café 84 pontos da nossa fazenda, torrado e empacotado por nós e pronto pra vender.\n\no valor por pacote sai do catálogo, conforme o lote.\n\ngostaria de ser encaminhado ao vendedor?",
+       "buttons": [
+        [
+         "sim",
+         "Sim, quero falar"
+        ],
+        [
+         "ver_outras",
+         "Ver outra opção"
+        ],
+        [
+         "nao_agora",
+         "Não agora"
+        ]
+       ],
+       "image_url": "https://armazenamento.invalid/valeria-botoes/private_label/foto_2.jpg"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Não agora"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_interactive_buttons",
+       "to": "5534999990007",
+       "body": "sem problema, quando faz sentido eu te chamar de novo?",
+       "buttons": [
+        [
+         "snooze30",
+         "Em 30 dias"
+        ],
+        [
+         "snooze60",
+         "Em 60 dias"
+        ],
+        [
+         "snooze90",
+         "Em 90 dias"
+        ]
+       ],
+       "image_url": null
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "toque": "Em 30 dias"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_text",
+       "to": "5534999990007",
+       "body": "combinado, em 30 dias. anotei aqui e te chamo nessa época.\nqualquer coisa antes disso, é só me escrever!"
+      }
+     ]
+    },
+    {
+     "lead": [
+      {
+       "texto": "parar"
+      }
+     ],
+     "enviado": [
+      {
+       "method": "send_text",
+       "to": "5534999990007",
+       "body": "sem problema, não te mando mais mensagem por aqui\n\nqualquer coisa, é só chamar"
+      }
+     ]
+    }
+   ],
+   "estado": {
+    "lead": {
+     "segmento": null,
+     "stage": "pending",
+     "assigned_to": null,
+     "ai_enabled": false,
+     "human_control": false,
+     "opt_out": true
+    },
+    "repassado": false,
+    "no_do_fluxo": "T_OPTOUT",
+    "cards": [
+     {
+      "funil": null,
+      "etapa": null,
+      "titulo": "Lead de Teste - Opt-out",
+      "responsavel": null
+     }
+    ],
+    "jobs_agendados": [],
+    "eventos": []
+   }
+  }
+ }
+}
