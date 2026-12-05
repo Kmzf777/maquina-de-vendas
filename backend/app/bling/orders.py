@@ -295,6 +295,17 @@ def _map_bling_items(pedido: dict) -> list[dict]:
     return saida
 
 
+def pedido_so_de_kit(pedido: dict) -> bool:
+    """O pedido do Bling é SÓ de kit degustação (os quatro ids de `follow_up/kit.py`)?
+
+    Decisão G1 do Rafael (04/12/2026): venda de kit não fecha o card como Ganho e não abre a
+    Reposição. A venda é gravada normalmente; é de `sales` que a compra segue para a Meta e o
+    Google. Kit junto com outro produto é pedido de verdade.
+    """
+    from app.follow_up.kit import venda_so_de_kit
+    return venda_so_de_kit(_map_bling_items(pedido))
+
+
 def _insert_sale(row: dict) -> str:
     res = get_supabase().table("sales").insert(row).execute()
     return (getattr(res, "data", None) or [{}])[0].get("id")

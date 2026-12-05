@@ -25,6 +25,7 @@ from app.bling.orders import (
     _sold_at_iso,
     cancel_from_bling,
     garantir_reposicao_apos_venda,
+    pedido_so_de_kit,
     upsert_from_bling,
     venda_recente,
 )
@@ -189,7 +190,12 @@ async def _handle_order(evento: dict, corpo: dict) -> str:
     sale_id = await upsert_from_bling(pedido, lead_id=lead_id, event_date=event_date,
                                       account=account)
 
-    if nova_e_recente:
+    if nova_e_recente and pedido_so_de_kit(pedido):
+        # G1 (04/12/2026): venda so de kit degustacao nao fecha o card como Ganho nem abre a
+        # Reposicao. A venda ja esta gravada acima e segue para as plataformas por `sales`.
+        logger.info("[BLING] pedido %s e so de kit degustacao: card e Reposicao nao mexidos",
+                    pedido.get("id"))
+    elif nova_e_recente:
         # F8 (decisao 44): a venda fecha o card de prospeccao como Ganho. Fail-soft.
         ganho = await asyncio.to_thread(fechar_card_por_venda, sale_id)
         try:
