@@ -215,13 +215,12 @@ def qualificado_pela_regra(handoff: dict[str, Any] | None) -> bool:
 def qualified_event_at(lead: dict[str, Any], segmento: str | None, rule: str | None = None) -> datetime | None:
     """Hora do evento `qualified`, ou None se o lead não gera esse evento.
 
-    - consumo NUNCA vai, em nenhuma regra (decisão 42): 12 dos 284 `LeadSubmitted` de out–nov eram
-      de quem disse "consumo próprio" e tocou em "falar com vendedor";
-    - `repasse`: a regra antiga (`qualified_handoff_ok`), na hora do repasse;
-    - `decisao22`: além disso, o repasse precisa ter `qualificado_regra = true` e o segmento ser
-      atacado ou private label."""
-    if segmento == "consumo":
-        return None
+    - `repasse` (padrão): a regra de produção (`qualified_handoff_ok`), na hora do repasse, para
+      QUALQUER segmento, consumo incluído. Decisão D4 do Rafael (04/12/2026): o evento de lead sai
+      exatamente como hoje; o corte do consumo que a F6 trazia foi removido (P2). O contrato está
+      em `tests/test_contrato_sinal_2026_12_05.py`;
+    - `decisao22` (chave aposentada pela D4 + M1; não ligar): além disso, o repasse precisa ter
+      `qualificado_regra = true` e o segmento ser atacado ou private label."""
     handoff = (lead.get("metadata") or {}).get("handoff")
     if not qualified_handoff_ok(handoff):
         return None

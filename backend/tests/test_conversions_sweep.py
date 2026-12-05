@@ -219,19 +219,23 @@ def test_leads_segmento_vence_o_botao(monkeypatch):
     assert _cand(lead, clicado="atacado")[0]["segment"] == "private_label"
 
 
-def test_consumo_nunca_vira_qualificado_em_nenhuma_regra(monkeypatch):
-    lead = _lead(stage="pending", segmento=None,
-                 metadata={"handoff": _HQ})
-    for regra in ("repasse", "decisao22"):
-        assert _cand(lead, clicado="consumo", regra=regra) == []
-    assert _cand(_lead(stage="pending", segmento="consumo", metadata={"handoff": _H}), regra="repasse") == []
+def test_consumo_repassado_gera_o_evento_de_lead_como_em_producao(monkeypatch):
+    # D4 (04/12/2026): o evento de lead sai exatamente como hoje, consumo incluído. O corte que a
+    # F6 trazia foi removido (P2). Na regra aposentada `decisao22` o consumo segue fora.
+    monkeypatch.delenv("CONVERSIONS_QUALIFIED_RULE", raising=False)
+    lead = _lead(stage="pending", segmento=None, metadata={"handoff": _HQ})
+    assert _keys(_cand(lead, clicado="consumo")) == ["meta:qualified:C1"]
+    assert _keys(_cand(lead, clicado="consumo", regra="repasse")) == ["meta:qualified:C1"]
+    assert _keys(_cand(_lead(stage="pending", segmento="consumo", metadata={"handoff": _H}))) == ["meta:qualified:C1"]
+    assert _cand(lead, clicado="consumo", regra="decisao22") == []
 
 
 def test_compra_de_lead_de_consumo_continua_indo(monkeypatch):
     sales = [{"id": "S1", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=1)).isoformat(), "value": 180, "status": None}]
     rows = build_candidates(lead=_lead(stage="pending", segmento="consumo", metadata={"handoff": _H}),
                             entradas=ENTRADAS, sales=sales, opportunity_at=None, values=VALUES, now=NOW)
-    assert _keys(rows) == ["meta:purchase:S1"] and rows[0]["segment"] == "geral"
+    assert _keys(rows) == ["meta:purchase:S1", "meta:qualified:C1"]
+    assert {r["segment"] for r in rows} == {"geral"}
 
 
 def test_regra_decisao22_pediu_humano_sem_fechar_a_regra_nao_e_qualificado():
@@ -308,8 +312,8 @@ def test_run_sweep_le_o_botao_tocado_e_o_ramo(monkeypatch):
     monkeypatch.setattr(sweep_mod, "get_supabase", lambda: _fake_sb(tables, upserts, log))
     sweep_mod.run_sweep(now=NOW)
     seg = {r["lead_id"]: r["segment"] for rows, _kw in upserts for r in rows}
-    # L3 tocou primeiro em "consumo": não gera evento de qualificado.
-    assert seg == {"L1": "private_label", "L2": "atacado"}
+    # L3 tocou primeiro em "consumo": o evento de lead sai (D4), com o segmento "geral".
+    assert seg == {"L1": "private_label", "L2": "atacado", "L3": "geral"}
     # a busca de mensagens é por rótulo exato, só dos leads do bloco
     filtros = [a for (t, attr, a, _k) in log if t == "messages" and attr == "in_"]
     assert {a[0] for a in filtros} == {"lead_id", "content"}

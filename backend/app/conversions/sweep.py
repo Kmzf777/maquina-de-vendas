@@ -128,8 +128,9 @@ def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sa
 
     - `ramo`/`clicado`: ramo do fluxo de botões e botão de segmento tocado, reserva do segmento
       enquanto `leads.segmento` vem nulo dos botões (`segmento_real`);
-    - `qualified` segue `qualified_event_at`: consumo nunca; regra `repasse` ou `decisao22`
-      (`regra`; ausente → `CONVERSIONS_QUALIFIED_RULE`);
+    - `qualified` segue `qualified_event_at`: todo repasse válido, de qualquer segmento, como em
+      produção (D4); a regra `decisao22` (`regra`; ausente → `CONVERSIONS_QUALIFIED_RULE`) está
+      aposentada e fica desligada;
     - compra na Meta: janela clique→compra de 90 dias (`click_window`); o limite de envio (evento
       com até 7 dias) continua valendo;
     - o clique (`lead`) NÃO vira evento: no Google já é contado pelas conversões do site e por
