@@ -45,6 +45,13 @@ def _banco_com_repasses(*datas):
     return banco
 
 
+@pytest.fixture(autouse=True)
+def _chave_do_card_devolvida(monkeypatch):
+    # `cmd_cards` e `cmd_presos` ligam `VALERIA_REPASSE_CRIA_CARD` no processo (é um script de uma
+    # rodada só). Na suíte isso vazaria para os testes seguintes: o monkeypatch devolve o valor.
+    monkeypatch.setenv("VALERIA_REPASSE_CRIA_CARD", os.environ.get("VALERIA_REPASSE_CRIA_CARD", "off"))
+
+
 @pytest.fixture
 def sem_card(monkeypatch):
     monkeypatch.setattr(conserto, "_funil_do_card", lambda _sb, _lead_id: None)
