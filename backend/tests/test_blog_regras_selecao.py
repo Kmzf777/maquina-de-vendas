@@ -17,7 +17,8 @@ BASE = Rascunho(
     title_tag="Como fazer café coado: medida e passo a passo",
     description_tag="Receita Canastra para coado: 15 g para 250 ml, água entre 92 e 96 °C e quatro despejos.",
     resumo_html="<p>15 g de café para 250 ml de água.</p>",
-    corpo_html="<h2>Passo a passo</h2><p>Use 15 g de café moído médio.</p>",
+    corpo_html="<h2>Passo a passo</h2><p>Use 15 g de café moído médio.</p>"
+               '<p class="cta">Para o seu coado, use o <a href="/products/canastra-classico-moido-250g">Canastra Clássico moído</a>.</p>',
     tags=["preparo"], produtos=["canastra-classico-moido-250g"], alt_imagem="Café sendo coado",
 )
 
@@ -50,10 +51,30 @@ def test_bloqueia_preco_custo_origem_e_html():
     assert "preco" in tipos("<p>Sai por R$ 39,90</p>")
     assert "preco" in tipos("<p>custa 40 reais</p>")
     assert "custo" in tipos("<p>CMV de 14,16</p>")
-    assert "origem" in tipos("<p>café com Denominação de Origem</p>")
     assert "origem" in tipos("<p>Indicação Geográfica Canastra</p>")
     for h in ['<script>x()</script>', '<iframe src="x"></iframe>', '<p onclick="x()">a</p>', '<a href="javascript:x()">a</a>']:
         assert "html" in tipos(h), h
+
+
+def test_selo_de_origem_so_barra_junto_da_canastra():
+    # Decisão do Rafael (06/12/2026): IG/DO de outras regiões pode; encostado na marca, não.
+    assert problemas_do_texto("<p>O Cerrado Mineiro tem Indicação Geográfica e Denominação de Origem no INPI.</p>"
+                              "<p>Nossa fazenda fica em Pratinha/MG.</p>") == []
+    assert problemas_do_texto("<p>O consumidor valoriza a IG e a DO na hora de escolher.</p>") == []
+    for t in ["<p>Nosso café tem Denominação de Origem.</p>",
+              "<p>A fazenda em Pratinha, com Indicação Geográfica reconhecida.</p>",
+              "<p>Café Canastra com selo de origem da Serra da Canastra.</p>",
+              "<p>Somos DO Canastra.</p>"]:
+        assert "origem" in tipos(t), t
+
+
+def test_chamada_para_acao_obrigatoria_no_fim():
+    # Decisão do Rafael (06/12/2026): todo post termina com um parágrafo curto de chamada, com produto e link.
+    assert validar_rascunho(BASE)[0] == []
+    sem = BASE.copiar(corpo_html="<h2>Passo a passo</h2><p>Use 15 g.</p>")
+    assert any("chamada" in b for b in validar_rascunho(sem)[0])
+    sem_link = BASE.copiar(corpo_html='<p>Texto.</p><p class="cta">Prove o nosso café.</p>')
+    assert any("chamada" in b for b in validar_rascunho(sem_link)[0])
 
 
 def test_texto_limpo_com_pratinha_e_serra_como_lugar():

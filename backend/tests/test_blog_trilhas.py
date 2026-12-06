@@ -141,7 +141,7 @@ class Fakes:
         return Briefing(palavra_chave="geada café", intencao="saber", titulo="Geada no café", perguntas=["?"], esboco="## O que houve")
     async def rascunho(self, g, vs, aj):
         return Rascunho(titulo="Geada no café", handle="geada", title_tag="Geada no café", description_tag="d",
-                        resumo_html="<p>r</p>", corpo_html="<p>Segundo o g1, a geada atingiu lavouras.</p>", tags=["em-alta"], produtos=[], alt_imagem="")
+                        resumo_html="<p>r</p>", corpo_html='<p>Segundo o g1, a geada atingiu lavouras.</p><p class="cta">Prove o <a href="/products/x">Clássico</a>.</p>', tags=["em-alta"], produtos=[], alt_imagem="")
 
 
 async def test_em_alta_sem_video_passa_pelo_fluxo_e_vai_no_template_padrao():

@@ -11,7 +11,7 @@ AGORA = datetime(2026, 12, 5, 15, 0, tzinfo=timezone.utc)
 BRIEF = Briefing(palavra_chave="como fazer café coado", intencao="aprender", titulo="Como fazer café coado",
                  perguntas=["Qual a proporção?"], esboco="## Passo a passo")
 OK = Rascunho(titulo="Como fazer café coado", handle="como-fazer-cafe-coado", title_tag="Como fazer café coado",
-              description_tag="15 g para 250 ml.", resumo_html="<p>Resumo</p>", corpo_html="<p>Use 15 g. Altitude [VERIFICAR]</p>",
+              description_tag="15 g para 250 ml.", resumo_html="<p>Resumo</p>", corpo_html="<p>Use 15 g. Altitude [VERIFICAR]</p><p class=\"cta\">Use o <a href=\"/products/x\">Clássico</a>.</p>",
               tags=["preparo"], produtos=["classico"], alt_imagem="Coado")
 
 
@@ -94,7 +94,7 @@ async def test_rascunho_vai_oculto_para_a_loja_no_template_video():
 
 
 async def test_bloqueio_refaz_uma_vez_e_depois_erro():
-    ruim = OK.copiar(corpo_html="<p>Fazenda em Medeiros</p>")
+    ruim = OK.copiar(corpo_html='<p>Fazenda em Medeiros</p><p class="cta"><a href="/products/x">Clássico</a></p>')
     f = Fakes(rascunhos=[ruim, ruim])
     repo, fl = montar(f)
     await repo.gravar_videos([video("a")])
