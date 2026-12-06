@@ -173,7 +173,7 @@ def test_plano_sem_sobra_quando_o_card_movido_e_o_da_reposicao():
     assert p["deal_id"] == "R1" and p["sobra_em_reposicao"] == []
 
 
-# ── sobra em Reposição (E29): só é apagada com `--sobra apagar`, e só se for "vazia" ──────
+# ── sobra em Reposição (E29, E33): apagada pelo acerto, e só se for "vazia" ──────────────
 def _sobra(**over):
     base = {"id": "R1", "pipeline_id": RA, "etapa_key": "novo", "closed_at": None, "value": 0,
             "title": "Reposição"}
@@ -198,11 +198,13 @@ def test_sobra_com_qualquer_sinal_de_uso_fica(card, vendas, orcs):
     assert levar.sobra_apagavel(card, vendas_ligadas=vendas, orcamentos_ligados=orcs) is False
 
 
-def test_o_padrao_e_nao_mexer_na_sobra():
-    assert levar.MODOS_DA_SOBRA == ("manter", "apagar")
-    assert levar.modo_da_sobra([]) == "manter"
-    assert levar.modo_da_sobra(["--aplicar"]) == "manter"
-    assert levar.modo_da_sobra(["--sobra", "apagar"]) == "apagar"
+def test_o_padrao_e_apagar_a_sobra():
+    # E33 (Rafael, 06/12/2026, "6 A"): apagar, com registro e desfazer. `--sobra manter` desliga.
+    assert levar.MODOS_DA_SOBRA == ("apagar", "manter")
+    assert levar.modo_da_sobra([]) == "apagar"
+    assert levar.modo_da_sobra(["--aplicar"]) == "apagar"
+    assert levar.modo_da_sobra(["--sobra", "manter"]) == "manter"
+    assert levar.modo_da_sobra(["--sobra", "qualquer"]) == "apagar"
 
 
 def test_desfazer_recria_a_sobra_apagada_so_se_ela_nao_existe():
