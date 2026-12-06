@@ -50,7 +50,7 @@ export interface RepassesNaTela extends Visao {
 /**
  * Repasses esperando atendimento, para o pop-up (E24/E27).
  *
- * A verdade é a rota `/api/repasses/pendentes` (lê `lead_events.repasse` no servidor).
+ * A verdade é a rota `/api/me/repasses-pendentes` (lê `lead_events.repasse` no servidor).
  * O realtime de `deals` serve só de despertador: quando o card do repasse entra no funil,
  * a consulta roda na hora em vez de esperar os 20 s. Realtime fora do ar atrasa, não perde.
  */
@@ -67,7 +67,7 @@ export function useRepassesPendentes(): RepassesNaTela {
   const consultar = useCallback(async (vivo: () => boolean) => {
     let corpo: Resposta;
     try {
-      const res = await fetch("/api/repasses/pendentes", { cache: "no-store" });
+      const res = await fetch("/api/me/repasses-pendentes", { cache: "no-store" });
       if (!res.ok) return; // falha passageira: mantém o que está na tela
       corpo = (await res.json()) as Resposta;
     } catch {

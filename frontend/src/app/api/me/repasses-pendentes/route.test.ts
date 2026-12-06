@@ -17,7 +17,7 @@ afterEach(() => {
   sessao.erro = null;
 });
 
-describe("GET /api/repasses/pendentes", () => {
+describe("GET /api/me/repasses-pendentes", () => {
   it("sem login → 401, sem tocar no banco", async () => {
     const res = await GET();
     expect(res.status).toBe(401);

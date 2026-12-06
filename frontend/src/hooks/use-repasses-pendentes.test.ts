@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Pop-up de repasse (E24/E27): o hook consulta /api/repasses/pendentes a cada 20 s e
+ * Pop-up de repasse (E24/E27): o hook consulta /api/me/repasses-pendentes a cada 20 s e
  * quando o realtime de `deals` avisa. Rede e realtime são dublês: nada sai da máquina.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -95,7 +95,7 @@ describe("useRepassesPendentes", () => {
     responder([repasse("a", "2026-12-07T10:59:40-03:00")]);
     const { result } = renderHook(() => useRepassesPendentes());
     await passar(0);
-    expect(fetchMock).toHaveBeenCalledWith("/api/repasses/pendentes", expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith("/api/me/repasses-pendentes", expect.anything());
     expect(result.current.popups.map((r) => r.id)).toEqual(["a"]);
     expect(aviso.tocarSomDeLeadNovo).toHaveBeenCalledTimes(1);
   });
