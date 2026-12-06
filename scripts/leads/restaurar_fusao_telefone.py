@@ -96,14 +96,14 @@ def _inserir(tabela, linha, colunas):
     cols = _colunas(tabela, linha, colunas)
     lista = ", ".join(cols)
     return (f"insert into public.{_ident(tabela)} ({lista})\n  select {lista}"
-            f" from jsonb_populate_record(null::public.{tabela}, {_json(linha)});")
+            f" from jsonb_populate_record(null::public.{tabela}, {_json({c: linha[c] for c in cols if c in linha})});")
 
 
 def _voltar_linha(tabela, alias, linha, colunas, onde):
     cols = [c for c in _colunas(tabela, linha, colunas) if c != "id"]
     return (f"update public.{_ident(tabela)} {alias} set ({', '.join(cols)}) =\n"
             f"  (select {', '.join('r.' + c for c in cols)}"
-            f" from jsonb_populate_record(null::public.{tabela}, {_json(linha)}) r)\n"
+            f" from jsonb_populate_record(null::public.{tabela}, {_json({c: linha[c] for c in cols if c in linha})}) r)\n"
             f"{onde};")
 
 
