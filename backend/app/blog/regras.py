@@ -31,6 +31,7 @@ DESCRICAO = {
     "html": "tem HTML ativo (script, iframe, style ou evento)",
     "ia": "diz que o texto foi feito por IA (proibido no blog)",
     "estilo": "tem vício de texto de IA (escreva como gente)",
+    "concorrente": "cita ou linka marca/loja de café concorrente (não damos palco a concorrente)",
 }
 
 _I = re.IGNORECASE
@@ -48,8 +49,15 @@ REGRAS: list[tuple[str, re.Pattern]] = [
     ("estilo", re.compile(
         r"no\s+(?:mundo|universo)\s+do\s+caf[ée]|vale\s+(?:ressaltar|destacar|lembrar\s+que)|[ée]\s+importante\s+(?:destacar|ressaltar|notar)|"
         r"mergulh\w*|desvend\w*|jornada|neste\s+artigo|nesse\s+artigo|em\s+suma\b|em\s+conclus[ãa]o|experi[êe]ncia\s+sensorial\s+[úu]nica|"
-        r"n[ãa]o\s+[ée]\s+apenas\s+uma?\b|mais\s+do\s+que\s+uma?\s+(?:simples\s+)?bebida|sem\s+mais\s+delongas|"
+        r"n[ãa]o\s+[ée]\s+apenas\b|a\s+verdade\s+nua\s+e\s+crua|caf[ée]\s+de\s+verdade|sabor(?:es)?\s+inigual[áa]ve(?:l|is)|explos[ãa]o\s+de\s+sabor(?:es)?|mais\s+do\s+que\s+uma?\s+(?:simples\s+)?bebida|sem\s+mais\s+delongas|"
         r"eleve\s+(?:a\s+)?sua\s+experi[êe]ncia|fascinante|verdadeira\s+obra\s+de\s+arte", _I)),
+    # Concorrente (Rafael, 06/12/2026): nunca citar nem linkar marca, loja ou cafeteria de café concorrente, nem como fonte.
+    # Nespresso e Melitta ficam de fora da lista de propósito: "cápsula compatível Nespresso" e "coador Melitta" são uso nosso.
+    ("concorrente", re.compile(
+        r"orfeu|rei\s*do\s*caf[ée]|reidocafe|unique\s*caf[ée]s|uniquecafes|rua\s*do\s*caf[ée]|ruadocafe|moka\s*clube|mokaclube|"
+        r"coffee\s*mais|coffeemais|coffee\+\+|tr[êe]s\s+cora[çc][õo]es|3\s*cora[çc][õo]es|3coracoes|caf[ée]\s+pil[ãa]o|cafepilao|"
+        r"santa\s+m[ôo]nica|baggio|caf[ée]\s*gera[çc][õo]es|cafegeracoes|jotac[êe]|supernova\s+coffee|lucca\s+caf[ée]s|"
+        r"um\s+coffee\s+co|daterra|caf[ée]\s+do\s+ponto|caf[ée]\s+pel[ée]|caf[ée]\s+melitta", _I)),
     # "IA" só em maiúsculas e como palavra inteira (não pega dia, via, Bahia nem IAC, a variedade de café).
     ("ia", re.compile(r"\bIA\b|(?i:intelig[êe]ncia\s+artificial|\bchatgpt\b|\bgemini\b|\bgpt\b|\bllm\b|"
                       r"(?:gerad|escrit|produzid|criad)[oa]s?\s+automaticamente|conte[úu]do\s+gerado)")),
@@ -75,7 +83,7 @@ def _trecho(alvo: str, ini: int, fim: int) -> str:
 def problemas_do_texto(h: str) -> list[Problema]:
     r: list[Problema] = []
     for tipo, rx in REGRAS:
-        alvo = h if tipo == "html" else _sem_tags(h)
+        alvo = h if tipo in ("html", "concorrente") else _sem_tags(h)
         m = rx.search(alvo)
         if m:
             r.append(Problema(tipo, _trecho(alvo, m.start(), m.end())))

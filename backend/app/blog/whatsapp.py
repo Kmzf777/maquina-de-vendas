@@ -39,7 +39,7 @@ def _nome(g: Guia) -> str:
 
 def msg_proposta(g: Guia, videos: list[tuple[str, str, int | None]]) -> tuple[str, list[tuple[str, str]]]:
     if g.tipo == "em_alta":
-        fontes = "\n".join(f"• {u}" for u in g.fontes[:3])
+        fontes = "\n".join(f"• {u}" for u in g.fontes[:2])
         corpo = f"🔥 Em alta no mundo do café: *{g.assunto}*\nUm post curto com a visão da Canastra.\nFontes:\n{fontes}"
         return _corta(corpo), [(botao_id("fazer", g.id), "Fazer post"), (botao_id("nao", g.id), "Agora não")]
     if g.tipo == "receita":
@@ -69,7 +69,7 @@ def msg_revisao(g: Guia, verificar: int | None = None) -> tuple[str, list[tuple[
     n = contar_verificar(r.corpo_html) if verificar is None else verificar
     atual = g.tipo == "atualizacao"
     linhas = [
-        f"✅ {'Atualização pronta' if atual else 'Guia salvo na loja (oculto)'}: *{r.titulo}*",
+        f"✅ {'Atualização pronta' if atual else {'em_alta': 'Post salvo', 'receita': 'Receita salva'}.get(g.tipo, 'Guia salvo') + ' na loja (oculto)'}: *{r.titulo}*",
         f"{'No ar' if atual else 'Prévia no admin'}: {g.artigo_url if atual else g.admin_url}",
         (f"⚠️ {n} {'trecho' if n == 1 else 'trechos'} [VERIFICAR] para conferir"
          + (" (escreva o dado certo)" if atual else " e apagar no admin") + " antes de publicar.") if n else "Nenhum trecho [VERIFICAR].",

@@ -80,7 +80,7 @@ PROMPT_EXTRAIR = """Transforme a pesquisa abaixo em JSON. Para cada assunto:
 {"assunto": "título curto", "resumo": "2 linhas", "categoria": uma de [%s, "saude", "outro"],
  "relevancia": 0-10 (quanto interessa a quem toma café especial e dá para a Canastra comentar com propriedade),
  "concorrente": true se a notícia é sobre outra marca, fazenda, produtor ou cafeteria específica; senão false,
- "fontes": ["urls citadas na pesquisa"]}
+ "fontes": [só as fontes que tratam desse assunto, a mais direta primeiro; nunca site de marca ou loja de café concorrente]}
 Devolva só JSON: {"candidatos": [...]}.
 
 Pesquisa:
