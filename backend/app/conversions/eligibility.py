@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from app.leads import lead_bom
+
 # Meta: janela de atribuição padrão por clique (7 dias) — e a CAPI recusa event_time > 7 dias.
 # Google: clique importável até 90 dias.
 WINDOW = {"meta": timedelta(days=7), "google": timedelta(days=90)}
@@ -130,7 +132,10 @@ def clicks_from_lead_fallback(lead: dict[str, Any], known: list[Click]) -> list[
 
 def click_window(platform: str, stage: str | None = None) -> timedelta:
     """Janela clique→evento. Só a compra na Meta sai do padrão
-    (`CONVERSIONS_META_PURCHASE_WINDOW_DAYS`: padrão 90, limitado a 7..90; inválido → 90)."""
+    (`CONVERSIONS_META_PURCHASE_WINDOW_DAYS`: padrão 90, limitado a 7..90; inválido → 90) e, pela
+    E25, o "lead bom" (`CONVERSIONS_META_LEAD_BOM_WINDOW_DAYS`, padrão 90)."""
+    if platform == "meta" and stage == "lead_bom":
+        return lead_bom.janela_meta()
     if platform == "meta" and stage == "purchase":
         try:
             dias = int((os.getenv("CONVERSIONS_META_PURCHASE_WINDOW_DAYS") or "").strip())
@@ -245,13 +250,20 @@ def qualified_event_at(lead: dict[str, Any], segmento: str | None, rule: str | N
 
 def stage_allowed(stage: str, ja_era_cliente: bool | None) -> bool:
     """Quem já era cliente só gera venda: lead/qualificado dele ensinariam o algoritmo a
-    buscar a base atual. NULL = o sistema não sabe → trata como novo."""
-    return stage == "purchase" or ja_era_cliente is not True
+    buscar a base atual. NULL = o sistema não sabe → trata como novo.
+
+    O "lead bom" também sai para quem já era cliente (E25 do Rafael, 05/12/2026): é o vendedor
+    dizendo que aquele contato vale a pena, cliente antigo ou não."""
+    return stage in ("purchase", "lead_bom") or ja_era_cliente is not True
 
 
-def build_dedupe_key(platform: str, stage: str, click_id: str, sale_id: str | None) -> str:
+def build_dedupe_key(platform: str, stage: str, click_id: str, sale_id: str | None,
+                     lead_id: str | None = None) -> str:
     if stage == "purchase":
         return f"{platform}:purchase:{sale_id}"
+    if stage == "lead_bom":
+        # Uma vez por lead e por plataforma (M1): clique novo ou remarcação não geram outro.
+        return f"{platform}:lead_bom:{lead_id}"
     return f"{platform}:{stage}:{click_id}"
 
 

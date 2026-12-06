@@ -20,6 +20,7 @@ from app.conversions.eligibility import (
 )
 from app.db.paginacao import paginar
 from app.db.supabase import get_supabase
+from app.leads import lead_bom
 from app.leads.service import segmento_do_lead
 from app.utils.receita_venda import receita_da_venda, venda_cancelada
 
@@ -110,7 +111,7 @@ def _row(*, lead: dict, platform: str, stage: str, click: Click, event_at: datet
         "click_id_type": click.click_id_type,
         "click_at": click.click_at.isoformat(),
         "campaign_name": click.campaign_name,
-        "dedupe_key": build_dedupe_key(platform, stage, click.click_id, sale_id),
+        "dedupe_key": build_dedupe_key(platform, stage, click.click_id, sale_id, lead["id"]),
         "event_at": event_at.isoformat(),
         "event_id": build_event_id(stage, lead["id"], click.click_id, sale_id),
         "segment": segment,
@@ -134,6 +135,10 @@ def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sa
       aposentada e fica desligada;
     - `opportunity` só entra com `CONVERSIONS_OPPORTUNITY_ENABLED` ligada (P1; padrão desligada):
       o orçamento move o card, mas o evento fica reservado ao "lead bom" (M1);
+    - `lead_bom` (M1, E25): marcação do vendedor, só com `CONVERSIONS_LEAD_BOM_ENABLED` ligada
+      (padrão desligada, separada da chave da oportunidade); uma vez por lead e por plataforma;
+      sai também para quem já era cliente; na Meta só com `CONVERSIONS_LEAD_BOM_META_EVENT`
+      preenchida e com clique de até 90 dias; regras em `app/leads/lead_bom.py`;
     - compra na Meta: janela clique→compra de 90 dias (`click_window`); o limite de envio (evento
       com até 7 dias) continua valendo;
     - o clique (`lead`) NÃO vira evento: no Google já é contado pelas conversões do site e por
@@ -164,6 +169,10 @@ def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sa
     opp = _ts(opportunity_at) if opportunity_enabled() else None
     if opp:
         eventos.append(("opportunity", opp, values.get((segment, "opportunity")), None))
+    if lead_bom.envio_ligado():
+        bom = lead_bom.evento_em(lead, now)
+        if bom:
+            eventos.append(("lead_bom", bom, None, None))
     for s in sales:
         if venda_cancelada(s):
             continue
@@ -185,6 +194,8 @@ def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sa
         if now - event_at > backfill:
             continue  # janela retroativa (spec de 14/10): evento velho demais não entra na fila
         for platform in PLATFORMS:
+            if stage == "lead_bom" and platform == "meta" and not lead_bom.nome_evento_meta():
+                continue  # nome do evento na Meta ainda não decidido (E25): nada vai à Meta
             click = attributed_click(clicks, platform, event_at, stage)
             if click is None or not _sendable(platform, click, event_at, now):
                 continue
@@ -195,6 +206,15 @@ def build_candidates(*, lead: dict[str, Any], entradas: list[dict[str, Any]], sa
 
 
 # ── I/O ─────────────────────────────────────────────────────────────────────
+
+_COLUNAS_LEAD = "id,stage,segmento,ja_era_cliente,metadata,created_at,ctwa_clid,gclid,gbraid,wbraid"
+
+
+def colunas_do_lead() -> str:
+    """Colunas de `leads` que a varredura lê. As do "lead bom" só entram com a chave ligada: com
+    ela desligada a consulta é a mesma de antes e funciona em banco sem a migração da S5."""
+    return _COLUNAS_LEAD + (",lead_bom,lead_bom_em" if lead_bom.envio_ligado() else "")
+
 
 def _chunks(ids: list[str]):
     for i in range(0, len(ids), _CHUNK):
@@ -255,9 +275,7 @@ def _blocos(sb, now: datetime, backfill: timedelta, stats: dict[str, int] | None
     if stats is not None:
         stats["leads"] = len(lead_ids)
     for bloco in _chunks(lead_ids):
-        leads = paginar(lambda: sb.table("leads").select(
-            "id,stage,segmento,ja_era_cliente,metadata,created_at,ctwa_clid,gclid,gbraid,wbraid"
-        ).in_("id", bloco).order("id"))
+        leads = paginar(lambda: sb.table("leads").select(colunas_do_lead()).in_("id", bloco).order("id"))
         # Todas as entradas do lead, sem corte de data: o clique atribuído é o mais recente
         # ANTES do evento, e o filtro de janela é do build_candidates.
         entradas = _by_lead(paginar(lambda: sb.table("lead_events").select("id,lead_id,occurred_at,metadata")
