@@ -121,7 +121,9 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.follow_up import cadence_joao as cj
 from app.follow_up.cadence import CADENCE, MIN_GAP, OUTBOUND_NUDGE, Touch
-from app.follow_up.service import AJUSTES_PADRAO, carregar_ajustes_joao
+from app.follow_up.service import (
+    AJUSTES_BOOLEANOS, AJUSTES_MINIMO, AJUSTES_PADRAO, carregar_ajustes_joao,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -571,7 +573,11 @@ def _problemas_de_ativacao(funil_codigo: str, codigo: str, por_cadencia: dict,
             f"cadência.",
             cadencia=codigo, funil=funil_codigo, sequence=sequence,
         ))
-    for toque in cj.resolver_cadencia(funil_codigo, codigo, ov):
+    # Só os toques LIGADOS precisam de template aprovado (05/12/2026, P4): o 3º toque
+    # da prospecção fica atrás da chave `terceiro_toque`, e exigir a despedida aprovada
+    # para ligar os dois primeiros travaria a cadência por um toque que não sai.
+    for toque in cj.toques_ligados(
+            cj.resolver_cadencia(funil_codigo, codigo, ov), carregar_ajustes_joao()):
         if toque.template_name:
             onde.setdefault(toque.template_name, []).append(toque.sequence)
 
@@ -629,14 +635,18 @@ def _ajustes_do_corpo(bruto: Any) -> tuple[dict[str, int | None], list[Problema]
             # default de código volta a valer. Ausente continua sendo "não mexe".
             pedidos[chave] = None
             continue
-        if isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
+        minimo = AJUSTES_MINIMO.get(chave, 1)
+        if (isinstance(valor, bool) or not isinstance(valor, int) or valor < minimo
+                or (chave in AJUSTES_BOOLEANOS and valor > 1)):
             # Espelha o CHECK `followup_joao_ajustes_valor_positivo`. Zero tem
             # significado perigoso e DIFERENTE em cada chave: teto 0 para o motor em
             # silêncio, e adiamento 0 faz o toque seguinte sair por cima de quem
             # acabou de dizer que não precisa.
             problemas.append(Problema(
                 "ajuste_invalido",
-                f"`{chave}` precisa ser um inteiro de 1 para cima (veio {valor!r}). "
+                f"`{chave}` precisa ser um inteiro de {minimo} para cima"
+                f"{' (0 = desligado, 1 = ligado)' if chave in AJUSTES_BOOLEANOS else ''} "
+                f"(veio {valor!r}). "
                 f"Para voltar ao padrão de código ({AJUSTES_PADRAO[chave]}), mande "
                 f"`null`.",
             ))

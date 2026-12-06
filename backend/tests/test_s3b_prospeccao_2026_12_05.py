@@ -15,7 +15,7 @@ import pytest
 from app.follow_up import cadence_joao as cj
 from app.follow_up import service as svc
 
-AGORA = datetime(2026, 12, 9, 14, 0, tzinfo=timezone.utc)  # quarta, 11h em São Paulo
+AGORA = datetime(2026, 12, 7, 14, 0, tzinfo=timezone.utc)  # segunda, 11h em São Paulo (dia 3 = quinta)
 
 ESPERADO = {
     # (funil, cadência): (dias dos toques, templates)

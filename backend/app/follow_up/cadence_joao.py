@@ -308,6 +308,12 @@ class Touch:
     template_name: str | None
     aceita_adiamento: bool = False
     move_para: str | None = None
+    # A CHAVE de `followup_joao_ajustes` que precisa estar ligada para este toque
+    # existir (05/12/2026, decisão P4). `None` = o toque sempre existe. Hoje só o 3º
+    # toque da prospecção tem chave (`terceiro_toque`), e ela nasce desligada: só liga
+    # depois de medir, no primeiro envio real, se o número do João pega a janela
+    # gratuita do anúncio. Quem aplica é `toques_ligados`.
+    chave: str | None = None
 
 
 # A key e o rótulo da etapa intermediária da Reposição ("Já chamado"). Ficam aqui,
@@ -522,9 +528,30 @@ class CadenciaResolvida(_VidaNaEtapa):
 # ═══════════════════════════════════════════════════════════════════════════════
 # Os funis e suas cadências
 # ═══════════════════════════════════════════════════════════════════════════════
+# A chave do 3º toque da prospecção (P4) e a marca dos jobs da régua de 05/12/2026.
+# A marca vai em `metadata.regua` de todo job criado por este desenho: é por ela que
+# "Em atenção → Perdido" (N9) distingue o card que a régua NOVA moveu dos 634 que já
+# estavam parados em "Em atenção" (a base parada, tratada à parte — R3).
+CHAVE_TERCEIRO_TOQUE = "terceiro_toque"
+VERSAO_REGUA = 2
+
+
+def toques_ligados(
+    touches: tuple[Touch, ...], ajustes: Mapping[str, Any] | None,
+) -> tuple[Touch, ...]:
+    """Os toques que EXISTEM com os ajustes atuais: tira os de chave desligada. PURA.
+
+    Ausente, `None` ou 0 = desligada. Falha fechada de propósito: não saber se a chave
+    está ligada é razão para o toque não sair.
+    """
+    ajustes = ajustes or {}
+    return tuple(t for t in touches if not t.chave or bool(ajustes.get(t.chave)))
+
+
 def _toques(offsets_em_dias: tuple[int, ...], templates: tuple[str | None, ...],
             adiamento: tuple[int, ...] = (),
-            move: Mapping[int, str] | None = None) -> tuple[Touch, ...]:
+            move: Mapping[int, str] | None = None,
+            chaves: Mapping[int, str] | None = None) -> tuple[Touch, ...]:
     """Monta os toques de uma cadência.
 
     `adiamento` lista as sequences com o botão "Ainda tenho estoque"; `move` mapeia
@@ -532,6 +559,7 @@ def _toques(offsets_em_dias: tuple[int, ...], templates: tuple[str | None, ...],
     o toque 1 das duas cadências de Reposição).
     """
     move = move or {}
+    chaves = chaves or {}
     return tuple(
         Touch(
             sequence=i,
@@ -539,6 +567,7 @@ def _toques(offsets_em_dias: tuple[int, ...], templates: tuple[str | None, ...],
             template_name=template,
             aceita_adiamento=i in adiamento,
             move_para=move.get(i),
+            chave=chaves.get(i),
         )
         for i, (dias, template) in enumerate(zip(offsets_em_dias, templates), start=1)
     )
@@ -566,6 +595,7 @@ def _cadencia_de_prospeccao(
     gatilho_dias: int,
     gatilho_silencio_dias: int,
     offsets: tuple[int, ...],
+    templates: tuple[str, ...],
 ) -> Cadencia:
     """Uma das três cadências de prospecção, SEM template em nenhum toque.
 
@@ -588,7 +618,11 @@ def _cadencia_de_prospeccao(
         gatilho_stage_rotulo=gatilho_stage_rotulo,
         gatilho_dias=gatilho_dias,
         gatilho_silencio_dias=gatilho_silencio_dias,
-        touches=_toques(offsets, (None,) * len(offsets)),
+        # RÉGUA DE 05/12/2026 (A3 + P4 + D5), e ela REVOGA a decisão 4 do cabeçalho: os
+        # toques voltam a nascer com o nome do template. 2 toques para todos; o último
+        # (a despedida) só existe com a chave `terceiro_toque` ligada. A trava de
+        # ativação continua valendo: template que não está APROVADO na Meta não liga.
+        touches=_toques(offsets, templates, chaves={len(offsets): CHAVE_TERCEIRO_TOQUE}),
         etapa_final_key=ETAPA_FINAL_KEY,
         etapa_final_rotulo=ETAPA_FINAL_ROTULO,
         dias_ate_mover=DIAS_ATE_MOVER,
@@ -607,16 +641,19 @@ def _cadencia_de_prospeccao(
 # tira o card de "Novo" sozinho e "Em conversa" assume — as duas esteiras se emendam,
 # em vez de a primeira se repetir (spec 2026-09-23 §4).
 _NOVO_OFFSETS = (0, 2, 4)
+_DESPEDIDA = "joao_despedida"
 
 _NOVO_ATACADO = _cadencia_de_prospeccao(
     codigo="novo", rotulo="Novo",
     gatilho_stage_key="novo", gatilho_stage_rotulo="Novo",
     gatilho_dias=2, gatilho_silencio_dias=2, offsets=_NOVO_OFFSETS,
+    templates=("joao_novo_atacado_1", "joao_novo_atacado_2", _DESPEDIDA),
 )
 _NOVO_PRIVATE_LABEL = _cadencia_de_prospeccao(
     codigo="novo", rotulo="Novo",
     gatilho_stage_key="novo", gatilho_stage_rotulo="Novo",
     gatilho_dias=2, gatilho_silencio_dias=2, offsets=_NOVO_OFFSETS,
+    templates=("joao_novo_pl_1", "joao_novo_pl_2", _DESPEDIDA),
 )
 
 # ── "Em conversa" — 4 toques nos dias 0, 2, 4 e 9 (spec 2026-09-23 §1) ────────
@@ -626,17 +663,20 @@ _NOVO_PRIVATE_LABEL = _cadencia_de_prospeccao(
 #
 # A etapa é `respondeu`, não `em_conversa`: é a key que 20260910_contrato_etapas_joao
 # atribuiu à coluna "Em conversa" (e que `advance_deal_on_reply` já procura).
-_EM_CONVERSA_OFFSETS = (0, 2, 4, 9)
+# Régua de 05/12/2026: 2 toques (dias 0 e 3) e a despedida no dia 7, atrás de chave.
+_EM_CONVERSA_OFFSETS = (0, 3, 7)
 
 _EM_CONVERSA_ATACADO = _cadencia_de_prospeccao(
     codigo="em_conversa", rotulo="Em conversa",
     gatilho_stage_key="respondeu", gatilho_stage_rotulo="Em conversa",
     gatilho_dias=2, gatilho_silencio_dias=2, offsets=_EM_CONVERSA_OFFSETS,
+    templates=("joao_conversa_1", "joao_conversa_atacado_2", _DESPEDIDA),
 )
 _EM_CONVERSA_PRIVATE_LABEL = _cadencia_de_prospeccao(
     codigo="em_conversa", rotulo="Em conversa",
     gatilho_stage_key="respondeu", gatilho_stage_rotulo="Em conversa",
     gatilho_dias=2, gatilho_silencio_dias=2, offsets=_EM_CONVERSA_OFFSETS,
+    templates=("joao_conversa_1", "joao_conversa_pl_2", _DESPEDIDA),
 )
 
 # ── "Proposta Enviada" — NOVA, 4 toques nos dias 0, 1, 4 e 8 ──────────────────
@@ -649,17 +689,20 @@ _EM_CONVERSA_PRIVATE_LABEL = _cadencia_de_prospeccao(
 # O card chega à etapa `proposta_enviada` sozinho, quando a proposta é criada no
 # /orcamento (`quotes/router.py`). E não precisa de regra para "só se não fechou": um
 # card que virou Fechado Ganho não está mais na etapa que esta cadência vigia.
-_PROPOSTA_OFFSETS = (0, 1, 4, 8)
+# Régua de 05/12/2026: 2 toques (dias 0 e 3) e a despedida no dia 7, atrás de chave.
+_PROPOSTA_OFFSETS = (0, 3, 7)
 
 _PROPOSTA_ATACADO = _cadencia_de_prospeccao(
     codigo="proposta", rotulo="Proposta Enviada",
     gatilho_stage_key="proposta_enviada", gatilho_stage_rotulo="Proposta Enviada",
     gatilho_dias=1, gatilho_silencio_dias=0, offsets=_PROPOSTA_OFFSETS,
+    templates=("joao_proposta_1", "joao_proposta_2", _DESPEDIDA),
 )
 _PROPOSTA_PRIVATE_LABEL = _cadencia_de_prospeccao(
     codigo="proposta", rotulo="Proposta Enviada",
     gatilho_stage_key="proposta_enviada", gatilho_stage_rotulo="Proposta Enviada",
     gatilho_dias=1, gatilho_silencio_dias=0, offsets=_PROPOSTA_OFFSETS,
+    templates=("joao_proposta_1", "joao_proposta_2", _DESPEDIDA),
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════

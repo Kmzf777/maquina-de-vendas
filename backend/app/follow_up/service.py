@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 import os
 import random
@@ -21,6 +22,7 @@ from app.follow_up.cadence_joao import (
     RESPOSTA_ADIAR,
     RESPOSTA_INTERESSE,
     RESPOSTA_OPTOUT,
+    VERSAO_REGUA,
     CadenciaResolvida,
     Touch,
     adiar_toques,
@@ -28,6 +30,7 @@ from app.follow_up.cadence_joao import (
     cadencias_do_funil,
     classificar_resposta,
     resolver,
+    toques_ligados,
 )
 
 logger = logging.getLogger(__name__)
@@ -888,6 +891,11 @@ JOAO_COOLDOWN_DIAS = 90
 # e em `_matricula_interrompida`, onde este motivo específico faz a matrícula CONTAR
 # para o cooldown em vez de liberar a rematrícula.
 MOTIVO_INTERESSE = "lead_demonstrou_interesse"
+# Régua de 05/12/2026: QUALQUER resposta do lead encerra a matrícula e o vendedor
+# assume (antes, a resposta comum só adiava 3 dias e o toque seguinte saía por cima da
+# conversa). Só o botão "Ainda tenho estoque" continua adiando.
+MOTIVO_LEAD_RESPONDEU = "lead_respondeu"
+RESPOSTA_ENCERRAR = "encerrar"
 
 _joao_overrides_aviso_dado = False
 
@@ -1024,7 +1032,23 @@ AJUSTES_PADRAO: dict[str, int] = {
     # virou 30 e o número passou a ser editável. `cadence_joao.ADIAMENTO_ESTOQUE` é o
     # mesmo valor do outro lado, e a suíte cruza os dois.
     "adiamento_estoque_dias": 30,
+    # ── Régua de 05/12/2026 ──────────────────────────────────────────────────────
+    # O 3º toque da prospecção (a despedida). 0 = desligado, e nasce assim (P4): só
+    # liga depois de medir se o número do João pega a janela gratuita do anúncio.
+    "terceiro_toque": 0,
+    # Trava de base fria: prospecção só matricula card com mensagem (ou card criado)
+    # nos últimos N dias. A cadência antiga foi para quem estava calado havia 65 dias
+    # na mediana; o que passa deste prazo é "base parada" e tem tratamento próprio (R3).
+    "base_fria_dias": 14,
 }
+
+# O menor valor aceito por chave. Quem não está aqui vale 1 (o CHECK histórico da
+# tabela: zero é perigoso no teto e no adiamento). As chaves liga/desliga aceitam 0.
+AJUSTES_MINIMO: dict[str, int] = {
+    "terceiro_toque": 0,
+}
+# As chaves que são só liga/desliga (0 ou 1) — a tela desenha um interruptor.
+AJUSTES_BOOLEANOS: frozenset[str] = frozenset({"terceiro_toque"})
 
 # O default de `dias_sem_prospeccao_apos_venda` (spec 2026-10-06, P6.1) — ver
 # `carregar_dias_sem_prospeccao_apos_venda`. Fora de `AJUSTES_PADRAO` de propósito.
@@ -1081,7 +1105,7 @@ def carregar_ajustes_joao() -> dict[str, int]:
             valor = int(row.get("valor"))
         except (TypeError, ValueError):
             continue
-        if valor < 1:
+        if valor < AJUSTES_MINIMO.get(chave, 1):
             # Zero tem significado perigoso e DIFERENTE em cada chave (teto 0 pararia
             # o motor em silêncio; adiamento 0 reenviaria no mesmo dia), e em nenhuma
             # das duas é um valor útil. Mesmo CHECK da migration.
@@ -1624,6 +1648,42 @@ CADENCIA_KIT = "kit"
 CADENCIAS_COM_REGRA_DE_VENDA: frozenset[str] = CADENCIAS_DE_PROSPECCAO | {CADENCIA_KIT}
 MOTIVO_LEAD_COMPROU = "lead_comprou"
 
+# ── Trava de base fria (05/12/2026) ─────────────────────────────────────────────
+CADENCIAS_COM_BASE_FRIA: frozenset[str] = CADENCIAS_DE_PROSPECCAO
+MOTIVO_BASE_FRIA = "base_fria"
+
+
+def motivo_base_fria(
+    ultima_mensagem_em: Any, deal_criado_em: Any, *, now: datetime, dias: int,
+) -> str | None:
+    """`MOTIVO_BASE_FRIA` se o card está parado há mais de `dias`; None se pode entrar. PURA.
+
+    Vale a data MAIS RECENTE entre a última mensagem no número do vendedor e a criação
+    do card: o lead de "Novo" que só falou com a Valéria não tem mensagem nenhuma no
+    canal do João, e é justamente o lead mais fresco que existe. Sem data nenhuma,
+    falha fechada — não saber há quanto tempo o lead está calado é razão para não
+    mandar template.
+    """
+    datas = [d for d in (_parse_ts(ultima_mensagem_em), _parse_ts(deal_criado_em)) if d]
+    if not datas:
+        return MOTIVO_BASE_FRIA
+    return MOTIVO_BASE_FRIA if max(datas) < now - timedelta(days=int(dias)) else None
+
+
+def aplicar_chaves(
+    cadencia: CadenciaResolvida, ajustes: Mapping[str, Any] | None,
+) -> CadenciaResolvida:
+    """A cadência só com os toques cuja chave está ligada (`cadence_joao.toques_ligados`).
+
+    É esta a forma que o agendador matricula: o job de mover conta a partir do último
+    toque LIGADO, então com `terceiro_toque` desligado o card vai a "Em atenção" um dia
+    depois do 2º toque, e não do 3º que nunca saiu.
+    """
+    ligados = toques_ligados(cadencia.touches, ajustes)
+    if len(ligados) == len(cadencia.touches):
+        return cadencia
+    return dataclasses.replace(cadencia, touches=ligados)
+
 
 def _venda_cancelada(venda: Mapping[str, Any]) -> bool:
     return str(venda.get("status") or "").strip().lower().startswith("cancel")
@@ -1872,6 +1932,7 @@ def _montar_jobs_da_matricula(
             "metadata": {
                 "cadencia": cadencia.codigo,
                 "funil": cadencia.funil,
+                "regua": VERSAO_REGUA,
                 "toque": toque.sequence,
                 "template_name": toque.template_name,
                 "aceita_adiamento": toque.aceita_adiamento,
@@ -1953,6 +2014,7 @@ def _job_de_mover(
             # nulo: job de TOQUE sem template também existe (e é o estado atual das
             # três cadências de prospecção).
             "acao": "mover_etapa",
+            "regua": VERSAO_REGUA,
             "etapa_final_key": cadencia.etapa_final_key,
             "cadencia": cadencia.codigo,
             "funil": cadencia.funil,
@@ -1971,6 +2033,7 @@ def _job_de_mover(
 def _varrer_cadencia_joao(
     sb, cadencia: CadenciaResolvida, canal: Mapping[str, Any],
     now: datetime, teto: int, *, orcamento: int | None = None,
+    ajustes: Mapping[str, Any] | None = None,
 ) -> tuple[int, int]:
     """Uma passagem de UMA (cadência, funil). Devolve `(jobs criados, cards matriculados)`.
 
@@ -2051,6 +2114,8 @@ def _varrer_cadencia_joao(
                 return 0, 0
             criado_em_por_deal = criados
             dias_sem_prospeccao = carregar_dias_sem_prospeccao_apos_venda(sb)
+    base_fria_dias = int((ajustes or AJUSTES_PADRAO).get(
+        "base_fria_dias", AJUSTES_PADRAO["base_fria_dias"]))
 
     from app.leads.service import is_lead_blacklisted
 
@@ -2083,6 +2148,12 @@ def _varrer_cadencia_joao(
             deal_criado_em=criado_em_por_deal.get(str(deal_id)),
             dias_sem_prospeccao=dias_sem_prospeccao,
         )
+        if not motivo and cadencia.codigo in CADENCIAS_COM_BASE_FRIA:
+            # TRAVA DE BASE FRIA (05/12/2026): card parado há mais de `base_fria_dias`
+            # não entra na prospecção — é "base parada", com retomada própria (R3).
+            motivo = motivo_base_fria(
+                linha_rpc.get("last_message_at"), criado_em_por_deal.get(str(deal_id)),
+                now=now, dias=base_fria_dias)
         if motivo:
             logger.debug(
                 "[JOAO_CADENCIA] %s/%s pula card %s: %s",
@@ -2154,6 +2225,8 @@ def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None)
     saldo: int | None = None
     teto_diario = 0
     esgotou_o_dia = False
+    # Os ajustes globais, lidos UMA vez por passagem e só quando há cadência ativa.
+    ajustes: dict[str, int] | None = None
 
     # Cada FUNIL pergunta só as SUAS PRÓPRIAS cadências — `funil.cadencias` é `()` para
     # "recuperacao", então o laço interno não roda nenhuma vez para ela: zero iteração,
@@ -2169,6 +2242,10 @@ def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None)
             cadencia = resolver_para_agendar(f.codigo, cadencia_do_codigo.codigo, ov)
             if not cadencia.ativa:
                 continue
+            if ajustes is None:
+                ajustes = carregar_ajustes_joao()
+            # Só os toques cuja chave está ligada (hoje: o 3º da prospecção, P4).
+            cadencia = aplicar_chaves(cadencia, ajustes)
             # Defesa em profundidade da trava da Task J4 ("ligar exige template aprovado
             # em todo toque"). O banco pode ser editado à mão, e um job sem template
             # morre no handler com `missing_template_name`: cadência que matricula, não
@@ -2191,7 +2268,7 @@ def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None)
             if sb is None:
                 sb = get_supabase()
             if saldo is None:
-                teto_diario = carregar_ajustes_joao()["teto_diario_disparos"]
+                teto_diario = ajustes["teto_diario_disparos"]
                 # COMPROMETIDOS, não ENVIADOS — ver a docstring de
                 # `disparos_comprometidos`. A janela é 09h-16h; medir por
                 # `sent_at` faria o saldo voltar cheio a cada tick de 30s enquanto a
@@ -2208,7 +2285,7 @@ def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None)
                 esgotou_o_dia = True
                 break
             novos, matriculados = _varrer_cadencia_joao(
-                sb, cadencia, canal, now, teto, orcamento=saldo)
+                sb, cadencia, canal, now, teto, orcamento=saldo, ajustes=ajustes)
             criados += novos
             saldo -= matriculados
 
@@ -2262,6 +2339,12 @@ def processar_resposta_joao(
     banimento. Agir fora da cadência do João aqui reabriria esse buraco por outra porta.
     """
     classificacao = classificar_resposta(texto)
+    if classificacao is None:
+        # D5 (05/12/2026): "parar" e "não quero" DIGITADOS valem como saída, mas só
+        # quando a última mensagem que o lead recebeu foi um toque automático.
+        from app.campaigns.worker import is_optout_typed, ultima_saida_foi_toque_automatico
+        if is_optout_typed(texto) and ultima_saida_foi_toque_automatico(lead_id):
+            classificacao = RESPOSTA_OPTOUT
 
     now = now or datetime.now(timezone.utc)
     sb = get_supabase()
@@ -2297,10 +2380,32 @@ def processar_resposta_joao(
         # acontece NESTE ramo — uma resposta comum não paga uma consulta a mais.
         adiamento = timedelta(
             days=carregar_ajustes_joao()["adiamento_estoque_dias"])
-    else:
-        adiamento = ADIAMENTO_RESPOSTA
-    _adiar_matriculas_joao(jobs, pendentes, sb, adiamento=adiamento)
-    return RESPOSTA_ADIAR
+        _adiar_matriculas_joao(jobs, pendentes, sb, adiamento=adiamento)
+        return RESPOSTA_ADIAR
+
+    # Qualquer outra resposta ENCERRA (régua de 05/12/2026): o lead falou, o vendedor
+    # assume. O job de mover cai junto — quem respondeu não vai a "Em atenção".
+    _encerrar_matriculas(lead_id, pendentes, sb, MOTIVO_LEAD_RESPONDEU)
+    return RESPOSTA_ENCERRAR
+
+
+def _encerrar_matriculas(lead_id: str, pendentes: list[dict], sb, motivo: str) -> None:
+    """Cancela todos os jobs `pending` do João deste lead, com o motivo dado."""
+    ids = [j["id"] for j in pendentes if j.get("id")]
+    if not ids:
+        return
+    try:
+        sb.table("follow_up_jobs").update({
+            "status": "cancelled", "cancel_reason": motivo,
+        }).in_("id", ids).execute()
+    except Exception as exc:
+        logger.error(
+            "[JOAO_CADENCIA] falha ao encerrar %d job(s) do lead %s (%s): %s",
+            len(ids), lead_id, motivo, exc)
+        return
+    logger.info(
+        "[JOAO_CADENCIA] lead %s respondeu — %d job(s) encerrado(s) (%s); o vendedor assume",
+        lead_id, len(ids), motivo)
 
 
 def _encerrar_por_interesse(lead_id: str, pendentes: list[dict], sb) -> None:
