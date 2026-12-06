@@ -251,7 +251,13 @@ TABELAS_COBERTAS = frozenset(SO_MOVER) | frozenset(COLISAO)
 #   follow_up_jobs_incidente_20261003: foto da explosao de follow-up de 03-04/10
 #   (1.019.539 linhas, sem indice em lead_id e sem FK para leads). Mover por par era um
 #   seq scan de 1M linhas em cada transacao; a foto fica com o lead_id da epoca.
-TABELAS_IGNORADAS = frozenset({"follow_up_jobs_incidente_20261003"})
+#   acerto_ja_chamado_20261206: foto dos 689 cards de "Ja chamado" antes do acerto de
+#   06/12/2026, chaveada pelo id do card, sem FK para leads. A copia de volta e de outra
+#   sessao e nao e reescrita aqui.
+TABELAS_IGNORADAS = frozenset({
+    "follow_up_jobs_incidente_20261003",
+    "acerto_ja_chamado_20261206",
+})
 
 
 class TabelaNaoCoberta(RuntimeError):
