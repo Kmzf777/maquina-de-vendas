@@ -69,7 +69,7 @@ def test_avalia_so_quem_ainda_nao_foi_avaliado():
 # ── em alta ──
 
 def cand(assunto, **kw) -> Candidato:
-    base = dict(assunto=assunto, resumo="r", categoria="safra-clima", relevancia=8, fontes=["https://g1.globo.com/x"])
+    base = dict(assunto=assunto, resumo="r", categoria="safra-clima", relevancia=8, fontes=["https://g1.globo.com/x"], concorrente=False)
     base.update(kw)
     return Candidato(**base)
 
@@ -196,3 +196,36 @@ async def test_link_de_redirecionamento_do_google_vira_o_endereco_real():
     r = await resolver_links([tmp, "https://jornal.usp.br/x", "https://vertexaisearch.cloud.google.com/grounding-api-redirect/MORTO"])
     # O redirecionamento vira o site; link normal fica; redirecionamento que não resolve sai (link morto no blog, nunca).
     assert r == ["https://www.noticiasagricolas.com.br/cafe/123", "https://jornal.usp.br/x"]
+
+
+# ── em alta: concorrente fora, agro e famosos dentro (Rafael, 06/12/2026) ──
+
+def test_em_alta_barra_noticia_de_concorrente():
+    c = cand("Microlote paulista supera 91 pontos no Concurso Estadual de SP", categoria="eventos-concursos", concorrente=True)
+    assert filtrar_em_alta([c], []) == []
+    assert filtrar_em_alta([c.__class__(**{**c.__dict__, "concorrente": False})], []) != []
+
+
+def test_em_alta_aceita_agro_e_famosos_ligados_ao_cafe():
+    agro = cand("Guerra no Oriente Médio encarece fertilizante e pressiona o café", categoria="macro-agro")
+    famoso = cand("Cantor posta foto tomando café coado no sítio", categoria="cultura-pop")
+    assert [c.assunto for c in filtrar_em_alta([agro, famoso], [])] == [agro.assunto, famoso.assunto]
+
+
+# ── estilo: texto com cara de gente, sem vício de IA ──
+
+def test_vicios_de_texto_de_ia_sao_barrados():
+    from app.blog.regras import problemas_do_texto
+    for t in ["No mundo do café, tudo começa na lavoura.", "Vale ressaltar que a torra importa.", "É importante destacar o processo.",
+              "Mergulhe nessa jornada de sabores.", "Desvende os segredos do café.", "Neste artigo, vamos falar de moagem.",
+              "Em suma, o café coado é simples.", "Uma experiência sensorial única.", "O café não é apenas uma bebida, é um ritual."]:
+        assert "estilo" in [p.tipo for p in problemas_do_texto(f"<p>{t}</p>")], t
+    for t in ["A gente colhe em junho, quando o fruto está maduro.", "Moa na hora: faz diferença.", "Fica bom com leite também."]:
+        assert "estilo" not in [p.tipo for p in problemas_do_texto(f"<p>{t}</p>")], t
+
+
+def test_prompts_pedem_tom_de_gente():
+    from app.blog import agente
+    for modelo in (agente.MODELO_EM_ALTA, agente.MODELO_RECEITA):
+        assert "Em resumo" not in modelo  # em alta e receita sem cara de revista
+    assert "conversa" in agente.TOM.lower() and "no mundo do café" in agente.TOM.lower()
