@@ -79,8 +79,7 @@ def test_blog_nunca_diz_que_foi_feito_por_ia():
     videos = [("https://www.youtube.com/watch?v=abc", "youtube")]
     c = montar_corpo(BASE.corpo_html, "Rafael", videos, "2026-12-05")
     assert c == BASE.corpo_html
-    antigo = BASE.corpo_html + '
-<p data-transparencia><em>Este guia foi escrito com ajuda de IA.</em></p>'
+    antigo = BASE.corpo_html + "\n<p data-transparencia><em>Este guia foi escrito com ajuda de IA.</em></p>"
     assert montar_corpo(antigo, "Rafael", videos, "2026-12-05") == BASE.corpo_html
     for t in ["escrito com ajuda de IA", "organizado com apoio de IA", "texto gerado por inteligência artificial",
               "feito com o ChatGPT", "o Gemini escreveu", "conteúdo gerado automaticamente"]:
