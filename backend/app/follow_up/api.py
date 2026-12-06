@@ -436,11 +436,58 @@ def _ajustes_payload() -> dict:
     "250" e ninguém descobre que o padrão era 100, nem como voltar.
     """
     efetivos = carregar_ajustes_joao()
-    payload: dict[str, int] = {}
+    payload: dict[str, Any] = {}
     for chave, padrao in AJUSTES_PADRAO.items():
         payload[chave] = efetivos[chave]
         payload[f"{chave}_codigo"] = padrao
+    # 05/12/2026: a tela desenha interruptor ou número a partir daqui, em vez de
+    # carregar uma segunda lista de chaves. Prefixo `_` = metadado, não ajuste.
+    payload["_tipos"] = {
+        chave: ("booleano" if chave in AJUSTES_BOOLEANOS else "inteiro")
+        for chave in AJUSTES_PADRAO
+    }
+    payload["_limites"] = {
+        chave: {
+            "minimo": AJUSTES_MINIMO.get(chave, 1),
+            "maximo": 1 if chave in AJUSTES_BOOLEANOS else AJUSTES_MAXIMO.get(chave),
+        }
+        for chave in AJUSTES_PADRAO
+    }
     return payload
+
+
+# ── Medição de cobrança (P4, 05/12/2026) ──────────────────────────────────────────
+COBRANCA_DIAS_MAXIMO = 90
+
+
+def _jobs_enviados_do_joao(*, dias: int) -> list[dict]:
+    """Toques e aberturas enviados nos últimos `dias` (só leitura, paginado)."""
+    from datetime import datetime, timedelta, timezone
+    from app.follow_up.service import JOAO_JOB_TYPES, _ler_todas_as_paginas
+    desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat()
+    sb = _supabase()
+    return _ler_todas_as_paginas(lambda: sb.table("follow_up_jobs").select(
+        "id, job_type, sent_at, metadata"
+    ).eq("status", "sent").in_(
+        "job_type", sorted(JOAO_JOB_TYPES | {"handoff_rescue"})
+    ).gte("sent_at", desde).order("id"))
+
+
+@router.get("/joao/cobranca")
+async def get_joao_cobranca(dias: int = 30) -> dict:
+    """Por template: quantos saíram, quantos a Meta cobrou e em qual categoria.
+
+    É o número que decide o 3º toque (P4): se os toques de Novo aparecem como
+    `free_entry_point`, o número do João pega a janela gratuita do anúncio.
+    """
+    from app.follow_up.service import resumo_de_cobranca
+    dias = max(1, min(int(dias), COBRANCA_DIAS_MAXIMO))
+    por_template = resumo_de_cobranca(_jobs_enviados_do_joao(dias=dias))
+    total = {
+        campo: sum(linha[campo] for linha in por_template.values())
+        for campo in ("enviados", "com_retorno", "cobrados", "gratis")
+    }
+    return {"dias": dias, "por_template": por_template, "total": total}
 
 
 def build_joao_definition(por_cadencia: dict | None = None,
