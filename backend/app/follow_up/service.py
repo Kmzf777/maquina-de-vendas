@@ -804,6 +804,77 @@ def schedule_ai_return(
     return clamped
 
 
+# ── A janela de envio dos toques do JOÃO (J2, 02/12/2026) ─────────────────────────
+#
+# "Os textos ao lead e os prazos devem ler o horário configurado, nunca um horário fixo
+# no código." O perfil do vendedor mora em `sla_seller_config` (10h–16h, seg–sex em
+# 05/12/2026; editável no CRM) e é por ele que os toques da cadência passam a cair.
+# `_clamp_to_business_window` (9h–16h) continua INTOCADA: é a janela da Valéria e dos
+# outros jobs. Sem conseguir ler o perfil vale `JANELA_PADRAO`, que é essa mesma janela
+# de sempre — falhar não pode abrir o envio para a madrugada.
+@dataclasses.dataclass(frozen=True)
+class Janela:
+    inicio_min: int               # minutos desde a meia-noite, hora de São Paulo
+    fim_min: int
+    dias: frozenset[int]          # ISO: 1 = segunda … 7 = domingo
+
+
+JANELA_PADRAO = Janela(_BUSINESS_START.hour * 60, _BUSINESS_END.hour * 60, frozenset({1, 2, 3, 4, 5}))
+_JANELA_TTL = timedelta(minutes=5)
+_janela_do_joao_cache: tuple[datetime, Janela] | None = None
+
+
+def clamp_na_janela(target: datetime, janela: Janela) -> datetime:
+    """`target` (UTC) dentro da janela; fora dela, o próximo início válido. PURA."""
+    local = target.astimezone(_SP_TZ)
+    minuto = local.hour * 60 + local.minute
+    if local.isoweekday() in janela.dias and janela.inicio_min <= minuto < janela.fim_min:
+        return target
+    inicio = dict(hour=janela.inicio_min // 60, minute=janela.inicio_min % 60,
+                  second=0, microsecond=0)
+    if local.isoweekday() in janela.dias and minuto < janela.inicio_min:
+        return local.replace(**inicio).astimezone(timezone.utc)
+    proximo = local + timedelta(days=1)
+    for _ in range(8):
+        if proximo.isoweekday() in janela.dias:
+            break
+        proximo += timedelta(days=1)
+    return proximo.replace(**inicio).astimezone(timezone.utc)
+
+
+def carregar_janela_do_joao() -> Janela:
+    """A janela do perfil do vendedor do número do João. Cache de 5 min; em qualquer
+    falha, perfil ausente ou perfil que nunca abre, `JANELA_PADRAO`."""
+    global _janela_do_joao_cache
+    agora = datetime.now(timezone.utc)
+    if _janela_do_joao_cache and agora - _janela_do_joao_cache[0] < _JANELA_TTL:
+        return _janela_do_joao_cache[1]
+    janela = JANELA_PADRAO
+    try:
+        canal = get_channel_by_provider_config(
+            "phone_number_id", JOAO_PHONE_NUMBER_ID, "meta_cloud")
+        if canal:
+            linhas = get_supabase().table("sla_seller_config").select(
+                "window_start_minute, window_end_minute, active_weekdays"
+            ).eq("channel_id", canal["id"]).eq("active", True).limit(1).execute().data or []
+            if linhas:
+                inicio = int(linhas[0]["window_start_minute"])
+                fim = int(linhas[0]["window_end_minute"])
+                dias = frozenset(int(d) for d in (linhas[0].get("active_weekdays") or [])
+                                 if 1 <= int(d) <= 7)
+                if 0 <= inicio < fim <= 24 * 60 and dias:
+                    janela = Janela(inicio, fim, dias)
+    except Exception as exc:
+        logger.warning("[JOAO_CADENCIA] perfil de horário do vendedor não lido (%s) — "
+                       "vale a janela padrão", exc)
+    _janela_do_joao_cache = (agora, janela)
+    return janela
+
+
+def _clamp_janela_joao(target: datetime) -> datetime:
+    return clamp_na_janela(target, carregar_janela_do_joao())
+
+
 # Eixo 3B: TTL do contexto de retomada. Após o disparo de reabertura (continuar_conversa),
 # o lead tem 7 dias para responder e a IA retomar o assunto. Passado isso, o contexto é
 # considerado obsoleto (anti-contexto-zumbi) e descartado.
@@ -1576,7 +1647,7 @@ def disparos_comprometidos(sb, *, now: datetime | None = None) -> int:
     mais.
     """
     now = now or datetime.now(timezone.utc)
-    inicio, fim = _dia_em_sao_paulo(_clamp_to_business_window(now))
+    inicio, fim = _dia_em_sao_paulo(_clamp_janela_joao(now))
     try:
         linhas = sb.table("follow_up_jobs").select(
             "id, job_type, metadata"
@@ -1603,7 +1674,7 @@ def _inicio_da_janela_de_amanha(now: datetime) -> datetime:
     local = now.astimezone(_SP_TZ)
     amanha = (local + timedelta(days=1)).replace(
         hour=0, minute=0, second=0, microsecond=0)
-    return _clamp_to_business_window(amanha.astimezone(timezone.utc))
+    return _clamp_janela_joao(amanha.astimezone(timezone.utc))
 
 
 def adiar_job_para_amanha(job_id: str, sb, *, now: datetime | None = None) -> None:
@@ -2289,7 +2360,7 @@ def _montar_jobs_da_matricula(
             "lead_id": lead_id,
             "channel_id": canal["id"],
             "sequence": toque.sequence,
-            "fire_at": _clamp_to_business_window(base).isoformat(),
+            "fire_at": _clamp_janela_joao(base).isoformat(),
             "status": "pending",
             "env_tag": _ENV_TAG,
             "job_type": cadencia.job_type,
@@ -2370,7 +2441,7 @@ def _job_de_mover(
         "sequence": ultimo.sequence + 1,
         # Mesmo clamp dos toques. Um move empurrado das 2h para as 8h é invisível para
         # o lead, e a alternativa seria um ramo a mais no laço (spec 2026-09-23 §3).
-        "fire_at": _clamp_to_business_window(base).isoformat(),
+        "fire_at": _clamp_janela_joao(base).isoformat(),
         "status": "pending",
         "env_tag": _ENV_TAG,
         "job_type": cadencia.job_type,
@@ -3348,7 +3419,7 @@ def _adiar_matriculas_joao(
             job = por_sequence.get(adiado.sequence)
             if not job:
                 continue
-            novo = _clamp_to_business_window(base + adiado.offset)
+            novo = _clamp_janela_joao(base + adiado.offset)
             try:
                 sb.table("follow_up_jobs").update(
                     {"fire_at": novo.isoformat()}).eq("id", job["id"]).execute()
