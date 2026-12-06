@@ -171,3 +171,41 @@ def test_plano_aponta_o_card_de_reposicao_que_sobra_sem_mexer_nele():
 def test_plano_sem_sobra_quando_o_card_movido_e_o_da_reposicao():
     p = levar.plano({"id": "L1", "name": "Ana", "segmento": None}, [card("R1", RA, etapa="novo")], None)
     assert p["deal_id"] == "R1" and p["sobra_em_reposicao"] == []
+
+
+# ── sobra em Reposição (E29): só é apagada com `--sobra apagar`, e só se for "vazia" ──────
+def _sobra(**over):
+    base = {"id": "R1", "pipeline_id": RA, "etapa_key": "novo", "closed_at": None, "value": 0,
+            "title": "Reposição"}
+    base.update(over)
+    return base
+
+
+def test_sobra_vazia_pode_ser_apagada():
+    assert levar.sobra_apagavel(_sobra(), vendas_ligadas=0, orcamentos_ligados=0) is True
+    assert levar.sobra_apagavel(_sobra(value=None), vendas_ligadas=0, orcamentos_ligados=0) is True
+
+
+@pytest.mark.parametrize("card, vendas, orcs", [
+    (_sobra(value=350.0), 0, 0),                    # alguém pôs valor
+    (_sobra(etapa_key="chamado_reposicao"), 0, 0),  # o João já andou
+    (_sobra(closed_at="2026-11-01"), 0, 0),
+    (_sobra(pipeline_id=JP), 0, 0),                 # não é Reposição
+    (_sobra(), 1, 0),                               # tem venda apontando para ele
+    (_sobra(), 0, 1),                               # tem orçamento apontando para ele
+])
+def test_sobra_com_qualquer_sinal_de_uso_fica(card, vendas, orcs):
+    assert levar.sobra_apagavel(card, vendas_ligadas=vendas, orcamentos_ligados=orcs) is False
+
+
+def test_o_padrao_e_nao_mexer_na_sobra():
+    assert levar.MODOS_DA_SOBRA == ("manter", "apagar")
+    assert levar.modo_da_sobra([]) == "manter"
+    assert levar.modo_da_sobra(["--aplicar"]) == "manter"
+    assert levar.modo_da_sobra(["--sobra", "apagar"]) == "apagar"
+
+
+def test_desfazer_recria_a_sobra_apagada_so_se_ela_nao_existe():
+    linha = {"id": "R1", "lead_id": "L1", "title": "Reposição"}
+    assert levar.passo_de_desfazer_sobra(linha, existe=False) == {"acao": "recriar", "linha": linha}
+    assert levar.passo_de_desfazer_sobra(linha, existe=True) == {"acao": "manter", "linha": None}
