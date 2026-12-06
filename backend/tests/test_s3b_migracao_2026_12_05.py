@@ -115,3 +115,11 @@ def test_troca_para_o_papel_dono_das_tabelas(sql, executavel):
     assert corpo.index("begin;") < corpo.index("set local role postgres;") < corpo.index("alter table")
     desfazer = sql[sql.index("-- DESFAZER"):sql.index("-- ── Travas")]
     assert "set local role postgres;" in desfazer.lower()
+
+
+def test_a_copia_nasce_fechada_para_a_api_publica(executavel):
+    """Achado ao aplicar em produção (06/12): tabela criada em `public` nasce com permissão
+    para `anon` e `authenticated`, e sem RLS fica legível e alterável pela API. A cópia de
+    segurança liga o RLS (sem política: só o dono e o `service_role` leem) e tira as permissões."""
+    assert "ALTER TABLE followup_joao_toque_copia_20261205 ENABLE ROW LEVEL SECURITY" in executavel
+    assert "REVOKE ALL ON followup_joao_toque_copia_20261205 FROM anon, authenticated" in executavel
