@@ -92,7 +92,7 @@ def test_arvore_dez_todo_no_e_alcancavel_a_partir_do_menu(dez):
 def test_atacado_mostra_preco_minimo_e_frete_na_segunda_tela(dez):
     assert {b.destino for b in dez["N1"].botoes} == {"NP"}
     np_ = dez["NP"]
-    assert all(m in np_.corpo for m in ("{preco}", "{minimo}", "{frete}"))
+    assert all(m in np_.corpo for m in ("{precos}", "{minimo}", "{frete}"))
     assert {b.id: b.destino for b in np_.botoes} == {
         "serve": "N2", "falar_joao": "T_HANDOFF", "nao_agora": "T_ADIAR"}
     texto = runner._resolver(np_.corpo, {**politica.contexto(), "preco": "R$ 28,70"})
@@ -107,7 +107,7 @@ def test_menu_ganha_brinde_e_humano_a_um_toque(dez):
     nh = dez["NH"]
     assert {b.id: b.destino for b in nh.botoes} == {"falar_joao": "T_HANDOFF",
                                                     "nao_agora": "T_ADIAR"}
-    assert all(m in nh.corpo for m in ("{preco}", "{minimo}", "{frete}"))
+    assert all(m in nh.corpo for m in ("{precos}", "{minimo}", "{frete}"))
     assert nh.ramo == "entrada"      # passar por aqui não faz do lead um lead de atacado
     assert {b.id: b.destino for b in dez["C1"].botoes}["duvida"] == "NH"
 
@@ -123,10 +123,12 @@ def test_private_label_mostra_preco_do_catalogo_e_lote_minimo(dez, monkeypatch):
         {"sector": "Atacado", "name": "Clássico 250g", "price_formatted": "R$ 28,70"},
     ]
     monkeypatch.setattr("app.agent.catalog._fetch_active_products", lambda: produtos)
-    assert runner.faixa_pl_do_catalogo() == "a partir de R$ 25,70 o pacote de 250 g"
+    assert runner.faixa_pl_do_catalogo() == (
+        "a partir de R$ 26,70 o pacote de 250 g, já com embalagem e a sua logo")
     p4 = dez["P4"]
     texto = runner._resolver(p4.corpo, runner._contexto_de_envio(p4, motor.Decisao(proximo_no="P4")))
-    assert "a partir de R$ 25,70 o pacote de 250 g, em lote mínimo de 100 unidades." in texto
+    assert ("a partir de R$ 26,70 o pacote de 250 g, já com embalagem e a sua logo, "
+            "em lote mínimo de 100 unidades.") in texto
     assert "sai do catálogo" not in texto and "{" not in texto
 
 
