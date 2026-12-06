@@ -16,7 +16,7 @@ from typing import Callable, Protocol
 
 from app.blog.coleta import reclassificar
 from app.blog.regras import contar_verificar, descrever, montar_corpo, problemas_do_texto, validar_rascunho
-from app.blog.shopify import entrada_artigo, url_admin_artigo, url_publica_artigo
+from app.blog.shopify import ErroShopify, entrada_artigo, url_admin_artigo, url_publica_artigo
 from app.blog.temas import tema_por_id
 from app.blog.tipos import AUTOMATICOS, ESTADOS_FINAIS, Briefing, Guia, Proposta, Rascunho, Resultado, Video
 
@@ -155,7 +155,18 @@ class FluxoBlog:
         if g.artigo_id:
             art = await self.shopify.atualizar_artigo(g.artigo_id, {**e, "isPublished": False})
         else:
-            art = await self.shopify.criar_artigo({**e, "blogId": await self.shopify.blog_id()})
+            blog = await self.shopify.blog_id()
+            base = r.handle
+            for n in range(1, 11):
+                # Endereço ocupado na loja (1º teste real, 06/12/2026): tenta -2, -3… em vez de parar o guia.
+                handle = base if n == 1 else f"{base}-{n}"
+                try:
+                    art = await self.shopify.criar_artigo({**e, "handle": handle, "blogId": blog})
+                    break
+                except ErroShopify as erro:
+                    if "already been taken" not in str(erro) or n == 10:
+                        raise
+            r = r.copiar(handle=handle)
         return await self._salvar(g, estado="revisao", rascunho=r, erro=None, artigo_id=art["id"],
                                   admin_url=url_admin_artigo(self.loja, art["id"]), artigo_url=url_publica_artigo(self.dominio, art["handle"]))
 
