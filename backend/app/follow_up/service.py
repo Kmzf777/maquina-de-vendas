@@ -1169,7 +1169,8 @@ def motivo_venda_no_envio(
         "id, lead_id, sold_at, created_at, status").eq("lead_id", lead_id).execute()
     vendas = res.data if isinstance(res.data, list) else []
 
-    if codigo == CADENCIA_KIT:
+    if codigo in CADENCIAS_POR_VENDA:
+        # Kit e reposição (05/12/2026): venda nova depois da matrícula encerra a régua.
         referencia = _parse_ts(matricula_em)
         if referencia is None:
             return "kit_sem_matricula"
@@ -1645,8 +1646,22 @@ def _matricula_interrompida(jobs_da_matricula: list[dict]) -> bool:
 # card não movido deixavam o card de prospecção vivo. A regra olha `sales` do LEAD.
 CADENCIAS_DE_PROSPECCAO: frozenset[str] = frozenset({"novo", "em_conversa", "proposta"})
 CADENCIA_KIT = "kit"
-CADENCIAS_COM_REGRA_DE_VENDA: frozenset[str] = CADENCIAS_DE_PROSPECCAO | {CADENCIA_KIT}
+CADENCIA_REPOSICAO = "reposicao"
+# As cadências cujo gatilho É uma venda (`Cadencia.gatilho_por_venda`).
+CADENCIAS_POR_VENDA: frozenset[str] = frozenset({CADENCIA_KIT, CADENCIA_REPOSICAO})
+# As que precisam saber qual venda é kit: o próprio kit, e a reposição (kit não conta
+# como pedido — A4).
+CADENCIAS_QUE_LEEM_KIT: frozenset[str] = CADENCIAS_POR_VENDA
+CADENCIAS_COM_REGRA_DE_VENDA: frozenset[str] = CADENCIAS_DE_PROSPECCAO | CADENCIAS_POR_VENDA
 MOTIVO_LEAD_COMPROU = "lead_comprou"
+MOTIVO_KIT_ANTIGO = "kit_antigo"
+MOTIVO_INATIVO = "cliente_inativo"
+MOTIVO_ALERTA_DE_CICLO = "cliente_de_alerta_de_ciclo"
+CLIENTE_NA_REGUA = "regua_automatica"
+CLIENTE_DE_ALERTA_DE_CICLO = "alerta_de_ciclo"
+# A4: a régua automática é só para quem tem 1 ou 2 pedidos. Do 3º em diante o cliente
+# tem ritmo próprio, e quem cuida é o João, avisado pelo alerta de ciclo.
+REPOSICAO_MAX_PEDIDOS_NA_REGUA = 2
 
 # ── Trava de base fria (05/12/2026) ─────────────────────────────────────────────
 CADENCIAS_COM_BASE_FRIA: frozenset[str] = CADENCIAS_DE_PROSPECCAO
@@ -1736,6 +1751,81 @@ def motivo_kit_para_matricula(vendas, *, now: datetime, gatilho_dias: int) -> st
     return None
 
 
+def _pedidos(vendas) -> list[Mapping[str, Any]]:
+    """As vendas válidas que são PEDIDO: não canceladas e sem kit de degustação."""
+    return [v for v in _vendas_validas(vendas) if v.get("kit") is not True]
+
+
+def classificar_cliente_de_reposicao(vendas) -> str:
+    """`CLIENTE_NA_REGUA` (1 ou 2 pedidos) ou `CLIENTE_DE_ALERTA_DE_CICLO` (3+). PURA.
+
+    GANCHO DO ALERTA DE CICLO (decisão A4, 04/12/2026). O alerta ao João é de outra
+    sessão; este é o ponto de encaixe, e o contrato é:
+
+      · quem cai em `CLIENTE_DE_ALERTA_DE_CICLO` NUNCA recebe mensagem automática de
+        reposição — a varredura o pula com `MOTIVO_ALERTA_DE_CICLO`;
+      · também são de alerta, sem passar por aqui, TODOS os cards do funil "João -
+        Reposição Private Label" (inclui a Praça da Moça): a cadência de lá tem
+        `bloqueio` e o agendador não a varre;
+      · o alerta deve usar o ciclo PRÓPRIO do cliente (mediana dos intervalos entre
+        pedidos, que só existe com 3+ pedidos) e a mesma leitura de vendas daqui
+        (`_vendas_dos_leads(..., com_kit=True)` + `_pedidos`), para "pedido" querer
+        dizer a mesma coisa nos dois lados: venda não cancelada e sem kit.
+    """
+    return (CLIENTE_NA_REGUA if len(_pedidos(vendas)) <= REPOSICAO_MAX_PEDIDOS_NA_REGUA
+            else CLIENTE_DE_ALERTA_DE_CICLO)
+
+
+def _ultimo_dia_da_regua(cadencia: CadenciaResolvida) -> int:
+    """O dia (contado da venda) do último toque DECLARADO: 105 na reposição, 26 no kit."""
+    ultimo = cadencia.touches[-1].offset.days if cadencia.touches else 0
+    return int(cadencia.gatilho_dias or 0) + ultimo
+
+
+def motivo_reposicao_para_matricula(
+    vendas, *, now: datetime, gatilho_dias: int, limite_dias: int,
+) -> str | None:
+    """A regra de VENDA da reposição do atacado (A4). PURA.
+
+    Entra quem tem 1 ou 2 pedidos e o último entre `gatilho_dias` e `limite_dias` atrás.
+    Kit não conta como pedido. Acima do limite é cliente inativo, com retomada própria
+    e por último (R3) — entrar pela régua seria mandar "como está o estoque?" a quem
+    não compra há meio ano.
+    """
+    pedidos = _pedidos(vendas)
+    if not pedidos:
+        return "sem_pedido"
+    if classificar_cliente_de_reposicao(vendas) == CLIENTE_DE_ALERTA_DE_CICLO:
+        return MOTIVO_ALERTA_DE_CICLO
+    momentos = [_momento_da_venda(v) for v in pedidos]
+    if any(m is None for m in momentos):
+        return "venda_sem_data"
+    ultimo = max(momentos)
+    if ultimo > now - timedelta(days=gatilho_dias):
+        return "pedido_recente"
+    if ultimo < now - timedelta(days=limite_dias):
+        return MOTIVO_INATIVO
+    return None
+
+
+def venda_de_referencia(cadencia: CadenciaResolvida, vendas) -> datetime | None:
+    """A data da venda que ancora a régua: o último kit (pós-kit) ou o último pedido
+    (reposição). None quando a cadência não é por venda ou não há venda datada. PURA."""
+    if not cadencia.gatilho_por_venda:
+        return None
+    if cadencia.codigo == CADENCIA_KIT:
+        candidatas = [v for v in _vendas_validas(vendas) if v.get("kit") is True]
+    else:
+        candidatas = _pedidos(vendas)
+    momentos = [m for m in (_momento_da_venda(v) for v in candidatas) if m]
+    return max(momentos) if momentos else None
+
+
+def dias_de_etapa_para_a_rpc(cadencia: CadenciaResolvida) -> int:
+    """O `p_stage_days` da varredura: 0 quando o relógio é o da venda. PURA."""
+    return 0 if cadencia.gatilho_por_venda else int(cadencia.gatilho_dias or 0)
+
+
 def motivo_venda_para_matricula(
     cadencia: CadenciaResolvida, vendas, *, now: datetime,
     deal_criado_em: datetime | None, dias_sem_prospeccao: int,
@@ -1748,8 +1838,22 @@ def motivo_venda_para_matricula(
     if cadencia.codigo == CADENCIA_KIT:
         if vendas is None:
             return "vendas_desconhecidas"
-        return motivo_kit_para_matricula(
+        motivo = motivo_kit_para_matricula(
             vendas, now=now, gatilho_dias=int(cadencia.gatilho_dias or 0))
+        if motivo:
+            return motivo
+        referencia = venda_de_referencia(cadencia, vendas)
+        if referencia is not None and referencia < now - timedelta(
+                days=_ultimo_dia_da_regua(cadencia)):
+            # Kit de meses atrás no dia de religar: "já chegou por aí?" não cabe.
+            return MOTIVO_KIT_ANTIGO
+        return None
+    if cadencia.codigo == CADENCIA_REPOSICAO and cadencia.gatilho_por_venda:
+        if vendas is None:
+            return "vendas_desconhecidas"
+        return motivo_reposicao_para_matricula(
+            vendas, now=now, gatilho_dias=int(cadencia.gatilho_dias or 0),
+            limite_dias=_ultimo_dia_da_regua(cadencia))
     if cadencia.codigo in CADENCIAS_DE_PROSPECCAO and vendas is not None:
         if lead_comprou(vendas, now=now, deal_criado_em=deal_criado_em,
                         dias=dias_sem_prospeccao):
@@ -1802,7 +1906,12 @@ def motivo_para_pular_joao(
     concluiu_reposicao = _reposicao_concluida(jobs_do_card)
     if cadencia.codigo == "em_atencao" and not concluiu_reposicao:
         return "reposicao_nao_concluida"
-    if cadencia.codigo == "reposicao" and concluiu_reposicao:
+    if (cadencia.codigo == "reposicao" and concluiu_reposicao
+            and not cadencia.gatilho_por_venda):
+        # Só a reposição pelo relógio da ETAPA (a do private label, hoje bloqueada)
+        # guarda esta regra. Na régua por VENDA (A4) quem decide é o último pedido:
+        # cliente que comprou de novo recomeça o ciclo, e o cooldown por matrícula
+        # (regra 3b) impede a régua de se repetir para o mesmo pedido.
         return "reposicao_ja_concluida"
 
     # 2b. VENDA (spec 2026-10-06, P6): prospecção pula quem comprou; o kit só pega quem
@@ -1881,7 +1990,7 @@ def motivo_para_pular_joao(
 def _montar_jobs_da_matricula(
     cadencia: CadenciaResolvida, linha_rpc: Mapping[str, Any], *,
     canal: Mapping[str, Any], conversation_id: str, now: datetime,
-    jobs_do_card: list[dict],
+    jobs_do_card: list[dict], vendas: list[dict] | None = None,
 ) -> list[dict]:
     """Os jobs de UMA matrícula, no formato que `scheduler._process_joao_touch` lê.
 
@@ -1907,6 +2016,23 @@ def _montar_jobs_da_matricula(
     ultimo_sequence = cadencia.touches[-1].sequence if cadencia.touches else 0
 
     toques = cadencia.touches[-1:] if cadencia.repete_ultimo else cadencia.touches
+
+    # RELÓGIO DA VENDA (05/12/2026). Na cadência por venda os toques são ancorados na
+    # data da venda, e não no instante da varredura: "dia 18 do kit" é o dia 18 da
+    # VENDA mesmo que o card só tenha sido varrido no dia 16. `inicio` é o instante a
+    # partir do qual os offsets contam. Se a régua já devia ter começado (card varrido
+    # tarde, ou a cadência ligada com a base em andamento), o bloco INTEIRO desliza
+    # para começar agora, preservando o espaçamento — nunca dois toques no mesmo dia.
+    inicio = now
+    referencia = venda_de_referencia(cadencia, vendas)
+    if referencia is not None and not cadencia.repete_ultimo:
+        # N43: o toque marcado `so_sem_conversa` só nasce se ninguém escreveu desde a venda.
+        ultima_mensagem = _parse_ts(linha_rpc.get("last_message_at"))
+        if ultima_mensagem is not None and ultima_mensagem > referencia:
+            toques = tuple(t for t in toques if not t.so_sem_conversa) or toques
+        ancora = referencia + timedelta(days=int(cadencia.gatilho_dias or 0))
+        primeiro = ancora + toques[0].offset
+        inicio = ancora + max(timedelta(0), now - primeiro)
     rows: list[dict] = []
     for toque in toques:
         if cadencia.repete_ultimo:
@@ -1918,7 +2044,7 @@ def _montar_jobs_da_matricula(
             base = (ultimo + intervalo) if ultimo else (now + toque.offset)
             base = max(base, now)
         else:
-            base = now + toque.offset
+            base = inicio + toque.offset
 
         rows.append({
             "conversation_id": conversation_id,
@@ -1952,7 +2078,7 @@ def _montar_jobs_da_matricula(
         })
 
     mover = _job_de_mover(
-        cadencia, linha_rpc, canal=canal, conversation_id=conversation_id, now=now,
+        cadencia, linha_rpc, canal=canal, conversation_id=conversation_id, now=inicio,
         matricula_id=matricula_id, matricula_em=matricula_em)
     if mover is not None:
         rows.append(mover)
@@ -2065,7 +2191,9 @@ def _varrer_cadencia_joao(
         "p_stage_key": cadencia.gatilho_stage_key,
         "p_pipeline_id": cadencia.pipeline_id,
         "p_channel_id": canal["id"],
-        "p_stage_days": int(cadencia.gatilho_dias or 0),
+        # 0 quando o relógio é o da VENDA (reposição A4 e pós-kit): aí quem decide o
+        # prazo é a regra de venda, em Python.
+        "p_stage_days": dias_de_etapa_para_a_rpc(cadencia),
         # O SEGUNDO relógio, e ele é um AND com o de etapa dentro da RPC: dias sem
         # NENHUMA conversa. Era fixo em 0 ("o relógio da ata é o da ETAPA") até
         # 22/09/2026; o dono escreveu "2 dias SEM CONVERSAR" para Novo e Em conversa
@@ -2104,7 +2232,7 @@ def _varrer_cadencia_joao(
     if cadencia.codigo in CADENCIAS_COM_REGRA_DE_VENDA:
         lead_ids = sorted({l["lead_id"] for l in linhas if l.get("lead_id")})
         vendas_por_lead = _vendas_dos_leads(
-            sb, lead_ids, com_kit=cadencia.codigo == CADENCIA_KIT)
+            sb, lead_ids, com_kit=cadencia.codigo in CADENCIAS_QUE_LEEM_KIT)
         if vendas_por_lead is None:
             return 0, 0
         if cadencia.codigo in CADENCIAS_DE_PROSPECCAO:
@@ -2174,7 +2302,9 @@ def _varrer_cadencia_joao(
             continue
         rows.extend(_montar_jobs_da_matricula(
             cadencia, linha_rpc, canal=canal, conversation_id=conversa["id"],
-            now=now, jobs_do_card=do_card))
+            now=now, jobs_do_card=do_card,
+            vendas=(None if vendas_por_lead is None
+                    else vendas_por_lead.get(lead_id, []))))
         matriculados += 1
 
     if not rows:
@@ -2193,6 +2323,10 @@ def _varrer_cadencia_joao(
         # termina num job que não é toque (`acao=mover_etapa`).
         cadencia.codigo, cadencia.funil, matriculados, len(rows))
     return len(rows), matriculados
+
+
+# Um aviso por (funil, cadência) bloqueada por processo: o tick roda a cada 30 s.
+_bloqueio_avisado: set[tuple[str, str]] = set()
 
 
 def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None) -> int:
@@ -2241,6 +2375,15 @@ def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None)
             ov = overrides_do_funil.get(cadencia_do_codigo.codigo) or {}
             cadencia = resolver_para_agendar(f.codigo, cadencia_do_codigo.codigo, ov)
             if not cadencia.ativa:
+                continue
+            if cadencia.bloqueio:
+                # Decisão, não configuração: nem `ativa = true` gravado à mão liga.
+                if (f.codigo, cadencia.codigo) not in _bloqueio_avisado:
+                    _bloqueio_avisado.add((f.codigo, cadencia.codigo))
+                    logger.warning(
+                        "[JOAO_CADENCIA] %s/%s está ligada no banco mas é BLOQUEADA "
+                        "por decisão — ignorada. %s",
+                        cadencia.codigo, f.codigo, cadencia.bloqueio)
                 continue
             if ajustes is None:
                 ajustes = carregar_ajustes_joao()

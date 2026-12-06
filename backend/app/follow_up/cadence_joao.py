@@ -196,6 +196,10 @@ PIPELINE_REPOSICAO_PRIVATE_LABEL = "9c027143-72f6-42d6-861f-a494ba5bbb4f"
 # cadência (ver FUNIS abaixo) — pronto para ganhar uma quando alguém definir o gatilho
 # e os toques (spec 2026-09-21 §1). Mesma fonte das quatro constantes acima.
 PIPELINE_RECUPERACAO = "fa94029b-d524-4550-919e-67233dfe3a94"
+# João - Degustação (decisão K1, 04/12/2026): funil único de quem comprou só o kit.
+# O id é o que a sessão do funil (`crm-s3a-degustacao`) cria na migração dela; a etapa
+# do pós-kit tem a key `kit_enviado`, e a de destino (E21, 05/12) a key `em_atencao`.
+PIPELINE_DEGUSTACAO = "28512569-84d4-4319-ac3d-d4eef6843027"
 
 # ── Respostas do lead (ata 41:40) ──────────────────────────────────────────────
 RESPOSTA_ADIAR = "adiar"
@@ -314,6 +318,11 @@ class Touch:
     # depois de medir, no primeiro envio real, se o número do João pega a janela
     # gratuita do anúncio. Quem aplica é `toques_ligados`.
     chave: str | None = None
+    # O toque só sai se NINGUÉM escreveu desde o evento que disparou a cadência
+    # (N43: o 1º toque do pós-kit, "só se nem o João nem o lead tiverem escrito").
+    # Quem aplica é a matrícula (`service._montar_jobs_da_matricula`): havendo
+    # conversa desde a venda, este toque não nasce e a régua começa no seguinte.
+    so_sem_conversa: bool = False
 
 
 # A key e o rótulo da etapa intermediária da Reposição ("Já chamado"). Ficam aqui,
@@ -441,6 +450,18 @@ class Cadencia(_VidaNaEtapa):
     # terminam no último toque.
     repete_ultimo: bool = False
     ativa: bool = False
+    # O RELÓGIO do gatilho é a data da VENDA, e não o tempo de etapa (05/12/2026).
+    # Reposição: "45, 75 e 105 dias do último pedido" (A4). Pós-kit: "dia 14 depois do
+    # pedido" (N43; a sessão da Degustação confirma que a entrada na etapa não serve —
+    # no acerto retroativo ela é a data do acerto). Com True, a RPC é chamada sem
+    # prazo de etapa e quem decide é a regra de venda (`service.motivo_venda_para_matricula`);
+    # `gatilho_dias` passa a contar da venda, e os toques são ancorados nela.
+    gatilho_por_venda: bool = False
+    # Texto NÃO vazio = esta cadência NÃO pode ser ligada, por decisão. O agendador a
+    # ignora mesmo com `ativa = true` gravado no banco, e a API recusa ligar dizendo o
+    # motivo. É como a A4 (04/12/2026) fica em código: private label e recorrentes só
+    # geram alerta ao João, sem mensagem automática.
+    bloqueio: str | None = None
 
     @property
     def job_type(self) -> str:
@@ -502,6 +523,9 @@ class CadenciaResolvida(_VidaNaEtapa):
     # do envio, e ele só tem a resolvida na mão — ter que voltar ao código para
     # buscá-la seria a segunda fonte que a decisão 6 existe para evitar.
     etapas_vivas: tuple[str, ...] = ()
+    # Os dois de 05/12/2026 — ver `Cadencia`.
+    gatilho_por_venda: bool = False
+    bloqueio: str | None = None
 
     @property
     def intervalo_repeticao(self) -> timedelta | None:
@@ -551,7 +575,8 @@ def toques_ligados(
 def _toques(offsets_em_dias: tuple[int, ...], templates: tuple[str | None, ...],
             adiamento: tuple[int, ...] = (),
             move: Mapping[int, str] | None = None,
-            chaves: Mapping[int, str] | None = None) -> tuple[Touch, ...]:
+            chaves: Mapping[int, str] | None = None,
+            so_sem_conversa: tuple[int, ...] = ()) -> tuple[Touch, ...]:
     """Monta os toques de uma cadência.
 
     `adiamento` lista as sequences com o botão "Ainda tenho estoque"; `move` mapeia
@@ -568,6 +593,7 @@ def _toques(offsets_em_dias: tuple[int, ...], templates: tuple[str | None, ...],
             aceita_adiamento=i in adiamento,
             move_para=move.get(i),
             chave=chaves.get(i),
+            so_sem_conversa=i in so_sem_conversa,
         )
         for i, (dias, template) in enumerate(zip(offsets_em_dias, templates), start=1)
     )
@@ -733,6 +759,20 @@ _REPOSICAO_OFFSETS = (0, 15, 30, 45)
 # e não tem o que adiar.
 _REPOSICAO_ADIAMENTO = (1, 2, 3)
 
+# ── RÉGUA DE 05/12/2026 (decisão A4) ─────────────────────────────────────────────
+# Atacado com 1 ou 2 pedidos: 45, 75 e 105 dias do ÚLTIMO PEDIDO (o relógio é o da
+# venda — `gatilho_por_venda`). Formato da D5: 1º texto sem botão, 2º com botões (é o
+# único com "Ainda tenho estoque"), último só com "Parar mensagens".
+# Recorrentes (3+ pedidos), private label e Praça da Moça: NENHUMA mensagem automática;
+# geram alerta de ciclo ao João (`service.classificar_cliente_de_reposicao` é o gancho).
+_REPOSICAO_ATACADO_OFFSETS = (0, 30, 60)
+_REPOSICAO_ATACADO_TEMPLATES = ("joao_reposicao_45", "joao_reposicao_75", "joao_reposicao_105")
+_REPOSICAO_ATACADO_ADIAMENTO = (2,)
+BLOQUEIO_A4 = (
+    "Decisão A4 (04/12/2026): private label, recorrentes e Praça da Moça não recebem "
+    "mensagem automática de reposição; geram só alerta de ciclo ao João."
+)
+
 # Onde a esteira de Reposição segue viva (decisão 6 no cabeçalho). A ordem é a da
 # jornada — entrada primeiro —, porque é ela que a tela mostra.
 _REPOSICAO_ETAPAS_VIVAS = ("novo", ETAPA_CHAMADO_REPOSICAO_KEY)
@@ -750,9 +790,9 @@ _REPOSICAO_ATACADO = Cadencia(
     gatilho_stage_key="novo",
     gatilho_stage_rotulo="Cliente Ativo",
     gatilho_dias=45,
-    touches=_toques(_REPOSICAO_OFFSETS,
-                     tuple(f"joao_reposicao_atacado_t{n}" for n in range(1, 5)),
-                     _REPOSICAO_ADIAMENTO, _REPOSICAO_MOVE),
+    gatilho_por_venda=True,
+    touches=_toques(_REPOSICAO_ATACADO_OFFSETS, _REPOSICAO_ATACADO_TEMPLATES,
+                     _REPOSICAO_ATACADO_ADIAMENTO, _REPOSICAO_MOVE),
     etapas_vivas=_REPOSICAO_ETAPAS_VIVAS,
     etapa_final_key=ETAPA_FINAL_KEY,
     etapa_final_rotulo=ETAPA_FINAL_ROTULO,
@@ -771,6 +811,7 @@ _REPOSICAO_PRIVATE_LABEL = Cadencia(
     etapa_final_key=ETAPA_FINAL_KEY,
     etapa_final_rotulo=ETAPA_FINAL_ROTULO,
     dias_ate_mover=DIAS_ATE_MOVER,
+    bloqueio=BLOQUEIO_A4,
 )
 
 # ── "Em atenção" — 38:08, "uma mensagem a cada três dias até ele falar que não" ──
@@ -791,6 +832,8 @@ _EM_ATENCAO_ATACADO = Cadencia(
     gatilho_dias=90,
     repete_ultimo=True,
     touches=_toques((3,), (None,), (1,)),
+    # "Uma mensagem a cada 3 dias até ele dizer que não" foi revogada pela A4.
+    bloqueio=BLOQUEIO_A4,
 )
 _EM_ATENCAO_PRIVATE_LABEL = Cadencia(
     codigo="em_atencao",
@@ -800,6 +843,8 @@ _EM_ATENCAO_PRIVATE_LABEL = Cadencia(
     gatilho_dias=90,
     repete_ultimo=True,
     touches=_toques((3,), (None,), (1,)),
+    # "Uma mensagem a cada 3 dias até ele dizer que não" foi revogada pela A4.
+    bloqueio=BLOQUEIO_A4,
 )
 
 FUNIS: tuple[Funil, ...] = (
@@ -837,24 +882,39 @@ FUNIS: tuple[Funil, ...] = (
 # templates previstos (`followjoao_kit_1`, `followjoao_kit_2`) não existem na Meta em
 # 06/10/2026. Eles entram por `followup_joao_toque` quando aprovados; até lá ligar a
 # cadência é RECUSADO (API e agendador), em vez de matricular e morrer no envio.
-_KIT_OFFSETS = (0, 7)
+# RÉGUA DE 05/12/2026 (N43, K1, E21): o pós-kit saiu dos funis de Reposição e roda no
+# funil "João - Degustação", etapa "Kit enviado". Dias 14, 18 e 26 contados da VENDA do
+# kit (`gatilho_por_venda`): gatilho 14, toques em +0, +4 e +12. O 1º só nasce se
+# ninguém escreveu desde a venda (`so_sem_conversa`). Sem resposta depois do dia 26, o
+# card vai a "Em atenção" (E21, palavras do Rafael: "vai pro em atenção").
+_KIT_OFFSETS = (0, 4, 12)
+_KIT_TEMPLATES = ("joao_kit_chegou", "joao_kit_serviu", "joao_kit_primeiro_pedido")
+ETAPA_KIT_ENVIADO_KEY = "kit_enviado"
+ETAPA_KIT_ENVIADO_ROTULO = "Kit enviado"
 
 
 def _cadencia_kit() -> Cadencia:
     return Cadencia(
         codigo="kit",
         rotulo="Kit degustação",
-        gatilho_stage_key="novo",
-        gatilho_stage_rotulo="Cliente Ativo",
-        gatilho_dias=20,
-        touches=_toques(_KIT_OFFSETS, (None,) * len(_KIT_OFFSETS)),
+        gatilho_stage_key=ETAPA_KIT_ENVIADO_KEY,
+        gatilho_stage_rotulo=ETAPA_KIT_ENVIADO_ROTULO,
+        gatilho_dias=14,
+        gatilho_por_venda=True,
+        touches=_toques(_KIT_OFFSETS, _KIT_TEMPLATES, so_sem_conversa=(1,)),
+        etapa_final_key=ETAPA_FINAL_KEY,
+        etapa_final_rotulo=ETAPA_FINAL_ROTULO,
+        dias_ate_mover=DIAS_ATE_MOVER,
     )
 
 
-CADENCIAS_COMPLEMENTARES: Mapping[str, tuple[Cadencia, ...]] = {
-    "reposicao_atacado": (_cadencia_kit(),),
-    "reposicao_private_label": (_cadencia_kit(),),
-}
+# Nenhuma cadência complementar hoje: o `kit` virou cadência de tela, no funil próprio.
+# O mapa continua existindo porque `cadencias_do_funil` e `JOB_TYPES_TODOS` o leem.
+CADENCIAS_COMPLEMENTARES: Mapping[str, tuple[Cadencia, ...]] = {}
+
+FUNIS = FUNIS + (
+    Funil("degustacao", "João - Degustação", PIPELINE_DEGUSTACAO, (_cadencia_kit(),)),
+)
 
 # Só depende de `codigo`, não de funil — `joao_novo`, `joao_em_conversa`,
 # `joao_proposta` (novo em 23/09/2026), `joao_reposicao` e `joao_em_atencao`, mesmo
@@ -1010,6 +1070,8 @@ def resolver(
         etapa_final_rotulo=cadencia.etapa_final_rotulo,
         dias_ate_mover=cadencia.dias_ate_mover,
         etapas_vivas=cadencia.etapas_vivas,
+        gatilho_por_venda=cadencia.gatilho_por_venda,
+        bloqueio=cadencia.bloqueio,
     )
 
 

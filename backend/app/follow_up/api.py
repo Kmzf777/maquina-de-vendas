@@ -564,6 +564,15 @@ def _problemas_de_ativacao(funil_codigo: str, codigo: str, por_cadencia: dict,
     problemas: list[Problema] = []
     onde: dict[str, list[int]] = {}
 
+    declarada = cj.cadencia_do_funil(funil_codigo, codigo)
+    if declarada is not None and declarada.bloqueio:
+        # Decisão, não pendência: não há template que destrave (A4, 04/12/2026).
+        return [Problema(
+            "cadencia_bloqueada",
+            f"Esta cadência não pode ser ligada. {declarada.bloqueio}",
+            cadencia=codigo, funil=funil_codigo,
+        )]
+
     ov = _overrides(funil_codigo, codigo, por_cadencia, por_toque)
     for sequence in cj.toques_sem_template(funil_codigo, codigo, ov):
         problemas.append(Problema(
