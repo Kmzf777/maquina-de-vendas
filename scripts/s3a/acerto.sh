@@ -10,6 +10,7 @@
 #   scripts/s3a/acerto.sh s3a_tipo_das_vendas
 #   scripts/s3a/acerto.sh s3a_lista_manuais_kit
 #   scripts/s3a/acerto.sh s3a_levar_compradores_de_kit
+#   scripts/s3a/acerto.sh s3a_levar_compradores_de_kit --sobra apagar   # apaga a sobra em Reposição
 #   scripts/s3a/acerto.sh <modulo> --desfazer /srv/acertos-crm/<data>/<arquivo>.jsonl [--aplicar]
 #
 # Sem `--aplicar` é SIMULAÇÃO: nada é gravado. Com `--aplicar` grava: só com o ok do Rafael

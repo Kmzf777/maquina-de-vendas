@@ -29,7 +29,9 @@ SÓ se o card ainda estiver aberto em "Kit enviado": card que o João já andou 
 SOBRA EM REPOSIÇÃO (medido em 05/12/2026): 9 dos 30 têm DOIS cards abertos, um no funil do João
 e um em Reposição / "Cliente Ativo". O do João é o que vai para "Kit enviado". O de Reposição
 fica onde está e aparece na lista como `sobra_em_reposicao`: este acerto não fecha nem apaga
-card. O que fazer com a sobra espera a decisão do Rafael.
+card, a não ser que seja chamado com `--sobra apagar` (só com o ok do Rafael). Mesmo assim só
+apaga a sobra que está como nasceu (aberta em "Cliente Ativo", sem valor, sem venda nem
+orçamento apontando para ela) e guarda a linha inteira no registro: o desfazer recria o card.
 """
 import argparse
 import json
@@ -39,6 +41,7 @@ from app.leads import degustacao as dg
 
 DESDE = "2026-07-01T00:00:00-03:00"
 _REPOSICAO = (dg.PIPELINE_JOAO_REPOSICAO_ATACADO, dg.PIPELINE_JOAO_REPOSICAO_PL)
+MODOS_DA_SOBRA = ("manter", "apagar")
 
 
 def _valida(venda: dict) -> bool:
@@ -94,6 +97,30 @@ def plano(lead: dict, cards: list[dict], ramo: str | None) -> dict:
             "grava_segmento_no_lead": grava}
 
 
+def modo_da_sobra(argv: list[str]) -> str:
+    """`manter` (padrão) ou `apagar`, só quando pedido com `--sobra apagar`."""
+    if "--sobra" in argv:
+        valor = argv[argv.index("--sobra") + 1] if argv.index("--sobra") + 1 < len(argv) else ""
+        if valor in MODOS_DA_SOBRA:
+            return valor
+    return "manter"
+
+
+def sobra_apagavel(card: dict, *, vendas_ligadas: int, orcamentos_ligados: int) -> bool:
+    """A sobra só é apagada se estiver como nasceu: aberta em Reposição / "Cliente Ativo", sem
+    valor e sem venda nem orçamento apontando para ela. Qualquer sinal de uso: fica."""
+    return (card.get("pipeline_id") in _REPOSICAO and card.get("etapa_key") == "novo"
+            and not card.get("closed_at") and not float(card.get("value") or 0)
+            and vendas_ligadas == 0 and orcamentos_ligados == 0)
+
+
+def passo_de_desfazer_sobra(linha: dict, existe: bool) -> dict:
+    """Recria o card apagado (a linha inteira foi guardada no registro), se ele não existir."""
+    if existe:
+        return {"acao": "manter", "linha": None}
+    return {"acao": "recriar", "linha": linha}
+
+
 def passo_de_desfazer(reg: dict, agora: dict | None, segmento_do_lead: str | None) -> dict:
     """`devolver` (card movido), `apagar` (card criado) ou `manter` (o João já andou o card)."""
     intacto = bool(agora) and agora.get("pipeline_id") == dg.PIPELINE_DEGUSTACAO \
@@ -139,12 +166,37 @@ def _lead(sb, lead_id: str) -> dict:
     return res[0] if res else {"id": lead_id}
 
 
+def _apagar_sobras(sb, lead_id: str, sobra_ids: list[str], aplicar: bool) -> list[dict]:
+    """Apaga as sobras apagáveis e devolve as LINHAS INTEIRAS apagadas (para o desfazer)."""
+    apagadas = []
+    cards = {c["id"]: c for c in dg._cards_do_lead(lead_id)}
+    for deal_id in sobra_ids:
+        vendas = len(sb.table("sales").select("id").eq("deal_id", deal_id).limit(1).execute().data or [])
+        orcs = len(sb.table("quotes").select("id").eq("deal_id", deal_id).limit(1).execute().data or [])
+        if not sobra_apagavel(cards.get(deal_id) or {}, vendas_ligadas=vendas, orcamentos_ligados=orcs):
+            continue
+        linha = (sb.table("deals").select("*").eq("id", deal_id).limit(1).execute().data or [None])[0]
+        if not linha:
+            continue
+        if aplicar:
+            sb.table("deals").delete().eq("id", deal_id).execute()
+        apagadas.append(linha)
+    return apagadas
+
+
 def desfazer(caminho: str, aplicar: bool) -> None:
     sb = get_supabase()
     with open(caminho, encoding="utf-8") as f:
         registro = [json.loads(linha) for linha in f if linha.strip()]
     print("DESFAZENDO" if aplicar else "SIMULACAO DO DESFAZER (nada foi gravado)")
     for reg in registro:
+        for linha in reg.get("sobras_apagadas") or []:
+            existe = bool(sb.table("deals").select("id").eq("id", linha["id"]).limit(1).execute().data)
+            passo_sobra = passo_de_desfazer_sobra(linha, existe)
+            print(json.dumps({"lead": reg["lead_id"][:8], "sobra": linha["id"][:8],
+                              "acao": passo_sobra["acao"]}, ensure_ascii=False))
+            if aplicar and passo_sobra["acao"] == "recriar":
+                sb.table("deals").insert(passo_sobra["linha"]).execute()
         agora = None
         if reg.get("deal_id"):
             agora = next((c for c in dg._cards_do_lead(reg["lead_id"]) if c["id"] == reg["deal_id"]), None)
@@ -167,6 +219,8 @@ def main() -> None:
     ap.add_argument("--aplicar", action="store_true")
     ap.add_argument("--saida", help="arquivo .jsonl do registro (uma linha por lead)")
     ap.add_argument("--desfazer", metavar="REGISTRO")
+    ap.add_argument("--sobra", choices=MODOS_DA_SOBRA, default="manter",
+                    help="o que fazer com o card de Reposição que sobra (padrão: manter)")
     args = ap.parse_args()
     if args.desfazer:
         desfazer(args.desfazer, args.aplicar)
@@ -185,6 +239,10 @@ def main() -> None:
             lead = _lead(sb, item["lead_id"])
             p = plano(lead, _cards(item["lead_id"]), dg._ramo_dos_botoes(item["lead_id"]))
             p["sale_id"] = item["sale_id"]
+            if args.sobra == "apagar" and p["sobra_em_reposicao"] and p["acao"] in ("mover", "criar"):
+                # Na simulação nada é apagado: a lista mostra o que SERIA apagado.
+                p["sobras_apagadas"] = _apagar_sobras(sb, item["lead_id"], p["sobra_em_reposicao"],
+                                                      args.aplicar)
             if args.aplicar and p["acao"] in ("mover", "criar"):
                 r = dg.apos_venda(item["sale_id"])
                 p["resultado"] = r["acao"]
@@ -196,6 +254,7 @@ def main() -> None:
                               "segmento": p["segmento"] or "a definir",
                               "kit_em": str(item["sold_at"])[:10],
                               "sobra_em_reposicao": [d[:8] for d in p["sobra_em_reposicao"]],
+                              "sobra_apagada": [d["id"][:8] for d in p.get("sobras_apagadas", [])],
                               **({"resultado": p["resultado"]} if "resultado" in p else {})},
                              ensure_ascii=False))
     finally:
