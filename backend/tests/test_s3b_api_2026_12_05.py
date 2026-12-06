@@ -10,8 +10,12 @@ def test_resumo_de_cobranca_pela_api():
     jobs = [{"metadata": {"template_name": "joao_novo_atacado_1",
                           "cobranca": {"cobrada": False, "categoria": "marketing",
                                        "tipo": "free_entry_point"}}}]
-    with patch("app.follow_up.api._jobs_enviados_do_joao", return_value=jobs) as ler:
+    with (
+        patch("app.follow_up.api._jobs_enviados_do_joao", return_value=jobs) as ler,
+        patch("app.follow_up.service.registrar_cobrancas", return_value=0) as registrar,
+    ):
         corpo = asyncio.run(api.get_joao_cobranca(dias=7))
+    registrar.assert_called_once()   # o relatório puxa o retorno da Meta antes de somar
     assert ler.call_args.kwargs == {"dias": 7}
     assert corpo["dias"] == 7
     assert corpo["por_template"]["joao_novo_atacado_1"]["gratis"] == 1
@@ -19,7 +23,10 @@ def test_resumo_de_cobranca_pela_api():
 
 
 def test_o_periodo_tem_teto():
-    with patch("app.follow_up.api._jobs_enviados_do_joao", return_value=[]) as ler:
+    with (
+        patch("app.follow_up.api._jobs_enviados_do_joao", return_value=[]) as ler,
+        patch("app.follow_up.service.registrar_cobrancas", return_value=0),
+    ):
         asyncio.run(api.get_joao_cobranca(dias=9999))
     assert ler.call_args.kwargs == {"dias": api.COBRANCA_DIAS_MAXIMO}
 

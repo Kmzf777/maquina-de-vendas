@@ -110,3 +110,37 @@ def test_a_leitura_do_log_tem_data_e_limite():
     assert consulta.gte.call_args.args == ("received_at", "2026-12-07T14:00:00+00:00")
     encadeado = consulta.gte.return_value
     assert encadeado.eq.called and encadeado.eq.return_value.order.return_value.limit.called
+
+
+# ── quando a medição roda ────────────────────────────────────────────────────────
+
+def test_sem_envio_recente_o_tick_nao_toca_no_banco():
+    svc._cobranca_pendente_ate = None
+    with patch("app.follow_up.service._tick_cobrancas") as tick:
+        svc.tick_cobrancas_se_pendente()
+    tick.assert_not_called()
+
+
+def test_depois_de_um_envio_o_tick_roda_e_a_marca_expira():
+    from datetime import datetime, timedelta, timezone
+    agora = datetime(2026, 12, 7, 14, 0, tzinfo=timezone.utc)
+    svc.marcar_cobranca_pendente(agora)
+    with patch("app.follow_up.service._tick_cobrancas") as tick:
+        svc.tick_cobrancas_se_pendente(agora + timedelta(hours=1))
+        svc.tick_cobrancas_se_pendente(agora + timedelta(days=4))
+    assert tick.call_count == 1
+    svc._cobranca_pendente_ate = None
+
+
+def test_agendador_com_tudo_desligado_nao_roda_as_rotinas_novas():
+    with (
+        patch("app.follow_up.service.carregar_overrides_joao", return_value={}),
+        patch("app.follow_up.service._tick_em_atencao") as atencao,
+        patch("app.follow_up.service._tick_cobrancas") as cobrancas,
+        patch("app.follow_up.service.get_supabase") as sb,
+        patch.dict("os.environ", {"REHEARSAL_MODE": "false"}),
+    ):
+        assert svc.agendar_cadencias_joao() == 0
+    atencao.assert_not_called()
+    cobrancas.assert_not_called()
+    sb.assert_not_called()
