@@ -91,7 +91,7 @@ def test_validar_rascunho():
     assert any("title_tag" in b for b in bloq) and any("description_tag" in b for b in bloq)
     assert any("handle" in b for b in validar_rascunho(BASE.copiar(handle="Como Fazer"))[0])
     assert any("preço" in b for b in validar_rascunho(BASE.copiar(resumo_html="<p>R$ 10</p>"))[0])
-    bloq, avisos = validar_rascunho(BASE.copiar(corpo_html="<p>altitude [VERIFICAR]</p>"))
+    bloq, avisos = validar_rascunho(BASE.copiar(corpo_html="<p>altitude [VERIFICAR]</p>" + BASE.corpo_html))
     assert bloq == [] and "1 trecho" in avisos[0]
 
 
