@@ -123,3 +123,11 @@ def test_reversao_nao_apaga_funil_com_card(volta):
     assert rep.PIPELINE_DEGUSTACAO in volta
     assert re.search(r"raise exception", volta, re.I)
     assert re.search(r"from public\.deals\s+where pipeline_id", volta, re.I)
+
+
+def test_tudo_fica_do_postgres_mesmo_aplicada_como_supabase_admin(sql, volta):
+    # As tabelas e as funções de gatilho são do `postgres` em produção (conferido em 06/12/2026).
+    # Aplicada como `supabase_admin` (superusuário), a função nova nasceria dele: a migração e a
+    # reversão trocam de papel sozinhas, dentro da transação.
+    for texto in (sql, volta):
+        assert re.search(r"begin;\s*set local lock_timeout = '5s';\s*set local role postgres;", texto, re.I)
