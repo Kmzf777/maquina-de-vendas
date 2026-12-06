@@ -349,11 +349,33 @@ def preco_do_no(no: reg.No) -> str:
     return _faixa_a_partir_de(no.produto, candidatos)
 
 
-def faixa_pl_do_catalogo() -> str:
-    """"a partir de R$ X o pacote de 250 g" pelo menor preço de 250 g do private label.
+def _tabela_de_precos(no: reg.No) -> str:
+    """Bloco `{precos}` da tela de preço: cabeçalho + uma linha por tamanho (E23).
 
-    Decisão 17. Do catálogo, e não de número escrito no código: preço no texto
-    envelhece em silêncio. Catálogo fora ou preço ilegível devolve "" (a linha some).
+    Cada preço sai do catálogo pelas regras de `preco_do_no`. Tamanho sem preço fica de
+    fora; sem nenhum preço devolve "" e o bloco some, cabeçalho junto.
+    """
+    cabecalho, tamanhos = arvore.TABELA_DE_PRECOS[no.id]
+    linhas = []
+    for rotulo, produto in tamanhos:
+        preco = preco_do_no(replace(no, produto=produto))
+        if preco:
+            linhas.append(f"• {rotulo}: {preco}")
+    return "\n".join([cabecalho, *linhas]) if linhas else ""
+
+
+# Private label com a embalagem do próprio cliente é mais barato, mas não é o que a tela
+# da oferta mostra ("embalagem com a sua logo"): fica fora do "a partir de".
+_EMBALAGEM_DO_CLIENTE = "embalagem do cliente"
+
+
+def faixa_pl_do_catalogo() -> str:
+    """"a partir de R$ X o pacote de 250 g, já com embalagem e a sua logo".
+
+    Menor preço de 250 g do private label COM a nossa embalagem (POLITICA-B2B.md §3:
+    R$ 26,70; os R$ 25,70 são com a embalagem do cliente). Decisão 17. Do catálogo, e
+    não de número escrito no código: preço no texto envelhece em silêncio. Catálogo
+    fora ou preço ilegível devolve "" (a linha some).
     """
     try:
         from app.agent.catalog import _fetch_active_products
@@ -363,12 +385,14 @@ def faixa_pl_do_catalogo() -> str:
             p for p in _fetch_active_products()
             if _normalizar(p.get("sector")) == "private_label"
             and "250" in (p.get("name") or "")
+            and _EMBALAGEM_DO_CLIENTE not in (p.get("name") or "").lower()
             and isinstance(p.get("price_formatted"), str)
         ]
         if not candidatos:
             return ""
         menor = min(candidatos, key=lambda p: parse_brl(p["price_formatted"]))
-        return f"{PREFIXO_FAIXA} {menor['price_formatted'].strip()} o pacote de 250 g"
+        return (f"{PREFIXO_FAIXA} {menor['price_formatted'].strip()} o pacote de 250 g, "
+                "já com embalagem e a sua logo")
     except Exception as exc:
         logger.warning("%s faixa de preço do private label indisponível: %s", _LOG, exc)
         return ""
@@ -871,6 +895,8 @@ def _contexto_de_envio(destino: reg.No | None, decisao: motor.Decisao) -> dict:
         contexto["faixa_pl"] = faixa_pl_do_catalogo()
     if destino is not None and destino.produto:
         contexto["preco"] = preco_do_no(destino)
+    if destino is not None and destino.id in arvore.TABELA_DE_PRECOS:
+        contexto["precos"] = _tabela_de_precos(destino)
     prazo = _prazo_humano(decisao.efeitos.recontato_dias)
     if prazo:
         contexto["prazo"] = prazo

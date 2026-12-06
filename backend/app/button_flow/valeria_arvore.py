@@ -47,9 +47,9 @@ def _para(botoes: tuple[reg.Botao, ...], destino: str) -> tuple[reg.Botao, ...]:
 _NP = reg.No(
     id="NP", rotulo_interno="NP · Preço, mínimo e frete", tela="botoes", ramo="atacado",
     corpo=(
-        "pra você já ter a base: no atacado o Clássico 250g gira em torno de {preco} "
-        "a unidade.\n\n"
-        "o pedido mínimo é de {minimo}.\n\n"
+        "{precos}\n\n"
+        "o primeiro pedido é a partir de {minimo}, e você pode misturar os cafés como "
+        "quiser.\n\n"
         "o frete é {frete}.\n\n"
         "esse formato serve pra você?"
     ),
@@ -72,9 +72,8 @@ _NH = reg.No(
     id="NH", rotulo_interno="NH · Pediu humano: preço antes", tela="botoes", ramo="entrada",
     corpo=(
         "claro! já te deixo com o João, nosso vendedor.\n\n"
-        "pra você já ir sabendo: no atacado o Clássico 250g gira em torno de {preco} a "
-        "unidade.\n\n"
-        "o pedido mínimo é de {minimo}.\n\n"
+        "{precos}\n\n"
+        "o primeiro pedido é a partir de {minimo}.\n\n"
         "o frete é {frete}.\n\n"
         "é só tocar aqui embaixo 👇"
     ),
@@ -84,6 +83,17 @@ _NH = reg.No(
         reg.Botao("nao_agora", "Não agora", "T_ADIAR"),
     ),
 )
+# E23 (05/12/2026): a tela de preço do atacado mostra 250 g, 500 g e 1 kg. O bloco
+# inteiro é o marcador `{precos}`, montado no envio (`valeria_runner._contexto_de_envio`)
+# com o preço de cada produto no catálogo: linha sem preço some, e sem nenhum preço some
+# o bloco, cabeçalho junto. "gira em torno de" é o qualificador obrigatório de preço.
+TABELA_DE_PRECOS: dict[str, tuple[str, tuple[tuple[str, str], ...]]] = {
+    "NP": ("pra você já ter a base, no atacado o Clássico gira em torno de:",
+           (("250 g", "Clássico 250g"), ("500 g", "Clássico 500g"), ("1 kg", "Clássico 1kg"))),
+    "NH": ("pra você já ir sabendo, no atacado o Clássico gira em torno de:",
+           (("250 g", "Clássico 250g"), ("500 g", "Clássico 500g"), ("1 kg", "Clássico 1kg"))),
+}
+
 # O preço da NH é o do ATACADO, mas o nó não é do ramo: quem resolve `{preco}` precisa
 # saber em que setor do catálogo procurar.
 # B3 e B0b são telas do brinde: private label nos dados, preço da tabela de atacado.
@@ -147,10 +157,10 @@ _B3 = reg.No(
     id="B3", rotulo_interno="B3 · Brinde: oferta + encaminhamento", tela="foto_botoes",
     ramo="private_label",
     corpo=(
-        "esse é o Clássico 250g — torra escura, notas de caramelo e chocolate, 84 "
+        "esse é o Clássico 250g — torra escura, notas amadeiradas e caramelizadas, 84 "
         "pontos, da nossa fazenda na Serra da Canastra.\n\n"
         "gira em torno de {preco} a unidade.\n\n"
-        "o pedido mínimo é de {minimo}.\n\n"
+        "o primeiro pedido é a partir de {minimo}.\n\n"
         "o frete é {frete}.\n\n"
         "gostaria de ser encaminhado ao vendedor?"
     ),
@@ -179,6 +189,15 @@ def _com_faixa_pl(no: reg.No) -> reg.No:
     return replace(no, corpo=no.corpo.replace(_LINHA_PL_ANTIGA, _LINHA_PL_NOVA))
 
 
+# E23: a descrição do Clássico é a da ficha do João (30/11/2026).
+_CLASSICO_ANTIGO = "notas de caramelo e chocolate"
+_CLASSICO_NOVO = "notas amadeiradas e caramelizadas"
+
+
+def _com_ficha_do_classico(no: reg.No) -> reg.No:
+    return replace(no, corpo=no.corpo.replace(_CLASSICO_ANTIGO, _CLASSICO_NOVO))
+
+
 def _nos_dez() -> dict[str, reg.No]:
     base = reg.NOS
     n0 = base["N0"]
@@ -200,6 +219,7 @@ def _nos_dez() -> dict[str, reg.No]:
         "N1": replace(base["N1"], botoes=_para(base["N1"].botoes, "NP")),
         "NP": _NP,
         "NH": _NH,
+        "N5": _com_ficha_do_classico(base["N5"]),
         # "Tenho uma dúvida" do consumo também passa pela tela de preço (N38).
         "C1": replace(c1, botoes=tuple(
             replace(b, destino="NH") if b.id == "duvida" else b for b in c1.botoes)),
