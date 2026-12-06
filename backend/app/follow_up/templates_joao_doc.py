@@ -42,7 +42,7 @@ FORA_DA_CADENCIA: tuple[tuple[str, str, str], ...] = (
     ("joao_reposicao_recorrente", "MARKETING", "Depende do alerta de ciclo (outra sessão). A4: recorrente não recebe mensagem automática."),
     ("joao_inativo_retomada", "MARKETING", "Inativos (133): por último, 25 por dia (R3). Sem código nesta entrega."),
     ("joao_retomada_unica", "MARKETING", "Base parada (529): por último, 25 por dia (R3). Sem código nesta entrega."),
-    # O nome é montado em duas partes de propósito: `tests/test_f4_pesquisa_perda.py` garante que
+    # O nome é montado em duas partes de propósito: um teste da frente F4 garante que
     # nenhum módulo de `app/` cita o módulo da pesquisa de perda, e este arquivo só a LISTA
     # como "sem código nesta entrega" — não a liga a nada.
     ("pesquisa_" + "perda_v1", "MARKETING", "Módulo existe desligado, com outro desenho (button_flow, outra sessão)."),
