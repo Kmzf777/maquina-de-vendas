@@ -134,11 +134,29 @@ def test_abertura_tem_pergunta_neutra_e_uma_variavel_so():
         assert "já vi o que você conversou" not in t.corpo  # afirma leitura que ninguém fez
 
 
+FOTOS_NOVAS = "relatorios/crm-investigacao-2026-11-30/previa-templates-joao/fotos-novas/"
+
+
 def test_fotos_do_toque_dois_estao_listadas_com_existe_ou_falta():
     for nome, t in tj.CATALOGO.items():
         if t.cabecalho == tj.CABECALHO_IMAGEM:
-            assert t.imagem is None or t.imagem.startswith("saida-teste/catalogo-estudio/"), nome
+            assert t.imagem is None or t.imagem.startswith(
+                ("saida-teste/catalogo-estudio/", FOTOS_NOVAS)), nome
             assert t.imagem_descricao, nome
+
+
+def test_fotos_escolhidas_pelo_rafael_em_06_12():
+    """Escolhas "1 A 2 A 3 B" (pela coordenadora): geradas pela sessão de fotos, 1200 x 628."""
+    assert tj.CATALOGO["joao_novo_pl_2"].imagem == FOTOS_NOVAS + "novo_pl_2-a.jpg"
+    assert tj.CATALOGO["joao_conversa_pl_2"].imagem == FOTOS_NOVAS + "conversa_pl_2-a.jpg"
+    assert tj.CATALOGO["joao_reposicao_75"].imagem == FOTOS_NOVAS + "reposicao_75-b.jpg"
+
+
+def test_so_a_foto_do_kit_degustacao_continua_faltando():
+    """Espera a foto REAL do kit (a de 3 x 250 g é outro produto). Sem ela o pós-kit não liga."""
+    faltam = [n for n, t in tj.CATALOGO.items()
+              if t.cabecalho == tj.CABECALHO_IMAGEM and t.imagem is None]
+    assert faltam == ["joao_kit_serviu"]
 
 
 # ── variáveis que o envio monta ──────────────────────────────────────────────────
