@@ -61,7 +61,7 @@ MODELO_GUIA = """Estrutura do guia (o tema da loja já mostra título, autor, da
 Tamanho: 1.200 a 2.200 palavras; o que a pergunta pede, não mais. HTML simples: h2, h3, p, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, div class="em-resumo".
 Fechamento OBRIGATÓRIO: o último bloco do corpo é <p class="cta">…</p>, 1 a 2 frases que convidam o leitor a provar o café da
 Canastra que combina com o assunto, com o link <a href="/products/<handle>">nome</a> (só handles da lista). Tom de convite,
-sem preço, sem "compre já", sem urgência falsa. Ex.: "Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso.""""
+sem preço, sem "compre já", sem urgência falsa. Ex.: Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso."""
 
 
 MODELO_EM_ALTA = """Estrutura do post "em alta" (comentário de algo que está acontecendo no mundo do café):
@@ -74,7 +74,7 @@ Tamanho: 500 a 900 palavras. Tom de quem entende de café, sem sensacionalismo. 
 nunca preço de produto. HTML simples (h2, h3, p, ul, li, strong, em, a, div class="em-resumo").
 Fechamento OBRIGATÓRIO: o último bloco do corpo é <p class="cta">…</p>, 1 a 2 frases que convidam o leitor a provar o café da
 Canastra que combina com o assunto, com o link <a href="/products/<handle>">nome</a> (só handles da lista). Tom de convite,
-sem preço, sem "compre já", sem urgência falsa. Ex.: "Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso.""""
+sem preço, sem "compre já", sem urgência falsa. Ex.: Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso."""
 
 MODELO_RECEITA = """Estrutura da receita:
 1. Caixa "Em resumo" no topo: <div class="em-resumo"><p><strong>Em resumo:</strong> o que é, quanto tempo leva, rendimento.</p></div>
@@ -87,7 +87,7 @@ Tamanho: 400 a 900 palavras. Se a receita veio de um vídeo nosso, as medidas do
 HTML simples (h2, h3, p, ul, ol, li, table, strong, em, a, div class="em-resumo").
 Fechamento OBRIGATÓRIO: o último bloco do corpo é <p class="cta">…</p>, 1 a 2 frases que convidam o leitor a provar o café da
 Canastra que combina com o assunto, com o link <a href="/products/<handle>">nome</a> (só handles da lista). Tom de convite,
-sem preço, sem "compre já", sem urgência falsa. Ex.: "Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso.""""
+sem preço, sem "compre já", sem urgência falsa. Ex.: Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso."""
 
 
 def _modelo(g: Guia) -> str:
