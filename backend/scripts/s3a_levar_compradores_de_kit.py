@@ -26,12 +26,13 @@ O registro (`--saida`, posto pelo executor) guarda, por lead, o card e onde ele 
 desfazer devolve o card movido ao funil, etapa e relógio de antes, e apaga o card criado, mas
 SÓ se o card ainda estiver aberto em "Kit enviado": card que o João já andou não é tocado.
 
-SOBRA EM REPOSIÇÃO (medido em 05/12/2026): 9 dos 30 têm DOIS cards abertos, um no funil do João
-e um em Reposição / "Cliente Ativo". O do João é o que vai para "Kit enviado". O de Reposição
-fica onde está e aparece na lista como `sobra_em_reposicao`: este acerto não fecha nem apaga
-card, a não ser que seja chamado com `--sobra apagar` (só com o ok do Rafael). Mesmo assim só
-apaga a sobra que está como nasceu (aberta em "Cliente Ativo", sem valor, sem venda nem
-orçamento apontando para ela) e guarda a linha inteira no registro: o desfazer recria o card.
+SOBRA EM REPOSIÇÃO (medido em 05 e 06/12/2026): 9 dos 30 têm DOIS cards abertos, um no funil do
+João e um em Reposição / "Cliente Ativo". Nenhum dos 9 comprou depois do kit. O do João é o que
+vai para "Kit enviado"; o de Reposição nasceu sozinho no dia do kit, pela regra antiga, e nunca
+foi usado. Decisão E33 do Rafael ("6 A", 06/12/2026): APAGAR, com registro e desfazer. É o padrão
+deste acerto; `--sobra manter` desliga. Só é apagada a sobra que está como nasceu (aberta em
+"Cliente Ativo", sem valor, sem venda nem orçamento apontando para ela). A linha inteira do card
+vai para o registro e o desfazer recria. Na simulação nada é apagado: a lista mostra o que seria.
 """
 import argparse
 import json
@@ -41,7 +42,7 @@ from app.leads import degustacao as dg
 
 DESDE = "2026-07-01T00:00:00-03:00"
 _REPOSICAO = (dg.PIPELINE_JOAO_REPOSICAO_ATACADO, dg.PIPELINE_JOAO_REPOSICAO_PL)
-MODOS_DA_SOBRA = ("manter", "apagar")
+MODOS_DA_SOBRA = ("apagar", "manter")
 
 
 def _valida(venda: dict) -> bool:
@@ -98,12 +99,12 @@ def plano(lead: dict, cards: list[dict], ramo: str | None) -> dict:
 
 
 def modo_da_sobra(argv: list[str]) -> str:
-    """`manter` (padrão) ou `apagar`, só quando pedido com `--sobra apagar`."""
+    """`apagar` (padrão, decisão E33 do Rafael) ou `manter`, só quando pedido com `--sobra manter`."""
     if "--sobra" in argv:
         valor = argv[argv.index("--sobra") + 1] if argv.index("--sobra") + 1 < len(argv) else ""
         if valor in MODOS_DA_SOBRA:
             return valor
-    return "manter"
+    return "apagar"
 
 
 def sobra_apagavel(card: dict, *, vendas_ligadas: int, orcamentos_ligados: int) -> bool:
@@ -219,8 +220,8 @@ def main() -> None:
     ap.add_argument("--aplicar", action="store_true")
     ap.add_argument("--saida", help="arquivo .jsonl do registro (uma linha por lead)")
     ap.add_argument("--desfazer", metavar="REGISTRO")
-    ap.add_argument("--sobra", choices=MODOS_DA_SOBRA, default="manter",
-                    help="o que fazer com o card de Reposição que sobra (padrão: manter)")
+    ap.add_argument("--sobra", choices=MODOS_DA_SOBRA, default="apagar",
+                    help="o que fazer com o card de Reposição que sobra (padrão: apagar, E33)")
     args = ap.parse_args()
     if args.desfazer:
         desfazer(args.desfazer, args.aplicar)
