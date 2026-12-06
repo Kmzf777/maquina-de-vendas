@@ -105,3 +105,13 @@ def test_tem_o_bloco_de_reversao(sql):
     for trecho in ("followup_joao_toque_copia_20261205", "DROP TABLE IF EXISTS followup_joao_template_midia",
                    "valor >= 1", "'kit'", "BETWEEN 1 AND 4"):
         assert trecho in bloco, trecho
+
+
+def test_troca_para_o_papel_dono_das_tabelas(sql, executavel):
+    """Achado da sessão da degustação em produção (06/12): as tabelas são do papel `postgres`,
+    e `ALTER TABLE` como `supabase_admin` falha. A migração e a reversão trocam de papel
+    sozinhas, dentro da transação."""
+    corpo = executavel.lower()
+    assert corpo.index("begin;") < corpo.index("set local role postgres;") < corpo.index("alter table")
+    assert "set local role postgres;" in sql[sql.index("-- DESFAZER"):sql.index("
+BEGIN;")].lower()
