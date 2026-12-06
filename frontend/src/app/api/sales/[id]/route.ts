@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase/api";
 import { getCurrentUser, type CurrentUser } from "@/lib/supabase/pipeline-access";
 import { podeVerVenda, scopeAtivo, SalesScopeError } from "@/lib/sales/sales-scope";
+import { tipoValido } from "@/lib/sales/tipo-venda";
 
 type Guarda = { ok: true } | { ok: false; resposta: NextResponse };
 
@@ -102,9 +103,23 @@ export async function PATCH(
     "freight",
     "freight_mode",
   ];
-  const updates = Object.fromEntries(
+  const updates: Record<string, unknown> = Object.fromEntries(
     Object.entries(body).filter(([k]) => ALLOWED.includes(k))
   );
+
+  // S3a (K5): o vendedor corrige o tipo da venda (kit ou pedido). Correção à mão é sempre
+  // `tipo_fonte = vendedor` (quem chama não escolhe a fonte): o gatilho dos itens não sobrescreve.
+  // Não move card: acerto de venda antiga é por script, com simulação e ok do Rafael.
+  if (body.tipo !== undefined) {
+    if (!tipoValido(body.tipo)) {
+      return NextResponse.json(
+        { error: "Tipo da venda inválido: use kit ou pedido." },
+        { status: 400 },
+      );
+    }
+    updates.tipo = body.tipo;
+    updates.tipo_fonte = "vendedor";
+  }
 
   const { data, error } = await supabase
     .from("sales")

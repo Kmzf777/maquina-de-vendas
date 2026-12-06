@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- dublês de teste */
 /**
  * S3a (05/12/2026): venda manual pelo CRM (`POST /api/sales`).
  * K4: exige o produto do catálogo e grava o item com o id. K5: grava o tipo (kit ou pedido).

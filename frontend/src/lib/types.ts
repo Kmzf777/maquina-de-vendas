@@ -465,6 +465,10 @@ export interface Sale {
   // accountLabel (sale-display.ts) para o rotulo de conta no deep link.
   bling_account?: string | null;
   origin?: "crm" | "bling" | "manual";
+  // S3a (20261205_s3a_degustacao.sql): kit = tem um kit degustação; pedido = tem itens e nenhum
+  // é kit; null = não classificada (manual antiga, sem item). Fonte: itens (gatilho) ou vendedor.
+  tipo?: "kit" | "pedido" | null;
+  tipo_fonte?: "itens" | "vendedor" | null;
   status?: "registrada" | "cancelada" | "pendente_bling";
   payment_method_id?: number | null;
   payment_terms?: string | null;

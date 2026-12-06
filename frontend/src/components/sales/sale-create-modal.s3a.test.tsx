@@ -4,6 +4,7 @@
  * S3a (05/12/2026): venda manual (sem pedido no Bling). Decisões K4 e K5 do Rafael: o produto é
  * escolhido no catálogo, o tipo (kit ou pedido) sai do produto e o vendedor pode corrigir.
  */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- dublês de teste */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
@@ -56,7 +57,8 @@ function abrir(extra: Partial<React.ComponentProps<typeof SaleCreateModal>> = {}
   );
 }
 
-const enviar = (container: HTMLElement) => fireEvent.submit(container.querySelector("form")!);
+// O painel lateral abre por portal: o formulário fica no documento, fora do contêiner do teste.
+const enviar = (_container: HTMLElement) => fireEvent.submit(document.querySelector("form")!);
 const vendaEnviada = () => chamadas.find((c) => c.url === "/api/sales" && c.method === "POST");
 
 beforeEach(() => {

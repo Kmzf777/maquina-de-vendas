@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars -- dublês de teste */
 /**
  * S3a (05/12/2026): o vendedor corrige o tipo da venda (kit ou pedido) pela edição (K5).
  * Tipo corrigido à mão vira `tipo_fonte = vendedor`, que o gatilho dos itens não sobrescreve.

@@ -93,6 +93,8 @@ function mockFetch() {
     if (url === "/api/bling/orders" && method === "POST")
       return json(409, { status: "missing", reason: "sem_correspondencia", candidates: [] });
     if (url.startsWith("/api/leads/") && method === "PATCH") return json(200, {});
+    if (url.startsWith("/api/bling/products"))
+      return json(200, { data: [{ id: 111, codigo: null, nome: "Produto de teste", preco: null, unidade: "UN", saldo_virtual: 1 }] });
     if (url === "/api/sales" && method === "POST") return json(201, {});
     return json(200, []);
   }) as unknown as typeof fetch;
@@ -153,7 +155,8 @@ describe("SaleCreateModal — 'Já é cliente?' obrigatório (P4.4)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Não" }));
     expect(salvar.disabled).toBe(false);
 
-    fireEvent.change(screen.getByPlaceholderText("Ex: Café especial 5kg"), { target: { value: "Kit degustação" } });
+    // S3a (K4): o produto da venda manual é escolhido no catálogo, não mais digitado.
+    fireEvent.click(await screen.findByRole("option", { name: /Produto de teste/ }));
     fireEvent.change(screen.getByPlaceholderText("0,00"), { target: { value: "60" } });
     fireEvent.click(salvar);
 
@@ -174,7 +177,8 @@ describe("SaleCreateModal — 'Já é cliente?' obrigatório (P4.4)", () => {
     const { onSaved } = abrir({ blingEnabled: false });
     await waitFor(() => expect(h.maybeSingle).toHaveBeenCalled());
     expect(screen.queryByRole("group", { name: "Já é cliente?" })).toBeNull();
-    fireEvent.change(screen.getByPlaceholderText("Ex: Café especial 5kg"), { target: { value: "Kit" } });
+    // S3a (K4): o produto da venda manual é escolhido no catálogo, não mais digitado.
+    fireEvent.click(await screen.findByRole("option", { name: /Produto de teste/ }));
     fireEvent.change(screen.getByPlaceholderText("0,00"), { target: { value: "60" } });
     fireEvent.click(screen.getByRole("button", { name: "Registrar Venda" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -201,7 +205,8 @@ describe("SaleCreateModal — 'Já é cliente?' obrigatório (P4.4)", () => {
     abrir({ blingEnabled: false });
     await screen.findByRole("group", { name: "Já é cliente?" });
     fireEvent.click(screen.getByRole("button", { name: "Sim" }));
-    fireEvent.change(screen.getByPlaceholderText("Ex: Café especial 5kg"), { target: { value: "Kit" } });
+    // S3a (K4): o produto da venda manual é escolhido no catálogo, não mais digitado.
+    fireEvent.click(await screen.findByRole("option", { name: /Produto de teste/ }));
     fireEvent.change(screen.getByPlaceholderText("0,00"), { target: { value: "60" } });
     fireEvent.click(screen.getByRole("button", { name: "Registrar Venda" }));
     expect(await screen.findByText("falhou o PATCH")).toBeTruthy();
@@ -244,7 +249,8 @@ describe("SaleCreateModal — lead e conversa congelados na abertura (revisão P
     await waitFor(() => expect(h.maybeSingle).toHaveBeenCalled());
     rerender(<SaleCreateModal leadId="lead-2" conversationId="conv-2" {...props} />);
 
-    fireEvent.change(screen.getByPlaceholderText("Ex: Café especial 5kg"), { target: { value: "Kit" } });
+    // S3a (K4): o produto da venda manual é escolhido no catálogo, não mais digitado.
+    fireEvent.click(await screen.findByRole("option", { name: /Produto de teste/ }));
     fireEvent.change(screen.getByPlaceholderText("0,00"), { target: { value: "60" } });
     fireEvent.click(screen.getByRole("button", { name: "Registrar Venda" }));
 
@@ -337,7 +343,8 @@ describe("Cabeçalho e painel de venda — uma fonte de verdade (revisão P4)", 
     const painel = await screen.findByRole("dialog");
     await within(painel).findByRole("group", { name: "Já é cliente?" });
     fireEvent.click(within(painel).getByRole("button", { name: "Não" }));
-    fireEvent.change(within(painel).getByPlaceholderText("Ex: Café especial 5kg"), { target: { value: "Kit" } });
+    // S3a (K4): o produto da venda manual é escolhido no catálogo, não mais digitado.
+    fireEvent.click(await within(painel).findByRole("option", { name: /Produto de teste/ }));
     fireEvent.change(within(painel).getByPlaceholderText("0,00"), { target: { value: "60" } });
     fireEvent.click(within(painel).getByRole("button", { name: "Registrar Venda" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
