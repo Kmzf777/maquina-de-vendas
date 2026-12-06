@@ -218,6 +218,37 @@ def quando_o_vendedor_chama(agora: datetime | None = None, horario=_LER) -> str:
     return ""
 
 
+_DIA = {0: "domingo", 1: "segunda", 2: "terça", 3: "quarta", 4: "quinta", 5: "sexta",
+        6: "sábado"}
+_ORDEM_DA_SEMANA = (1, 2, 3, 4, 5, 6, 0)
+
+
+def _hhmm(minutos: int) -> str:
+    h, m = divmod(minutos, 60)
+    return f"{h}h{m:02d}" if m else f"{h}h"
+
+
+def horario_por_extenso(horario=_LER) -> str:
+    """"de segunda a sexta, das 9h às 17h", lido da configuração. Vazio sem horário.
+
+    É o único jeito de um texto ao lead citar horário de atendimento (J2).
+    """
+    h = horario_do_vendedor() if horario is _LER else horario
+    if h is None or not h.valido():
+        return ""
+    dias = [d for d in _ORDEM_DA_SEMANA if d in h.dias]
+    posicoes = [_ORDEM_DA_SEMANA.index(d) for d in dias]
+    seguidos = posicoes == list(range(posicoes[0], posicoes[0] + len(posicoes)))
+    nomes = [_DIA[d] for d in dias]
+    if len(nomes) >= 3 and seguidos:
+        quais = f"de {nomes[0]} a {nomes[-1]}"
+    elif len(nomes) == 1:
+        quais = nomes[0]
+    else:
+        quais = ", ".join(nomes[:-1]) + " e " + nomes[-1]
+    return f"{quais}, das {_hhmm(h.ini)} às {_hhmm(h.fim)}"
+
+
 def contexto(agora: datetime | None = None) -> dict:
     """Marcadores de política para `_resolver`. Vazio = a linha do marcador é cortada."""
     return {
