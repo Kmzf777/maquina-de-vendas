@@ -46,6 +46,22 @@ _REPOSICAO_STAGE_KEY = "novo"
 
 _WON_KEY = "fechado_ganho"
 
+# ── Degustação (S3a, 05/12/2026; decisões K1 e E17 do Rafael) ───────────────────────────
+# "João - Degustação" é UM funil para os dois segmentos, então a origem não diz o destino:
+# quem diz é o SEGMENTO do card (`deals.category`); sem ele, o do lead. Por isso a Degustação
+# fica FORA de `_ORIGEM_PARA_REPOSICAO` e tem caminho próprio em `ensure_reposicao_deal`.
+PIPELINE_DEGUSTACAO = "28512569-84d4-4319-ac3d-d4eef6843027"
+
+_REPOSICAO_DO_SEGMENTO: dict[str, str] = {
+    "atacado": "79e35e6b-01d1-482a-bdf0-64c733ff1ca4",
+    "private_label": "9c027143-72f6-42d6-861f-a494ba5bbb4f",
+}
+
+# PENDENTE DE CONFIRMAÇÃO DO RAFAEL (05/12/2026). Card que chega ao Ganho na Degustação ainda
+# "a definir" (sem segmento de atacado nem de private label): para qual Reposição vai. Por ora
+# "atacado", a mesma lógica da N8; o João arrasta se for private label. Trocar aqui basta.
+SEGMENTO_REPOSICAO_SEM_SEGMENTO = "atacado"
+
 
 def reposicao_pipeline_para(pipeline_origem: str | None) -> str | None:
     """Resolve o pipeline_id de Reposição de DESTINO a partir do pipeline de ORIGEM.
@@ -59,6 +75,40 @@ def reposicao_pipeline_para(pipeline_origem: str | None) -> str | None:
     if not pipeline_origem:
         return None
     return _ORIGEM_PARA_REPOSICAO.get(pipeline_origem)
+
+
+def reposicao_do_segmento(segmento: str | None) -> str:
+    """Funil de Reposição do segmento. Sem segmento B2B, vale `SEGMENTO_REPOSICAO_SEM_SEGMENTO`."""
+    from app.leads.segmento import normalizar_segmento
+    seg = normalizar_segmento(segmento)
+    if seg not in _REPOSICAO_DO_SEGMENTO:
+        seg = SEGMENTO_REPOSICAO_SEM_SEGMENTO
+    return _REPOSICAO_DO_SEGMENTO[seg]
+
+
+def _segmento_do_card_da_degustacao(lead_id: str, deal_id: str | None) -> str | None:
+    """Segmento do card da Degustação que fechou: `deals.category`; vazio, o segmento do lead."""
+    from app.leads.segmento import SEGMENTOS_B2B, normalizar_segmento
+    sb = get_supabase()
+    if deal_id:
+        rows = sb.table("deals").select("category").eq("id", deal_id).limit(1).execute().data
+        seg = normalizar_segmento((rows[0].get("category") if rows else None))
+        if seg in SEGMENTOS_B2B:
+            return seg
+    rows = sb.table("leads").select("segmento, stage").eq("id", lead_id).limit(1).execute().data
+    lead = rows[0] if rows else {}
+    seg = normalizar_segmento(lead.get("segmento")) or normalizar_segmento(lead.get("stage"))
+    return seg if seg in SEGMENTOS_B2B else None
+
+
+def _reposicao_da_degustacao(lead_id: str, deal_id: str | None) -> str:
+    try:
+        segmento = _segmento_do_card_da_degustacao(lead_id, deal_id)
+    except Exception as exc:
+        logger.error("_segmento_do_card_da_degustacao(%s, %s) falhou: %s — vale o padrão",
+                     lead_id, deal_id, exc, exc_info=True)
+        segmento = None
+    return reposicao_do_segmento(segmento)
 
 
 def _pipeline_de_origem(deal_id: str | None) -> str | None:
@@ -90,7 +140,8 @@ def ensure_reposicao_deal(lead_id: str, deal_id: str | None = None) -> None:
     """Garante uma oportunidade aberta para o lead no funil de Reposição CORRETO.
 
     O destino depende do funil de ORIGEM do `deal_id` que fechou — ver
-    `reposicao_pipeline_para`. Sem `deal_id`, ou com origem fora do mapa conhecido,
+    `reposicao_pipeline_para`. Exceção: card da Degustação, cujo destino sai do SEGMENTO
+    do card (`reposicao_do_segmento`). Sem `deal_id`, ou com origem fora do mapa conhecido,
     NÃO cria nada (fail-closed): card no funil errado é um bug silencioso, e já
     produziu um incidente de 19 deals extraviados (09/09/2026). Não criar é visível
     (fica sem card) e revisável; criar errado não é.
@@ -110,7 +161,11 @@ def ensure_reposicao_deal(lead_id: str, deal_id: str | None = None) -> None:
         return
     try:
         pipeline_origem = _pipeline_de_origem(deal_id)
-        pipeline_destino = reposicao_pipeline_para(pipeline_origem)
+        if pipeline_origem == PIPELINE_DEGUSTACAO:
+            # Ganho na Degustação: o destino sai do segmento do card, não da origem.
+            pipeline_destino = _reposicao_da_degustacao(lead_id, deal_id)
+        else:
+            pipeline_destino = reposicao_pipeline_para(pipeline_origem)
         if not pipeline_destino:
             logger.warning(
                 "ensure_reposicao_deal(%s, deal=%s): origem %s sem funil de reposição "
