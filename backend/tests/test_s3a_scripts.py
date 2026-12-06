@@ -155,3 +155,19 @@ def test_desfazer_apaga_o_card_criado_e_nao_limpa_segmento_que_mudou():
     passo = levar.passo_de_desfazer(reg, agora, segmento_do_lead="private_label")
     assert passo == {"acao": "apagar", "deal_id": "N1", "campos": None,
                      "limpar_segmento_do_lead": False}
+
+
+def test_plano_aponta_o_card_de_reposicao_que_sobra_sem_mexer_nele():
+    # Medido em 05/12/2026: os 9 que estão em "Cliente Ativo" tendo comprado só kit têm TAMBÉM
+    # um card aberto no funil do João. O do João é o que vai para "Kit enviado"; o de Reposição
+    # sobra como "cliente ativo" falso. O acerto só aponta: o que fazer com ele é do Rafael.
+    p = levar.plano({"id": "L1", "name": "Ana", "segmento": None},
+                    [card("J1", JP), card("R1", RA, etapa="novo"),
+                     card("R0", RA, etapa="fechado_ganho", fechado="x")], None)
+    assert p["acao"] == "mover" and p["deal_id"] == "J1"
+    assert p["sobra_em_reposicao"] == ["R1"]
+
+
+def test_plano_sem_sobra_quando_o_card_movido_e_o_da_reposicao():
+    p = levar.plano({"id": "L1", "name": "Ana", "segmento": None}, [card("R1", RA, etapa="novo")], None)
+    assert p["deal_id"] == "R1" and p["sobra_em_reposicao"] == []
