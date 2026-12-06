@@ -223,3 +223,15 @@ def test_os_nomes_dos_funis_sao_os_de_producao():
     assert sm.FUNIL_REPOSICAO == {"atacado": "João - Reposição Atacado",
                                   "private_label": "João - Reposição Private Label"}
     assert sm.FUNIL_DEGUSTACAO == "João - Degustação"
+
+
+@pytest.mark.parametrize("segmento,categoria", [("atacado", "atacado"), ("private_label", "private_label"),
+                                                ("consumo", None), ("exportacao", None)])
+def test_degustacao_categoria_segue_o_contrato_da_s3a(segmento, categoria):
+    """Contrato com `app.leads.degustacao.ao_trocar_segmento` (S3a): no card da Degustação,
+    consumo e exportação viram vazio ("a definir"); só atacado e private label ficam gravados."""
+    sb = banco({"segmento": "atacado" if segmento != "atacado" else None},
+               [card("d1", P_DEGUST, "respondeu", category="atacado")])
+    sm.trocar("lead-1", segmento, JOAO, agora=AGORA, sb=sb)
+    d = sb.linha("deals", "d1")
+    assert d["pipeline_id"] == P_DEGUST and d["category"] == categoria
