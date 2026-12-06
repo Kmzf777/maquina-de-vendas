@@ -121,6 +121,29 @@ def _cabecalho(g: Guia) -> str:
             f"(pilar {t.pilar if t else '?'}, busca sugerida \"{t.palavra_chave if t else g.tema}\"). {tipo}")
 
 
+REDIRECIONADOR = "vertexaisearch.cloud.google.com/grounding-api-redirect"
+
+
+async def resolver_links(urls: list[str]) -> list[str]:
+    """A busca do Gemini devolve as fontes como redirecionamento temporário do Google: segue até o site de verdade.
+    Redirecionamento que não resolve sai da lista (link morto no blog, nunca). Link normal fica como está."""
+    import httpx
+    r: list[str] = []
+    async with httpx.AsyncClient(timeout=15, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as c:
+        for u in urls:
+            if REDIRECIONADOR not in u:
+                r.append(u)
+                continue
+            try:
+                resp = await c.get(u)
+                final = str(resp.url)
+                if resp.status_code < 400 and REDIRECIONADOR not in final:
+                    r.append(final)
+            except httpx.HTTPError:
+                continue
+    return list(dict.fromkeys(r))
+
+
 # ── pesquisa ──
 
 FERRAMENTAS = [
@@ -141,14 +164,19 @@ class Agente:
             model=modelo_pesquisa(), contents=f"Pesquise no Google (Brasil, pt-BR): {consulta}\nResuma o que os principais resultados dizem, quem são os sites e as perguntas que aparecem.",
             config=cfg)
         texto = resp.text or ""
-        links = []
+        brutos: list[tuple[str, str]] = []
         try:
             for ch in resp.candidates[0].grounding_metadata.grounding_chunks or []:
-                if ch.web:
-                    links.append(f"- {ch.web.title}: {ch.web.uri}")
+                if ch.web and ch.web.uri:
+                    brutos.append((ch.web.title or "", ch.web.uri))
         except (AttributeError, IndexError, TypeError):
             pass
-        return f"{texto}\n\nFontes:\n" + "\n".join(links[:10])
+        links = []
+        for titulo, uri in brutos[:10]:
+            real = await resolver_links([uri])
+            if real:
+                links.append(f"- {titulo}: {real[0]}")
+        return f"{texto}\n\nFontes (endereços reais; use só estes):\n" + "\n".join(links)
 
     async def _ferramenta(self, nome: str, args: dict) -> str:
         try:
@@ -252,7 +280,7 @@ class Agente:
             try:
                 r.append(Candidato(assunto=str(c["assunto"])[:160], resumo=str(c.get("resumo") or ""),
                                    categoria=str(c.get("categoria") or "outro"), relevancia=int(c.get("relevancia") or 0),
-                                   fontes=[str(u) for u in c.get("fontes") or [] if str(u).startswith("http")]))
+                                   fontes=await resolver_links([str(u) for u in c.get("fontes") or [] if str(u).startswith("http")])))
             except (KeyError, TypeError, ValueError):
                 continue
         return r
