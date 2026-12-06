@@ -90,7 +90,7 @@ async def test_rascunho_vai_oculto_para_a_loja_no_template_video():
     videos = next(m for m in inp["metafields"] if m["key"] == "videos")["value"]
     assert videos.startswith('["https://www.youtube.com/watch?v=yt1"')
     assert inp["image"]["url"] == "https://i.ytimg.com/vi/yt1/maxresdefault.jpg"
-    assert "data-transparencia" in inp["body"]
+    assert "data-transparencia" not in inp["body"] and "IA" not in inp["body"]
 
 
 async def test_bloqueio_refaz_uma_vez_e_depois_erro():

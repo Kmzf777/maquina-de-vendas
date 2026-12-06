@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 
 from app.blog.regras import (
-    LIMITE_DESCRIPTION, LIMITE_TITLE, contar_verificar, linha_transparencia, montar_corpo,
+    LIMITE_DESCRIPTION, LIMITE_TITLE, contar_verificar, montar_corpo,
     problemas_do_texto, validar_rascunho,
 )
 from app.blog.selecao import propor_guias, videos_bons
@@ -74,14 +74,19 @@ def test_validar_rascunho():
     assert bloq == [] and "1 trecho" in avisos[0]
 
 
-def test_transparencia_e_corpo_uma_vez_so():
-    videos = [("https://www.youtube.com/watch?v=abc", "youtube"), ("https://www.instagram.com/reel/XYZ/", "instagram")]
-    linha = linha_transparencia("Rafael", videos, "2026-12-05")
-    assert "https://www.instagram.com/reel/XYZ/" in linha and "IA" in linha and "05/12/2026" in linha
-    assert problemas_do_texto(linha) == []
+def test_blog_nunca_diz_que_foi_feito_por_ia():
+    # Decisão do Rafael (05/12/2026): é proibido pôr no blog que o texto foi feito por IA.
+    videos = [("https://www.youtube.com/watch?v=abc", "youtube")]
     c = montar_corpo(BASE.corpo_html, "Rafael", videos, "2026-12-05")
-    assert c.startswith(BASE.corpo_html) and c.count("data-transparencia") == 1
-    assert montar_corpo(c, "Rafael", videos, "2026-12-05").count("data-transparencia") == 1
+    assert c == BASE.corpo_html
+    antigo = BASE.corpo_html + '
+<p data-transparencia><em>Este guia foi escrito com ajuda de IA.</em></p>'
+    assert montar_corpo(antigo, "Rafael", videos, "2026-12-05") == BASE.corpo_html
+    for t in ["escrito com ajuda de IA", "organizado com apoio de IA", "texto gerado por inteligência artificial",
+              "feito com o ChatGPT", "o Gemini escreveu", "conteúdo gerado automaticamente"]:
+        assert "ia" in tipos(f"<p>{t}</p>"), t
+    for t in ["via Pratinha", "a dia de colheita", "media de 14 °C", "Bahia", "IAC 125"]:
+        assert "ia" not in tipos(f"<p>{t}</p>"), t
 
 
 # ── temas ──
