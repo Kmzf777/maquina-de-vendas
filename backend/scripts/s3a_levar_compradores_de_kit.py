@@ -25,6 +25,11 @@ Precisa da migração aplicada (funil criado) e, antes, do acerto 1 OU nada: o t
 O registro (`--saida`, posto pelo executor) guarda, por lead, o card e onde ele estava. O
 desfazer devolve o card movido ao funil, etapa e relógio de antes, e apaga o card criado, mas
 SÓ se o card ainda estiver aberto em "Kit enviado": card que o João já andou não é tocado.
+
+SOBRA EM REPOSIÇÃO (medido em 05/12/2026): 9 dos 30 têm DOIS cards abertos, um no funil do João
+e um em Reposição / "Cliente Ativo". O do João é o que vai para "Kit enviado". O de Reposição
+fica onde está e aparece na lista como `sobra_em_reposicao`: este acerto não fecha nem apaga
+card. O que fazer com a sobra espera a decisão do Rafael.
 """
 import argparse
 import json
@@ -33,6 +38,7 @@ from app.db.supabase import get_supabase
 from app.leads import degustacao as dg
 
 DESDE = "2026-07-01T00:00:00-03:00"
+_REPOSICAO = (dg.PIPELINE_JOAO_REPOSICAO_ATACADO, dg.PIPELINE_JOAO_REPOSICAO_PL)
 
 
 def _valida(venda: dict) -> bool:
@@ -65,12 +71,18 @@ def _primeiro_nome(nome: str | None) -> str:
 
 def plano(lead: dict, cards: list[dict], ramo: str | None) -> dict:
     """O que o acerto fará com o lead, sem gravar. Mesma decisão de `degustacao._entrar`."""
-    base = {"lead_id": lead.get("id"), "primeiro_nome": _primeiro_nome(lead.get("name"))}
+    card = dg.card_para_mover(cards)
+    # Card aberto de Reposição que NÃO é o movido: "cliente ativo" falso que fica para trás.
+    # O acerto só aponta; não fecha nem apaga (decisão pendente do Rafael).
+    sobra = [c["id"] for c in cards
+             if c.get("pipeline_id") in _REPOSICAO and dg.card_esta_aberto(c)
+             and c["id"] != (card or {}).get("id")]
+    base = {"lead_id": lead.get("id"), "primeiro_nome": _primeiro_nome(lead.get("name")),
+            "sobra_em_reposicao": sobra}
     na_degustacao = dg.card_aberto_na_degustacao(cards)
     if na_degustacao:
         return {**base, "acao": "ja_na_degustacao", "deal_id": na_degustacao["id"],
                 "segmento": None, "antes": None, "grava_segmento_no_lead": False}
-    card = dg.card_para_mover(cards)
     segmento = (dg.segmento_inferido(lead, (card or {}).get("pipeline_id"), None)
                 or dg.segmento_inferido(lead, None, ramo))
     grava = bool(segmento) and not (lead.get("segmento") or "").strip()
@@ -183,6 +195,7 @@ def main() -> None:
                               "acao": p["acao"], "card": (p["deal_id"] or "")[:8],
                               "segmento": p["segmento"] or "a definir",
                               "kit_em": str(item["sold_at"])[:10],
+                              "sobra_em_reposicao": [d[:8] for d in p["sobra_em_reposicao"]],
                               **({"resultado": p["resultado"]} if "resultado" in p else {})},
                              ensure_ascii=False))
     finally:
