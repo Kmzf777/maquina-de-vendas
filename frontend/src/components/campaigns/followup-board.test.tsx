@@ -1427,3 +1427,104 @@ describe("DefinitionStrip — a prévia da mensagem do toque", () => {
     expect(screen.getByLabelText(/^Ver a mensagem do toque 2/)).toBeTruthy();
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// S3b (05/12/2026) — a fila com teto e as chaves novas, na mesma caixa "Ajustes do motor".
+// E15, palavras do Rafael: "fila com teto diário [...] e posteriormente removemos o teto,
+// configurável no CRM". O backend manda cada chave com o tipo (`_tipos`) e os limites.
+// ═══════════════════════════════════════════════════════════════════════════════
+describe("DefinitionStrip — fila com teto e chaves da cadência nova (S3b)", () => {
+  const TETO = "Teto diário de disparos";
+  const TETO_LIGADO = "Teto diário ligado";
+  const TERCEIRO = "3º toque da prospecção (despedida)";
+  const ABERTURA = "Abertura automática do João";
+  const PILOTO = "Aberturas por dia no piloto";
+  const PERDIDO = '"Em atenção" vira Perdido sozinho';
+
+  /** O payload do backend novo: as duas chaves antigas mais as da régua de 05/12. */
+  function ajustesNovos(extra: Record<string, number> = {}) {
+    const valores: Record<string, number> = {
+      teto_diario_ligado: 1,
+      terceiro_toque: 0,
+      base_fria_dias: 14,
+      abertura_automatica: 0,
+      abertura_piloto_por_dia: 5,
+      abertura_hora_inicio: 8,
+      abertura_hora_fim: 21,
+      em_atencao_para_perdido: 0,
+      em_atencao_dias: 30,
+      ...extra,
+    };
+    const payload: Record<string, unknown> = { ...ajustesDoMotor(250, 30) };
+    const tipos: Record<string, string> = {
+      teto_diario_disparos: "inteiro",
+      adiamento_estoque_dias: "inteiro",
+    };
+    const booleanas = [
+      "teto_diario_ligado", "terceiro_toque", "abertura_automatica", "em_atencao_para_perdido",
+    ];
+    for (const [chave, valor] of Object.entries(valores)) {
+      payload[chave] = valor;
+      payload[`${chave}_codigo`] = valor;
+      tipos[chave] = booleanas.includes(chave) ? "booleano" : "inteiro";
+    }
+    payload._tipos = tipos;
+    return payload;
+  }
+
+  async function abrirComAjustesNovos(extra: Record<string, number> = {}) {
+    const def = definicao();
+    (def.joao as { ajustes: unknown }).ajustes = ajustesNovos(extra);
+    await abrirJoao(def);
+  }
+
+  const marcado = (rotulo: string) =>
+    (screen.getByLabelText(rotulo) as HTMLInputElement).checked;
+
+  it("mostra o interruptor do teto ligado e as chaves novas desligadas", async () => {
+    await abrirComAjustesNovos();
+    expect(marcado(TETO_LIGADO)).toBe(true);
+    expect(marcado(TERCEIRO)).toBe(false);
+    expect(marcado(ABERTURA)).toBe(false);
+    expect(marcado(PERDIDO)).toBe(false);
+    expect((screen.getByLabelText(PILOTO) as HTMLInputElement).value).toBe("5");
+  });
+
+  it("remover o teto manda `teto_diario_ligado: 0` e NÃO apaga o número", async () => {
+    putRespostas = [{ ok: true, status: 200, body: ajustesNovos({ teto_diario_ligado: 0 }) }];
+    await abrirComAjustesNovos();
+    fireEvent.click(screen.getByLabelText(TETO_LIGADO));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar ajustes" }));
+    await waitFor(() => expect(corposDoPut().length).toBe(1));
+    expect(corposDoPut()[0]).toEqual({ ajustes: { teto_diario_ligado: 0 } });
+    await waitFor(() => expect(naTela()).toContain("SEM TETO"));
+    expect((screen.getByLabelText(TETO) as HTMLInputElement).value).toBe("250");
+  });
+
+  it("com o teto removido a tela avisa, em vez de mostrar só um número que não vale", async () => {
+    await abrirComAjustesNovos({ teto_diario_ligado: 0 });
+    expect(marcado(TETO_LIGADO)).toBe(false);
+    expect(naTela()).toContain("SEM TETO");
+  });
+
+  it("ligar o 3º toque manda 1; desligar manda 0", async () => {
+    putRespostas = [{ ok: true, status: 200, body: ajustesNovos({ terceiro_toque: 1 }) }];
+    await abrirComAjustesNovos();
+    fireEvent.click(screen.getByLabelText(TERCEIRO));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar ajustes" }));
+    await waitFor(() => expect(corposDoPut().length).toBe(1));
+    expect(corposDoPut()[0]).toEqual({ ajustes: { terceiro_toque: 1 } });
+  });
+
+  it("explica a ordem da fila quando o teto aperta", async () => {
+    await abrirComAjustesNovos();
+    expect(naTela()).toContain("pós-kit, proposta, em conversa, novo, reposição");
+  });
+
+  it("backend antigo (só as duas chaves): a caixa segue como era, sem interruptor", async () => {
+    await abrirJoao();
+    expect(screen.queryByLabelText(TETO_LIGADO)).toBeNull();
+    expect(screen.queryByLabelText(TERCEIRO)).toBeNull();
+    expect((screen.getByLabelText(TETO) as HTMLInputElement).value).toBe("100");
+  });
+});
