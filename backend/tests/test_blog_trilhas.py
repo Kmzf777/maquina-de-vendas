@@ -229,3 +229,52 @@ def test_prompts_pedem_tom_de_gente():
     for modelo in (agente.MODELO_EM_ALTA, agente.MODELO_RECEITA):
         assert "Em resumo" not in modelo  # em alta e receita sem cara de revista
     assert "conversa" in agente.TOM.lower() and "no mundo do café" in agente.TOM.lower()
+
+
+# ── ajustes de 06/12/2026 depois de ler os exemplos ──
+
+def test_nunca_dar_palco_a_concorrente():
+    from app.blog.regras import problemas_do_texto
+    for h in ['<li><a href="https://cafeorfeu.com.br/blogs/news/cold-brew">Café Orfeu</a></li>',
+              '<li><a href="https://reidocafe.com.br/x">fonte</a></li>',
+              '<p>Segundo o Rei do Café, a moagem é grossa.</p>',
+              '<li>Unique Cafés (https://uniquecafes.com.br/como-fazer-cold-brew/)</li>',
+              '<p>Como faz a Rua do Café.</p>', '<p>No blog da Moka Clube…</p>', '<p>O Café Pilão é…</p>']:
+        assert "concorrente" in [p.tipo for p in problemas_do_texto(h)], h
+    for h in ['<li><a href="https://jornal.usp.br/x">USP</a></li>', '<p>Segundo a Conab e a Embrapa Café…</p>',
+              '<p>A SCA e a BSCA classificam…</p>', '<p>Na nossa fazenda em Pratinha…</p>']:
+        assert "concorrente" not in [p.tipo for p in problemas_do_texto(h)], h
+
+
+def test_mais_vicios_de_ia():
+    from app.blog.regras import problemas_do_texto
+    for t in ["A verdade nua e crua é que…", "O resultado não é apenas força ou amargor.", "Café de verdade precisa de espécie nobre.",
+              "Um sabor inigualável.", "Uma explosão de sabores."]:
+        assert "estilo" in [p.tipo for p in problemas_do_texto(f"<p>{t}</p>")], t
+
+
+def test_mensagem_dos_botoes_diz_o_tipo_certo():
+    from app.blog.tipos import Rascunho
+    r = Rascunho(titulo="T", handle="t", title_tag="t", description_tag="d", resumo_html="", corpo_html="<p>x</p>", tags=[], produtos=[], alt_imagem="")
+    base = dict(estado="revisao", criado_em="", atualizado_em="", rascunho=r, admin_url="https://a", artigo_url="https://b", videos=[])
+    from app.blog.tipos import Guia
+    assert "Guia salvo" in msg_revisao_texto(Guia(id="1", tema="cafe-coado", tipo="novo", **base))
+    assert "Post salvo" in msg_revisao_texto(Guia(id="2", tema="em-alta", tipo="em_alta", **base))
+    assert "Receita salva" in msg_revisao_texto(Guia(id="3", tema="receitas", tipo="receita", **base))
+
+
+def msg_revisao_texto(g):
+    from app.blog.whatsapp import msg_revisao
+    return msg_revisao(g)[0]
+
+
+def test_proposta_mostra_no_maximo_duas_fontes():
+    e = guia(id="e1", tema="em-alta", tipo="em_alta", estado="proposto", assunto="Geada",
+             fontes=["https://a.com/1", "https://b.com/2", "https://c.com/3"])
+    corpo, _ = msg_proposta(e, [])
+    assert "https://a.com/1" in corpo and "https://b.com/2" in corpo and "https://c.com/3" not in corpo
+
+
+def test_prompt_de_extracao_pede_fonte_do_proprio_assunto():
+    from app.blog.em_alta import PROMPT_EXTRAIR
+    assert "só as fontes que tratam desse assunto" in PROMPT_EXTRAIR
