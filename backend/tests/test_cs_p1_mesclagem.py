@@ -433,3 +433,20 @@ def test_membro_de_publico_de_anuncio_acompanha_o_lead_que_fica():
     sql = m.sql_mesclar_par(DUP, HIAGO, {"audience_sync_members"}, "m", chaves)
     assert re.search(r"update public\.audience_sync_members x set lead_id = '%s'\s+where x\.lead_id = '%s'" % (HIAGO, DUP), sql)
     assert "'audience_key', x.audience_key, 'ident_hash', x.ident_hash" in sql
+
+
+def test_copia_de_seguranca_do_acerto_ja_chamado_nao_barra_a_fusao():
+    """acerto_ja_chamado_20261206: foto dos 689 cards de "Já chamado" antes do acerto de
+    06/12/2026 (E46), chaveada pelo id do card, sem FK para leads. Não é dado vivo: a fusão
+    não a reescreve (a foto fica com o lead_id da época) e não pode abortar por causa dela.
+    Achado em 06/12/2026: a tabela nasceu às 20h25 e a faixa 2 abortou às 20h40."""
+    assert "acerto_ja_chamado_20261206" in m.TABELAS_IGNORADAS
+    assert "acerto_ja_chamado_20261206" not in m.TABELAS_COBERTAS
+    m.verificar_cobertura(set(m.TABELAS_COBERTAS) | {"acerto_ja_chamado_20261206"})
+    # qualquer outra tabela desconhecida continua abortando
+    try:
+        m.verificar_cobertura(set(m.TABELAS_COBERTAS) | {"acerto_qualquer_20270101"})
+    except m.TabelaNaoCoberta:
+        pass
+    else:
+        raise AssertionError("tabela desconhecida tinha de abortar")
