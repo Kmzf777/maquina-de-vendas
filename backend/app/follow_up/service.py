@@ -483,6 +483,175 @@ def cancel_followups_by_phone(
     )
 
 
+# ── Abertura automática do João (N37 de 30/11, E19 de 05/12/2026) ─────────────────
+#
+# "De 1 a 5 minutos depois do repasse, variando; das 8h às 21h, todos os dias, faixa
+# editável; de madrugada sai às 8h; pergunta neutra." É o que sustenta a frase da
+# Valéria no repasse ("o João te chama em alguns minutos", E23).
+#
+# NÃO é um job novo: é o `handoff_rescue` de sempre, com outro horário e outro template.
+# Quem chama (`button_flow/effects.py`, `agent/tools.py`) não muda uma linha, e a regra
+# que já existia continua valendo no envio: se o lead já escreveu ao João desde o
+# repasse, nada sai. Atrás da chave `abertura_automatica` (nasce 0) e do piloto
+# `abertura_piloto_por_dia`: passou do piloto, o repasse cai no resgate antigo.
+ABERTURA_NOVA = "nova"
+_ABERTURA_MIN_MINUTOS = 1
+_ABERTURA_MAX_MINUTOS = 5
+
+
+def sortear_minutos_da_abertura() -> int:
+    return random.randint(_ABERTURA_MIN_MINUTOS, _ABERTURA_MAX_MINUTOS)
+
+
+def instante_da_abertura(
+    now: datetime, *, minutos: int, hora_inicio: int, hora_fim: int,
+) -> datetime:
+    """Quando a abertura sai (UTC): `now + minutos`, dentro de [inicio, fim) em São Paulo,
+    TODOS os dias. Antes do início vai para o início do mesmo dia; do fim em diante, para
+    o início do dia seguinte. PURA."""
+    alvo = (now + timedelta(minutes=minutos)).astimezone(_SP_TZ)
+    if alvo.hour < hora_inicio:
+        alvo = alvo.replace(hour=hora_inicio, minute=0, second=0, microsecond=0)
+    elif alvo.hour >= hora_fim:
+        alvo = (alvo + timedelta(days=1)).replace(
+            hour=hora_inicio, minute=0, second=0, microsecond=0)
+    return alvo.astimezone(timezone.utc)
+
+
+def aberturas_novas_de_hoje(sb, now: datetime) -> int:
+    """Quantas aberturas NOVAS já foram agendadas hoje (dia de São Paulo). Em erro,
+    devolve um número enorme: sem saber o consumo do piloto, vale o resgate antigo."""
+    inicio = now.astimezone(_SP_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        res = (
+            sb.table("follow_up_jobs").select("id", count="exact")
+            .eq("job_type", "handoff_rescue").eq("env_tag", _ENV_TAG)
+            .eq("metadata->>abertura", ABERTURA_NOVA)
+            .gte("created_at", inicio.astimezone(timezone.utc).isoformat())
+            .limit(1).execute()
+        )
+        return int(res.count or 0)
+    except Exception as exc:
+        logger.warning("[ABERTURA] não contei as aberturas de hoje (%s) — vale o resgate antigo", exc)
+        return 10 ** 9
+
+
+def _segmento_do_lead(lead_id: str) -> str | None:
+    try:
+        from app.leads.service import get_lead
+        return (get_lead(lead_id) or {}).get("segmento")
+    except Exception as exc:
+        logger.warning("[ABERTURA] não li o segmento do lead %s: %s", lead_id, exc)
+        return None
+
+
+def _abertura_nova_para(lead_id: str, now: datetime) -> dict | None:
+    """`{fire_at, metadata}` da abertura nova, ou None quando vale o resgate antigo
+    (chave desligada, piloto do dia esgotado, ou qualquer falha de leitura)."""
+    try:
+        ajustes = carregar_ajustes_joao()
+        if not ajustes.get("abertura_automatica"):
+            return None
+        if aberturas_novas_de_hoje(get_supabase(), now) >= int(ajustes["abertura_piloto_por_dia"]):
+            return None
+        from app.follow_up.templates_joao import template_da_abertura
+        template = template_da_abertura(_segmento_do_lead(lead_id))
+        variaveis = variaveis_do_toque(template, {})
+        if variaveis is None:
+            return None
+        return {
+            "fire_at": instante_da_abertura(
+                now, minutos=sortear_minutos_da_abertura(),
+                hora_inicio=int(ajustes["abertura_hora_inicio"]),
+                hora_fim=int(ajustes["abertura_hora_fim"])),
+            "metadata": {
+                "abertura": ABERTURA_NOVA,
+                "template_name": template,
+                "language_code": "pt_BR",
+                "template_variables": variaveis,
+            },
+        }
+    except Exception as exc:
+        logger.error("[ABERTURA] falha ao montar a abertura do lead %s (%s) — vale o resgate antigo",
+                     lead_id, exc)
+        return None
+
+
+# ── As variáveis de cada toque (E20, 05/12/2026) ──────────────────────────────────
+def data_curta(quando: datetime) -> str:
+    """dd/mm no fuso de São Paulo — a forma da data dentro do template."""
+    return quando.astimezone(_SP_TZ).strftime("%d/%m")
+
+
+def variaveis_do_toque(
+    template_name: str | None, contexto: Mapping[str, Any] | None,
+) -> dict | None:
+    """O `template_variables` do envio, ou None quando falta um dado que o template pede.
+
+    `{{1}}` é sempre o primeiro nome. As demais vêm do `contexto`, chaveado pela MESMA
+    descrição do catálogo (`templates_joao.VAR_*`). None é a regra do Rafael (E20): o
+    envio nunca falha por variável vazia nem sai com dado errado — o toque não sai.
+    Template fora do catálogo (configurado pela tela) segue o padrão de UM parâmetro.
+    """
+    from app.follow_up.templates_joao import VAR_PRIMEIRO_NOME, variaveis_do_template
+
+    variaveis: dict[str, str] = {"__params_type__": "positional", "1": "{{primeiro_nome}}"}
+    declaradas = variaveis_do_template(template_name)
+    if declaradas is None:
+        return variaveis
+    contexto = contexto or {}
+    for posicao, descricao in enumerate(declaradas, start=1):
+        if descricao == VAR_PRIMEIRO_NOME:
+            continue
+        valor = str(contexto.get(descricao) or "").strip()
+        if not valor:
+            return None
+        variaveis[str(posicao)] = valor
+    return variaveis
+
+
+MOTIVO_SEM_ORCAMENTO = "sem_orcamento"
+MOTIVO_ORCAMENTO_NAO_ENVIADO = "orcamento_nao_enviado"
+
+
+def motivo_orcamento(orcamento: Mapping[str, Any] | None, *, ultima_mensagem_em: Any) -> str | None:
+    """A regra da Proposta: há orçamento com número E houve mensagem depois dele? PURA.
+
+    Os dois textos da Proposta citam "o orçamento nº X" e o primeiro diz "que eu te
+    enviei". Sem orçamento registrado não há número; sem mensagem no número do João
+    depois de o orçamento existir, "eu te enviei" seria falso. Nos dois casos o card
+    não entra na régua.
+    """
+    if not orcamento or not str(orcamento.get("numero") or "").strip():
+        return MOTIVO_SEM_ORCAMENTO
+    criado = _parse_ts(orcamento.get("criado_em"))
+    ultima = _parse_ts(ultima_mensagem_em)
+    if criado is None or ultima is None or ultima < criado:
+        return MOTIVO_ORCAMENTO_NAO_ENVIADO
+    return None
+
+
+def _orcamentos_dos_leads(sb, lead_ids: list[str]) -> dict[str, dict] | None:
+    """`{lead_id: {numero, criado_em}}` do orçamento MAIS RECENTE de cada lead. Fail-closed."""
+    orcamentos: dict[str, dict] = {}
+    try:
+        for lote in _lotes(lead_ids):
+            for linha in _ler_todas_as_paginas(lambda lote=lote: sb.table("quotes").select(
+                    "id, lead_id, bling_proposal_number, created_at"
+            ).in_("lead_id", lote).order("id")):
+                atual = orcamentos.get(linha.get("lead_id"))
+                criado = _parse_ts(linha.get("created_at"))
+                if atual is None or (criado and criado > (_parse_ts(atual["criado_em"]) or criado)):
+                    orcamentos[linha.get("lead_id")] = {
+                        "numero": linha.get("bling_proposal_number"),
+                        "criado_em": linha.get("created_at"),
+                    }
+    except Exception as exc:
+        logger.error("[JOAO_CADENCIA] falha ao ler os orçamentos dos leads: %s", exc)
+        return None
+    return orcamentos
+
+
 def schedule_handoff_rescue(
     lead_id: str,
     lead_phone: str,
@@ -520,6 +689,9 @@ def schedule_handoff_rescue(
     now = datetime.now(timezone.utc)
     clamp = _clamp_to_rescue_window if use_rescue_window else _clamp_to_business_window
     fire_at = clamp(now + timedelta(minutes=delay_minutes))
+    abertura = _abertura_nova_para(lead_id, now)
+    if abertura is not None:
+        fire_at = abertura["fire_at"]
     job = {
         "conversation_id": conversation_id,
         "lead_id": lead_id,
@@ -539,6 +711,8 @@ def schedule_handoff_rescue(
             "language_code": "en",
         },
     }
+    if abertura is not None:
+        job["metadata"].update(abertura["metadata"])
     try:
         sb.table("follow_up_jobs").insert(job).execute()
     except Exception as exc:
@@ -1040,15 +1214,27 @@ AJUSTES_PADRAO: dict[str, int] = {
     # nos últimos N dias. A cadência antiga foi para quem estava calado havia 65 dias
     # na mediana; o que passa deste prazo é "base parada" e tem tratamento próprio (R3).
     "base_fria_dias": 14,
+    # Abertura automática do João (N37, E19): 0 = desligada (vale o resgate de sempre).
+    "abertura_automatica": 0,
+    # Piloto: quantas aberturas NOVAS por dia. Passou disso, o repasse usa o resgate antigo.
+    "abertura_piloto_por_dia": 5,
+    # Faixa de horário da abertura, todos os dias (hora de São Paulo). Fora dela, a
+    # abertura sai na próxima hora de início.
+    "abertura_hora_inicio": 8,
+    "abertura_hora_fim": 21,
 }
 
 # O menor valor aceito por chave. Quem não está aqui vale 1 (o CHECK histórico da
 # tabela: zero é perigoso no teto e no adiamento). As chaves liga/desliga aceitam 0.
 AJUSTES_MINIMO: dict[str, int] = {
     "terceiro_toque": 0,
+    "abertura_automatica": 0,
+    "abertura_hora_inicio": 0,
 }
 # As chaves que são só liga/desliga (0 ou 1) — a tela desenha um interruptor.
-AJUSTES_BOOLEANOS: frozenset[str] = frozenset({"terceiro_toque"})
+AJUSTES_BOOLEANOS: frozenset[str] = frozenset({"terceiro_toque", "abertura_automatica"})
+# O maior valor aceito, onde existe um (horas do dia).
+AJUSTES_MAXIMO: dict[str, int] = {"abertura_hora_inicio": 23, "abertura_hora_fim": 24}
 
 # O default de `dias_sem_prospeccao_apos_venda` (spec 2026-10-06, P6.1) — ver
 # `carregar_dias_sem_prospeccao_apos_venda`. Fora de `AJUSTES_PADRAO` de propósito.
@@ -1991,6 +2177,7 @@ def _montar_jobs_da_matricula(
     cadencia: CadenciaResolvida, linha_rpc: Mapping[str, Any], *,
     canal: Mapping[str, Any], conversation_id: str, now: datetime,
     jobs_do_card: list[dict], vendas: list[dict] | None = None,
+    contexto: Mapping[str, Any] | None = None,
 ) -> list[dict]:
     """Os jobs de UMA matrícula, no formato que `scheduler._process_joao_touch` lê.
 
@@ -2023,8 +2210,13 @@ def _montar_jobs_da_matricula(
     # partir do qual os offsets contam. Se a régua já devia ter começado (card varrido
     # tarde, ou a cadência ligada com a base em andamento), o bloco INTEIRO desliza
     # para começar agora, preservando o espaçamento — nunca dois toques no mesmo dia.
+    from app.follow_up.templates_joao import VAR_DATA_ULTIMO_PEDIDO
+
     inicio = now
     referencia = venda_de_referencia(cadencia, vendas)
+    contexto = dict(contexto or {})
+    if referencia is not None and cadencia.codigo == CADENCIA_REPOSICAO:
+        contexto.setdefault(VAR_DATA_ULTIMO_PEDIDO, data_curta(referencia))
     if referencia is not None and not cadencia.repete_ultimo:
         # N43: o toque marcado `so_sem_conversa` só nasce se ninguém escreveu desde a venda.
         ultima_mensagem = _parse_ts(linha_rpc.get("last_message_at"))
@@ -2046,6 +2238,15 @@ def _montar_jobs_da_matricula(
         else:
             base = inicio + toque.offset
 
+        variaveis = variaveis_do_toque(toque.template_name, contexto)
+        if variaveis is None:
+            # E20: falta um dado que o template pede. A matrícula INTEIRA não acontece —
+            # meia régua (toque 2 sem o 1) é pior que nenhuma.
+            logger.info(
+                "[JOAO_CADENCIA] %s/%s: card %s sem o dado do template %s — não matriculado",
+                cadencia.codigo, cadencia.funil, linha_rpc.get("deal_id"), toque.template_name)
+            return []
+
         rows.append({
             "conversation_id": conversation_id,
             "lead_id": lead_id,
@@ -2061,6 +2262,7 @@ def _montar_jobs_da_matricula(
                 "regua": VERSAO_REGUA,
                 "toque": toque.sequence,
                 "template_name": toque.template_name,
+                "template_variables": variaveis,
                 "aceita_adiamento": toque.aceita_adiamento,
                 # O FATO sobre o qual a exclusão mútua decide, gravado na criação.
                 "ultimo_toque": (
@@ -2242,6 +2444,20 @@ def _varrer_cadencia_joao(
                 return 0, 0
             criado_em_por_deal = criados
             dias_sem_prospeccao = carregar_dias_sem_prospeccao_apos_venda(sb)
+    orcamento_por_lead: dict[str, dict] = {}
+    if cadencia.codigo == "proposta":
+        from app.follow_up.templates_joao import VAR_NUMERO_ORCAMENTO, variaveis_do_template
+        usa_numero = any(
+            VAR_NUMERO_ORCAMENTO in (variaveis_do_template(t.template_name) or ())
+            for t in cadencia.touches)
+        if usa_numero:
+            lidos = _orcamentos_dos_leads(
+                sb, sorted({l["lead_id"] for l in linhas if l.get("lead_id")}))
+            if lidos is None:
+                return 0, 0
+            orcamento_por_lead = lidos
+    else:
+        usa_numero = False
     base_fria_dias = int((ajustes or AJUSTES_PADRAO).get(
         "base_fria_dias", AJUSTES_PADRAO["base_fria_dias"]))
 
@@ -2282,6 +2498,10 @@ def _varrer_cadencia_joao(
             motivo = motivo_base_fria(
                 linha_rpc.get("last_message_at"), criado_em_por_deal.get(str(deal_id)),
                 now=now, dias=base_fria_dias)
+        if not motivo and usa_numero:
+            motivo = motivo_orcamento(
+                orcamento_por_lead.get(lead_id),
+                ultima_mensagem_em=linha_rpc.get("last_message_at"))
         if motivo:
             logger.debug(
                 "[JOAO_CADENCIA] %s/%s pula card %s: %s",
@@ -2300,11 +2520,18 @@ def _varrer_cadencia_joao(
                 "[JOAO_CADENCIA] sem conversa no canal do vendedor p/ lead %s: %s",
                 lead_id, exc)
             continue
-        rows.extend(_montar_jobs_da_matricula(
+        contexto: dict[str, Any] = {}
+        if usa_numero:
+            contexto[VAR_NUMERO_ORCAMENTO] = orcamento_por_lead[lead_id]["numero"]
+        novos = _montar_jobs_da_matricula(
             cadencia, linha_rpc, canal=canal, conversation_id=conversa["id"],
             now=now, jobs_do_card=do_card,
             vendas=(None if vendas_por_lead is None
-                    else vendas_por_lead.get(lead_id, []))))
+                    else vendas_por_lead.get(lead_id, [])),
+            contexto=contexto)
+        if not novos:
+            continue
+        rows.extend(novos)
         matriculados += 1
 
     if not rows:

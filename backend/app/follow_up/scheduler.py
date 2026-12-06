@@ -140,6 +140,7 @@ PIPELINE_JOAO_ATACADO = "9706a14a-3d9a-413b-bceb-26838fc2cc45"
 PIPELINE_JOAO_PRIVATE_LABEL = "24fb6ce8-6b7b-4612-970d-8debb8c041b7"
 PIPELINE_JOAO_REPOSICAO_ATACADO = "79e35e6b-01d1-482a-bdf0-64c733ff1ca4"
 PIPELINE_JOAO_REPOSICAO_PRIVATE_LABEL = "9c027143-72f6-42d6-861f-a494ba5bbb4f"
+PIPELINE_JOAO_DEGUSTACAO = "28512569-84d4-4319-ac3d-d4eef6843027"
 
 # 1:1, sem colisão — spec 2026-09-21 §1/§6: o dicionário antigo (`_LINHA_POR_PIPELINE`)
 # mapeava o Atacado normal E a Reposição Atacado para a MESMA string "atacado" (e o
@@ -154,6 +155,8 @@ _FUNIL_POR_PIPELINE: dict[str, str] = {
     PIPELINE_JOAO_PRIVATE_LABEL: "private_label",
     PIPELINE_JOAO_REPOSICAO_ATACADO: "reposicao_atacado",
     PIPELINE_JOAO_REPOSICAO_PRIVATE_LABEL: "reposicao_private_label",
+    # João - Degustação (K1): o pós-kit roda lá desde a régua de 05/12/2026.
+    PIPELINE_JOAO_DEGUSTACAO: "degustacao",
 }
 _FUNIL_CODIGOS_CONHECIDOS: tuple[str, ...] = tuple(dict.fromkeys(_FUNIL_POR_PIPELINE.values()))
 
@@ -1216,6 +1219,24 @@ def _rescue_contact_cutoff(job: dict, now: datetime) -> str:
     return (now - timedelta(minutes=15)).isoformat()
 
 
+def _componentes_do_resgate(metadata: dict, lead: dict, lead_name: str) -> list:
+    """Os parâmetros do template do repasse: os do resgate antigo, ou os da abertura nova.
+
+    A abertura nova (N37/E19) usa os templates `joao_abertura_*`, que têm UM parâmetro
+    posicional (o primeiro nome) — o mesmo caminho dos toques da cadência. O resgate
+    antigo (`automacao_valeria_to_joao`) segue com os dois parâmetros NOMEADOS. Mandar o
+    conjunto errado faz a Meta recusar o envio por número de parâmetros.
+    """
+    if not metadata.get("abertura"):
+        return _build_joao_handoff_components(lead_name)
+    from app.broadcast.worker import _build_template_components
+    lead = dict(lead or {})
+    if not lead.get("name") and lead_name:
+        lead["name"] = lead_name
+    return _build_template_components(
+        metadata.get("template_variables") or JOAO_TOUCH_TEMPLATE_VARIABLES, lead)
+
+
 async def _process_handoff_rescue(job: dict, now: datetime) -> None:
     """Dispara o template de resgate se o lead NÃO procurou o João desde o handoff.
 
@@ -1283,7 +1304,7 @@ async def _process_handoff_rescue(job: dict, now: datetime) -> None:
         # Segurança: se falhou a verificação, envia o template (falso negativo > falso positivo)
 
     lead_name = (job.get("leads") or {}).get("name") or metadata.get("lead_name") or ""
-    components = _build_joao_handoff_components(lead_name)
+    components = _componentes_do_resgate(metadata, job.get("leads") or {}, lead_name)
     # Destino entregável: wa_id real do lead quando houver; senão o lead_phone do metadata.
     send_to = resolve_send_target(job.get("leads"), lead_phone)
 
@@ -1327,7 +1348,13 @@ async def _process_handoff_rescue(job: dict, now: datetime) -> None:
 
     # Persiste a mensagem do template na conversa do canal do João (senão o histórico
     # mostra só a resposta do lead — "como se ele tivesse iniciado do nada").
-    _persist_joao_handoff_message(job["lead_id"], joao_channel["id"], lead_name, send_result)
+    if metadata.get("abertura"):
+        # Abertura nova: o texto gravado é o do template novo, pelo mesmo caminho dos toques.
+        await _persist_joao_touch_message(
+            job, joao_channel, template_name,
+            metadata.get("template_variables") or JOAO_TOUCH_TEMPLATE_VARIABLES, send_result)
+    else:
+        _persist_joao_handoff_message(job["lead_id"], joao_channel["id"], lead_name, send_result)
 
     _mark_sent(job["id"])
 

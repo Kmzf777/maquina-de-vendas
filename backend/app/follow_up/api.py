@@ -122,7 +122,7 @@ from fastapi import APIRouter, HTTPException, Request
 from app.follow_up import cadence_joao as cj
 from app.follow_up.cadence import CADENCE, MIN_GAP, OUTBOUND_NUDGE, Touch
 from app.follow_up.service import (
-    AJUSTES_BOOLEANOS, AJUSTES_MINIMO, AJUSTES_PADRAO, carregar_ajustes_joao,
+    AJUSTES_BOOLEANOS, AJUSTES_MAXIMO, AJUSTES_MINIMO, AJUSTES_PADRAO, carregar_ajustes_joao,
 )
 
 logger = logging.getLogger(__name__)
@@ -646,7 +646,8 @@ def _ajustes_do_corpo(bruto: Any) -> tuple[dict[str, int | None], list[Problema]
             continue
         minimo = AJUSTES_MINIMO.get(chave, 1)
         if (isinstance(valor, bool) or not isinstance(valor, int) or valor < minimo
-                or (chave in AJUSTES_BOOLEANOS and valor > 1)):
+                or (chave in AJUSTES_BOOLEANOS and valor > 1)
+                or valor > AJUSTES_MAXIMO.get(chave, valor)):
             # Espelha o CHECK `followup_joao_ajustes_valor_positivo`. Zero tem
             # significado perigoso e DIFERENTE em cada chave: teto 0 para o motor em
             # silêncio, e adiamento 0 faz o toque seguinte sair por cima de quem
