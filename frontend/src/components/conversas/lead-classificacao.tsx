@@ -48,15 +48,18 @@ function avisoDosCards(cards: CardMovido[]): string {
   return "Segmento trocado.";
 }
 
+/** `key` por lead: trocar de conversa remonta o componente e zera estado e aviso. */
 export function LeadClassificacao({ leadId }: { leadId: string }) {
+  return <Classificacao key={leadId} leadId={leadId} />;
+}
+
+function Classificacao({ leadId }: { leadId: string }) {
   const [estado, setEstado] = useState<Estado | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
 
   useEffect(() => {
     let vivo = true;
-    setEstado(null);
-    setAviso(null);
     chamar(`/api/leads/${leadId}/classificacao`).then(({ ok, dados }) => {
       if (vivo && ok) setEstado(dados as unknown as Estado);
     });
