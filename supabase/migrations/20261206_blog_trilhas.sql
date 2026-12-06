@@ -19,3 +19,24 @@ alter table public.blog_guias add column if not exists fontes text[] not null de
 alter table public.blog_guias drop constraint if exists blog_guias_tipo_check;
 alter table public.blog_guias add constraint blog_guias_tipo_check
   check (tipo in ('novo', 'atualizacao', 'em_alta', 'receita'));
+
+-- 3. Custos do robô (pedido do Rafael, 06/12/2026): uma linha por chamada ao Gemini, busca no Google ou mensagem.
+create table if not exists public.blog_custos (
+  id             bigserial primary key,
+  quando         timestamptz not null default now(),
+  guia_id        text,                 -- null: trabalho fora de um post (avaliação dos vídeos, busca do em alta)
+  item           text not null,        -- gemini | busca | whatsapp | whatsapp_template
+  modelo         text,
+  tokens_entrada integer not null default 0,
+  tokens_saida   integer not null default 0,
+  buscas         integer not null default 0,
+  mensagens      integer not null default 0,
+  usd            numeric(12, 6) not null default 0,
+  brl            numeric(12, 4) not null default 0
+);
+create index if not exists blog_custos_quando on public.blog_custos (quando);
+create index if not exists blog_custos_guia on public.blog_custos (guia_id);
+alter table public.blog_custos enable row level security;
+revoke all on public.blog_custos from anon, authenticated;
+grant select, insert on public.blog_custos to service_role;
+grant usage on sequence public.blog_custos_id_seq to service_role;

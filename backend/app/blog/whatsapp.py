@@ -64,7 +64,7 @@ def msg_esboco(g: Guia) -> tuple[str, list[tuple[str, str]]]:
     return corpo, [(botao_id("esboco", g.id), "Aprovar esboço"), (botao_id("descartar", g.id), "Descartar")]
 
 
-def msg_revisao(g: Guia, verificar: int | None = None) -> tuple[str, list[tuple[str, str]]]:
+def msg_revisao(g: Guia, verificar: int | None = None, custo: str | None = None) -> tuple[str, list[tuple[str, str]]]:
     r = g.rascunho
     n = contar_verificar(r.corpo_html) if verificar is None else verificar
     atual = g.tipo == "atualizacao"
@@ -76,6 +76,8 @@ def msg_revisao(g: Guia, verificar: int | None = None) -> tuple[str, list[tuple[
     ]
     if any(v.startswith("youtube:") for v in g.videos):
         linhas.append(f"Ao publicar, a descrição do vídeo no YouTube ganha no fim:\nGuia completo: {g.artigo_url}")
+    if custo:
+        linhas.append(custo)
     linhas.append("Para ajustar, escreva o que mudar.")
     botoes = [(botao_id("publicar", g.id), "Publicar")]
     if not atual:

@@ -24,6 +24,7 @@ import redis.asyncio as aioredis
 from app.blog import janela, roteador
 from app.blog.avaliacao import LOTE as LOTE_AVALIACAO, aplicar_avaliacoes, precisa_avaliar
 from app.blog.coleta import coletar_videos
+from app.blog.custos import Medidor, texto_custo_guia, texto_resumo_mes
 from app.blog.em_alta import filtrar_em_alta, precisa_em_alta
 from app.blog.receitas import escolher_receita, precisa_receita
 from app.blog.fluxo import FluxoBlog
@@ -62,6 +63,7 @@ class Robo:
                  transcritor=None, autor: str = "Rafael", agora=None, agente=None):
         self.redis, self.fluxo, self.m, self.repo, self.fontes = redis, fluxo, mensageiro, repo, fontes
         self.navegador, self.transcritor, self.autor = navegador, transcritor, autor
+        self.medidor = getattr(agente, "medidor", None)
         self.agente = agente  # avalia vídeos e busca o "em alta" (sem ele, essas duas etapas ficam paradas)
         self._agora = agora or (lambda: datetime.now(timezone.utc))
 
@@ -81,10 +83,37 @@ class Robo:
                     await self.m.imagem(png, f"Prévia: {g.rascunho.titulo}")
                 except Exception:  # noqa: BLE001 — sem foto, o link do admin basta
                     logger.exception("[BLOG] foto da prévia falhou")
-            await self.m.botoes(*msg_revisao(g))
+            await self.m.botoes(*msg_revisao(g, custo=await self._texto_custo(g.id)))
             await roteador.aguardar(self.redis, "ajuste", g.id)
         elif g.estado == "erro":
             await self.m.botoes(*msg_erro(g))
+
+    async def _cotacao(self) -> float:
+        try:
+            from app.fx.service import get_usd_brl
+            return (await get_usd_brl()).rate
+        except Exception:  # noqa: BLE001 — sem câmbio do dia, um valor de referência
+            return float(os.environ.get("BLOG_COTACAO_REFERENCIA") or 5.5)
+
+    async def _texto_custo(self, guia_id: str) -> str | None:
+        if not self.medidor:
+            return None
+        return texto_custo_guia(await self.medidor.resumo_guia(guia_id), await self._cotacao())
+
+    async def resumo_de_custos(self) -> None:
+        """No dia 1, a partir das 8h, o resumo de custos do mês que fechou (uma vez)."""
+        if not self.medidor:
+            return
+        agora = self._agora().astimezone(BRT)
+        if agora.day != 1 or agora.hour < 8:
+            return
+        anterior = (agora.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+        chave = f"blog:custos:resumo:{anterior}"
+        if await self.redis.get(chave):
+            return
+        await self.redis.set(chave, "1")
+        publicados = sum(1 for g in await self.repo.guias() if g.estado == "publicado" and (g.publicado_em or "")[:7] == anterior)
+        await self.m.texto(texto_resumo_mes(anterior, await self.medidor.resumo_mes(anterior), publicados, await self._cotacao()))
 
     # ── eventos do Rafael ──
 
@@ -209,6 +238,7 @@ class Robo:
         await self.m.despejar_pendentes()
         await self.m.pulso_se_preciso()
         await self.selecao_diaria()
+        await self.resumo_de_custos()
         andando = next((g for g in await self.repo.guias() if g.estado in AUTOMATICOS), None)
         if andando:
             g = await self.fluxo.avancar(andando.id)
@@ -254,11 +284,11 @@ def montar(redis) -> Robo:
         if e("SHOPIFY_LOJA") and e("SHOPIFY_CLIENT_ID") and e("SHOPIFY_CLIENT_SECRET") else None
     navegador = Navegador()
     transcritor = TranscritorWhisper(ig.media_url if ig else None)
-    agente = Agente(navegador)
+    agente = Agente(navegador, medidor=Medidor(repo))
     autor = e("BLOG_AUTOR") or "Rafael"
     fluxo = FluxoBlog(repo=repo, shopify=shopify, youtube=yt if yt.pode_editar else None, redator=agente, transcritor=transcritor,
                       pesquisador=agente, loja=e("SHOPIFY_LOJA") or "", dominio=e("BLOG_DOMINIO") or "cafecanastra.com", autor=autor)
-    m = janela.Mensageiro(redis, provider, admin, e("BLOG_TEMPLATE_JANELA"),
+    m = janela.Mensageiro(redis, provider, admin, e("BLOG_TEMPLATE_JANELA"), medidor=agente.medidor,
                           parametros=[x.strip() for x in (e("BLOG_TEMPLATE_PARAMETROS") or "").split(",") if x.strip()])
     faltando = [n for n, ok in [("Shopify", shopify), ("Instagram", ig), ("YouTube com OAuth", yt.pode_editar), ("modelo de mensagem", e("BLOG_TEMPLATE_JANELA"))] if not ok]
     if faltando:

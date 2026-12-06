@@ -166,14 +166,30 @@ FERRAMENTAS = [
 
 
 class Agente:
-    def __init__(self, navegador=None):
+    def __init__(self, navegador=None, medidor=None):
         self.navegador = navegador
+        self.medidor = medidor  # custos.Medidor: cada chamada ao Gemini e cada busca viram custo (do guia em curso)
+        self._guia: str | None = None
+
+    async def _medir(self, modelo: str, uso, buscas: int = 0) -> None:
+        if not self.medidor:
+            return
+        try:
+            if uso is not None:
+                entrada = getattr(uso, "prompt_token_count", 0) or 0
+                saida = (getattr(uso, "candidates_token_count", 0) or 0) + (getattr(uso, "thoughts_token_count", 0) or 0)
+                await self.medidor.tokens(self._guia, modelo, entrada, saida)
+            if buscas:
+                await self.medidor.buscas(self._guia, buscas)
+        except Exception:  # noqa: BLE001 — medir nunca derruba o trabalho
+            logger.exception("[BLOG] falha ao registrar custo")
 
     async def _google(self, consulta: str) -> str:
         cfg = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())], temperature=0.2)
         resp = await gc.get_genai_client().aio.models.generate_content(
             model=modelo_pesquisa(), contents=f"Pesquise no Google (Brasil, pt-BR): {consulta}\nResuma o que os principais resultados dizem, quem são os sites e as perguntas que aparecem.",
             config=cfg)
+        await self._medir(modelo_pesquisa(), getattr(resp, "usage_metadata", None), buscas=1)
         texto = resp.text or ""
         brutos: list[tuple[str, str]] = []
         try:
@@ -202,6 +218,7 @@ class Agente:
             return f"falhou: {e}"
 
     async def pesquisar(self, g: Guia, videos: list[Video]) -> str:
+        self._guia = g.id
         t = tema_por_id(g.tema)
         foco = {
             "em_alta": "Leia as fontes da notícia (abra os links com abrir_pagina), confirme os fatos em mais uma fonte e veja como outros sites trataram o assunto. ",
@@ -220,6 +237,7 @@ class Agente:
         tools = gc.build_tools(FERRAMENTAS)
         for _ in range(MAX_PASSOS):
             r = await gc.generate(modelo_pesquisa(), contents=contents, system_instruction=sistema, tools=tools, temperature=0.3)
+            await self._medir(modelo_pesquisa(), r.usage_metadata)
             if not r.function_calls:
                 return r.text or ""
             contents.append(r.content)
@@ -228,12 +246,14 @@ class Agente:
                 contents.append(gc.function_response_content(fc.name, await self._ferramenta(fc.name, fc.args)))
         contents.append(gc.user_content("Chega de ferramentas: escreva as NOTAS agora."))
         r = await gc.generate(modelo_pesquisa(), contents=contents, system_instruction=sistema, temperature=0.3)
+        await self._medir(modelo_pesquisa(), r.usage_metadata)
         return r.text or ""
 
     # ── redação ──
 
     async def _json(self, prompt: str) -> dict:
         r = await gc.generate(modelo_redacao(), contents=[gc.user_content(prompt)], json_mode=True, temperature=0.5)
+        await self._medir(modelo_redacao(), r.usage_metadata)
         texto = (r.text or "").strip()
         try:
             return json.loads(texto)
@@ -241,6 +261,7 @@ class Agente:
             raise ValueError(f"o Gemini não devolveu JSON válido ({e})") from e
 
     async def briefing(self, g: Guia, videos: list[Video]) -> Briefing:
+        self._guia = g.id
         prompt = "\n\n".join([
             _cabecalho(g), "Notas da pesquisa:\n" + (g.pesquisa or "(sem pesquisa)"),
             "Vídeos da marca:\n" + fontes_dos_videos(videos), "Ficha dos produtos:\n" + ficha(), _modelo(g), TOM, REGRAS,
@@ -256,6 +277,7 @@ class Agente:
         return b
 
     async def rascunho(self, g: Guia, videos: list[Video], ajustes: list[str]) -> Rascunho:
+        self._guia = g.id
         b = g.briefing
         prompt = "\n\n".join([
             _cabecalho(g),
@@ -279,11 +301,13 @@ class Agente:
     async def avaliar_videos(self, videos: list[Video]) -> dict:
         """{id: {tipo, valor, motivo}} para um lote de vídeos (avaliacao.py decide o que serve)."""
         from app.blog.avaliacao import montar_prompt
+        self._guia = None
         return await self._json(montar_prompt(videos))
 
     async def buscar_em_alta(self) -> list:
         """Notícias e tendências da semana no mundo do café: busca do Google, depois JSON com categoria e fontes."""
         from app.blog.em_alta import PROMPT_BUSCA, PROMPT_EXTRAIR, Candidato
+        self._guia = None
         pesquisa = await self._google(PROMPT_BUSCA)
         d = await self._json(PROMPT_EXTRAIR + pesquisa)
         r = []

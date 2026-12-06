@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from datetime import datetime, timedelta, timezone
 
 from app.blog.tipos import Guia, Video
 
@@ -12,6 +13,13 @@ class RepoMemoria:
     def __init__(self):
         self._v: dict[str, Video] = {}
         self._g: dict[str, Guia] = {}
+        self._c: list[dict] = []
+
+    async def gravar_custo(self, linha: dict) -> None:
+        self._c.append(dict(linha))
+
+    async def custos(self) -> list[dict]:
+        return [dict(c) for c in self._c]
 
     async def videos(self) -> list[Video]:
         return [copy.deepcopy(v) for v in self._v.values()]
@@ -52,6 +60,15 @@ class RepoSupabase:
     async def guias(self) -> list[Guia]:
         r = await self._rodar(lambda: self.sb.table("blog_guias").select("*").execute())
         return [Guia.de_dict(x) for x in r.data or []]
+
+    async def gravar_custo(self, linha: dict) -> None:
+        await self._rodar(lambda: self.sb.table("blog_custos").insert(linha).execute())
+
+    async def custos(self) -> list[dict]:
+        # Só os últimos ~13 meses: o resumo é por mês e a tabela cresce uma linha por chamada.
+        desde = (datetime.now(timezone.utc) - timedelta(days=400)).isoformat()
+        r = await self._rodar(lambda: self.sb.table("blog_custos").select("*").gte("quando", desde).execute())
+        return list(r.data or [])
 
     async def gravar_guia(self, g: Guia) -> None:
         linha = g.para_dict()
