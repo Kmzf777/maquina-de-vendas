@@ -177,3 +177,22 @@ def test_mensagens_das_trilhas():
     r = guia(id="r1", tema="receitas", tipo="receita", estado="proposto", assunto="Affogato")
     corpo, _ = msg_proposta(r, [])
     assert "Receita" in corpo and "Affogato" in corpo and "3 dias" in corpo
+
+
+# ── links das fontes ──
+
+import httpx  # noqa: E402
+import respx  # noqa: E402
+
+from app.blog.agente import resolver_links  # noqa: E402
+
+
+@respx.mock
+async def test_link_de_redirecionamento_do_google_vira_o_endereco_real():
+    tmp = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/ABC"
+    respx.get(tmp).mock(return_value=httpx.Response(302, headers={"Location": "https://www.noticiasagricolas.com.br/cafe/123"}))
+    respx.get("https://www.noticiasagricolas.com.br/cafe/123").mock(return_value=httpx.Response(200))
+    respx.get("https://vertexaisearch.cloud.google.com/grounding-api-redirect/MORTO").mock(return_value=httpx.Response(404))
+    r = await resolver_links([tmp, "https://jornal.usp.br/x", "https://vertexaisearch.cloud.google.com/grounding-api-redirect/MORTO"])
+    # O redirecionamento vira o site; link normal fica; redirecionamento que não resolve sai (link morto no blog, nunca).
+    assert r == ["https://www.noticiasagricolas.com.br/cafe/123", "https://jornal.usp.br/x"]
