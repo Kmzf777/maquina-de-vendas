@@ -10,7 +10,8 @@ Brinde não é segmento (A2/R4): conta como private label.
 
 O card acompanha (E25, pergunta 5 B), um por um:
 - fechado ou em etapa final (Ganho/Perdido): não mexe;
-- "João - Degustação": não sai do funil; só `deals.category` muda (contrato com a S3a);
+- "João - Degustação": não sai do funil; só `deals.category` muda (contrato com a S3a:
+  atacado/private label gravados, consumo/exportação = vazio, "a definir");
 - "João - Atacado" / "João - Private Label": vai para o funil do João do segmento novo, na
   MESMA etapa (as chaves das etapas são iguais nos dois funis);
 - "João - Reposição …": vai para a Reposição do segmento novo, na mesma etapa;
@@ -115,7 +116,10 @@ def _etapa_no_destino(sb, pipeline_id: str, chave: str | None) -> str | None:
 
 def _aplicar(sb, segmento: str, passo: dict[str, Any], agora: datetime) -> bool:
     if passo["acao"] == "categoria":
-        sb.table("deals").update({"category": segmento, "updated_at": agora.isoformat()}).eq("id", passo["deal_id"]).execute()
+        # Mesmo contrato de `app.leads.degustacao.ao_trocar_segmento` (S3a): na Degustação só
+        # atacado e private label ficam no card; consumo e exportação viram vazio ("a definir").
+        categoria = segmento if segmento in FUNIL_JOAO else None
+        sb.table("deals").update({"category": categoria, "updated_at": agora.isoformat()}).eq("id", passo["deal_id"]).execute()
         return True
     if passo["acao"] != "mover":
         return True
