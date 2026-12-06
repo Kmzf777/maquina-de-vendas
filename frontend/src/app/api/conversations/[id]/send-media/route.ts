@@ -1,12 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase/api";
-import ffmpegPath from 'ffmpeg-static';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
-import { writeFile, readFile, unlink } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { randomBytes } from 'crypto';
+import { converterParaOggVoz, type OpcoesConversao } from './converter-audio';
+import { validarOggOpus } from './ogg-opus';
 import { describeOutboundMediaContent } from '@/lib/media-message-content';
 import { isLeadBlocked, MENSAGEM_LEAD_BLOQUEADO } from "@/lib/supabase/lead-blocked";
 import { resolveSendTarget, LEAD_SEND_FIELDS, type SendTargetLead } from "@/lib/whatsapp/send-target";
@@ -24,33 +19,53 @@ const META_SUPPORTED_AUDIO_TYPES = new Set([
   'audio/opus',
 ]);
 
-const execFileAsync = promisify(execFile);
+// Mensagem de voz do WhatsApp: a Meta só mostra o botão de tocar até 512 KB; acima
+// disso o cliente vê o ícone de baixar. A 32 kbps cabem ~2 min; a 16 kbps, ~4 min.
+const LIMITE_ICONE_VOZ = 512 * 1024;
+const KBPS_VOZ = 32;
+const KBPS_VOZ_LONGA = 16;
+const MENSAGEM_AUDIO_INVALIDO =
+  'O áudio não foi enviado: não foi possível preparar a gravação para o WhatsApp. Grave de novo.';
 
-async function convertToOgg(inputBuffer: Buffer, inputMime: string): Promise<Buffer> {
-  const id = randomBytes(8).toString('hex');
-  const ext = inputMime.includes('webm') ? 'webm' : 'bin';
-  const inputPath = join(tmpdir(), `mv_audio_${id}.${ext}`);
-  const outputPath = join(tmpdir(), `mv_audio_${id}.ogg`);
+/** OGG/Opus mono que passa no validador: é o que o WhatsApp do cliente consegue tocar. */
+function ehVozValida(ogg: Uint8Array): boolean {
+  const r = validarOggOpus(ogg);
+  if (!r.valido) console.warn(`[send-media] OGG inválido (${r.motivo}): ${r.detalhe}`);
+  else if (r.canais !== 1) console.warn(`[send-media] OGG com ${r.canais} canais; voz exige mono`);
+  return r.valido && r.canais === 1;
+}
+
+async function tentarConverter(entrada: Buffer, mime: string, opcoes: OpcoesConversao): Promise<Buffer | null> {
   try {
-    await writeFile(inputPath, inputBuffer);
-    await execFileAsync(ffmpegPath as string, [
-      '-loglevel', 'error',
-      '-y',
-      '-i', inputPath,
-      '-c:a', 'libopus',
-      '-b:a', '64k',
-      outputPath,
-    ], { maxBuffer: 50 * 1024 * 1024 });
-    return await readFile(outputPath);
-  } catch (err) {
-    const details = err instanceof Error ? err.message : String(err);
-    const stderr = (err as { stderr?: string }).stderr ?? '';
-    console.error('[convertToOgg] ffmpeg failed:', details, stderr ? `\nstderr: ${stderr}` : '');
-    throw new Error(`Falha na conversão de áudio: ${details}`);
-  } finally {
-    await unlink(inputPath).catch(() => {});
-    await unlink(outputPath).catch(() => {});
+    const saida = await converterParaOggVoz(entrada, mime, opcoes);
+    return ehVozValida(saida) ? saida : null;
+  } catch {
+    return null; // o conversor já registrou o erro do ffmpeg
   }
+}
+
+/**
+ * Converte para mensagem de voz e SÓ devolve arquivo que passa no validador.
+ * Inválido: reconverte uma vez de outro jeito (via WAV). Continua inválido: `null`,
+ * e a rota não envia nada (melhor o vendedor gravar de novo do que o cliente receber
+ * um áudio que não toca). Acima de 512 KB: tenta uma versão mais leve.
+ */
+async function prepararVoz(entrada: Buffer, mime: string): Promise<Buffer | null> {
+  let modo: OpcoesConversao['modo'] = 'direto';
+  let voz = await tentarConverter(entrada, mime, { modo, kbps: KBPS_VOZ });
+  if (!voz) {
+    modo = 'via-wav';
+    voz = await tentarConverter(entrada, mime, { modo, kbps: KBPS_VOZ });
+  }
+  if (!voz) return null;
+  if (voz.length > LIMITE_ICONE_VOZ) {
+    const leve = await tentarConverter(entrada, mime, { modo, kbps: KBPS_VOZ_LONGA });
+    if (leve && leve.length < voz.length) voz = leve;
+    if (voz.length > LIMITE_ICONE_VOZ) {
+      console.warn(`[send-media] voz com ${voz.length} bytes (> 512 KB): o cliente verá o ícone de baixar`);
+    }
+  }
+  return voz;
 }
 
 export async function POST(
@@ -145,19 +160,27 @@ export async function POST(
   }
 
   try {
-    // Convert unsupported audio formats (e.g. audio/webm from Chrome) to audio/ogg
+    // Áudio gravado no CRM (WebM do Chrome) vira mensagem de voz: OGG/Opus mono,
+    // conferido pelo validador antes de sair. OGG que já chega pronto também é conferido.
+    // Os outros formatos que a Meta aceita (mp3, aac, m4a, amr) seguem como áudio comum.
     let uploadBlob: Blob = file;
     let uploadMime = mimeType;
     let uploadFilename = originalFilename || file.name || 'arquivo';
+    let enviarComoVoz = false;
     if (messageType === 'audio') {
       const baseMime = mimeType.split(';')[0].trim();
-      if (!META_SUPPORTED_AUDIO_TYPES.has(baseMime)) {
-        console.log(`[send-media] converting ${mimeType} → audio/ogg`);
-        const inputBuffer = Buffer.from(await file.arrayBuffer());
-        const oggBuffer = await convertToOgg(inputBuffer, mimeType);
-        uploadBlob = new Blob([new Uint8Array(oggBuffer)], { type: 'audio/ogg' });
+      const jaEhOgg = baseMime === 'audio/ogg' || baseMime === 'audio/opus';
+      if (jaEhOgg || !META_SUPPORTED_AUDIO_TYPES.has(baseMime)) {
+        const entrada = Buffer.from(await file.arrayBuffer());
+        const voz = jaEhOgg && ehVozValida(entrada) ? entrada : await prepararVoz(entrada, mimeType);
+        if (!voz) {
+          console.error(`[send-media] áudio bloqueado: ${mimeType}, ${entrada.length} bytes, conversa ${conversationId}`);
+          return NextResponse.json({ error: MENSAGEM_AUDIO_INVALIDO }, { status: 422 });
+        }
+        uploadBlob = new Blob([new Uint8Array(voz)], { type: 'audio/ogg' });
         uploadMime = 'audio/ogg';
         uploadFilename = 'audio.ogg';
+        enviarComoVoz = true;
       }
     }
 
@@ -191,6 +214,8 @@ export async function POST(
     const mediaBody =
       messageType === "document"
         ? { id: mediaId, filename: originalFilename }
+        : enviarComoVoz
+        ? { id: mediaId, voice: true }
         : { id: mediaId };
 
     const sendPayload = {
