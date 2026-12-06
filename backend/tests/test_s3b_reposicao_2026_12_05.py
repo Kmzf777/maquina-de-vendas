@@ -145,3 +145,60 @@ def test_gancho_do_alerta_de_ciclo_esta_documentado():
     assert svc.classificar_cliente_de_reposicao(
         [_venda(300), _venda(150), _venda(50)]) == svc.CLIENTE_DE_ALERTA_DE_CICLO
     assert "alerta" in (svc.classificar_cliente_de_reposicao.__doc__ or "").lower()
+
+
+# ── uma régua por PESSOA, não por card (06/12/2026) ──────────────────────────────
+#
+# Achado da análise dos 689 de "Já chamado": há pessoas com dois e três cards no funil de
+# Reposição. A régua por venda fala do PEDIDO da pessoa; com um job por card, a mesma pessoa
+# receberia "como está o estoque?" duas vezes.
+
+def _job(deal, status="pending", job_type="joao_reposicao", lead="lead-1"):
+    return {"id": f"j-{deal}", "lead_id": lead, "job_type": job_type, "status": status,
+            "metadata": {"deal_id": deal, "matricula_id": f"m-{deal}"}}
+
+
+def test_regua_por_venda_enxerga_os_jobs_dos_outros_cards_da_pessoa():
+    cadencia = svc.resolver_para_agendar("reposicao_atacado", "reposicao", {})
+    jobs = [_job("deal-A")]
+    vistos = svc.jobs_para_decidir(cadencia, jobs, "lead-1", "deal-B")
+    assert [j["id"] for j in vistos] == ["j-deal-A"]
+    assert svc.motivo_para_pular_joao(
+        cadencia, vistos, AGORA, vendas=[_venda(50)]) == "cadencia_em_andamento"
+
+
+def test_regua_por_etapa_continua_por_card():
+    """Prospecção: o mesmo lead pode ter card em Atacado e em Private Label, em paralelo."""
+    cadencia = svc.resolver_para_agendar("atacado", "novo", {})
+    jobs = [_job("deal-A", job_type="joao_novo")]
+    assert svc.jobs_para_decidir(cadencia, jobs, "lead-1", "deal-B") == []
+
+
+def test_job_de_outra_cadencia_da_pessoa_nao_entra_na_conta():
+    cadencia = svc.resolver_para_agendar("reposicao_atacado", "reposicao", {})
+    jobs = [_job("deal-A", job_type="joao_novo")]
+    assert svc.jobs_para_decidir(cadencia, jobs, "lead-1", "deal-B") == []
+
+
+def test_dois_cards_da_mesma_pessoa_na_mesma_passagem_geram_uma_regua_so():
+    from unittest.mock import MagicMock, patch
+    cadencia = svc.resolver_para_agendar("reposicao_atacado", "reposicao", {})
+    sb = MagicMock()
+    sb.rpc.return_value.execute.return_value.data = [
+        {"lead_id": "lead-1", "deal_id": "deal-A", "stage_id": "st"},
+        {"lead_id": "lead-1", "deal_id": "deal-B", "stage_id": "st"},
+    ]
+    with (
+        patch("app.follow_up.service._jobs_joao_dos_leads", return_value=[]),
+        patch("app.follow_up.service._vendas_dos_leads", return_value={"lead-1": [_venda(50)]}),
+        patch("app.leads.service.is_lead_blacklisted", return_value=False),
+        patch("app.follow_up.service.get_or_create_conversation", return_value={"id": "conv-1"}),
+        patch("app.follow_up.service.carregar_janela_do_joao", return_value=svc.JANELA_PADRAO),
+    ):
+        _criados, matriculados = svc._varrer_cadencia_joao(
+            sb, cadencia, {"id": "canal"}, AGORA, 20, orcamento=100,
+            ajustes=dict(svc.AJUSTES_PADRAO),
+            midias={"joao_reposicao_75": "https://exemplo.invalid/a.jpg"})
+    assert matriculados == 1
+    linhas = sb.table.return_value.insert.call_args.args[0]
+    assert {l["metadata"]["deal_id"] for l in linhas} == {"deal-A"}
