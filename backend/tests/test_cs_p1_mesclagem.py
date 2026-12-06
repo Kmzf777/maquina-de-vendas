@@ -151,7 +151,7 @@ def test_cobertura_bate_com_as_23_tabelas_de_producao():
     # simulação com o usuário de leitura não acusava, porque ele não enxerga essa tabela.
     producao = {
         "ad_conversions", "audience_sync_members", "broadcast_leads", "campaign_enrollments", "campaign_execution_log", "conversations",
-        "conversion_events", "deals", "follow_up_jobs", "follow_up_jobs_incidente_20261003",
+        "acerto_ja_chamado_20261206", "conversion_events", "deals", "follow_up_jobs", "follow_up_jobs_incidente_20261003",
         "lead_bling_contacts", "lead_daily_sends", "lead_events", "lead_notes",
         "lead_qualification_scores", "lead_seller_feelings", "lead_tags", "lp_email_jobs",
         "messages", "messages_archive", "quotes", "sales", "token_usage",
