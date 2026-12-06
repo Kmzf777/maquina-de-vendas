@@ -27,7 +27,7 @@ DESCRICAO = {
     "saude": "tem alegação de saúde",
     "preco": "tem preço",
     "custo": "tem custo interno (CMV)",
-    "origem": "trata a Serra da Canastra como selo (DO/IG)",
+    "origem": "encosta selo (IG/DO) na marca: IG ou DO no mesmo parágrafo que Canastra, Pratinha ou a nossa fazenda",
     "html": "tem HTML ativo (script, iframe, style ou evento)",
     "ia": "diz que o texto foi feito por IA (proibido no blog)",
 }
@@ -42,9 +42,6 @@ REGRAS: list[tuple[str, re.Pattern]] = [
         r"press[ãa]o\s+arterial|anti-?inflamat[óo]ri\w*|imunidade|\bacelera\s+o\s+metabolismo", _I)),
     ("preco", re.compile(r"R\$\s*\d|\b\d+(?:[.,]\d+)?\s*reais\b|\bpor\s+apenas\b", _I)),
     ("custo", re.compile(r"\bCMV\b|custo\s+(?:da\s+mercadoria|do\s+produto|de\s+produ[çc][ãa]o)", _I)),
-    ("origem", re.compile(
-        r"denomina[çc][ãa]o\s+de\s+origem|indica[çc][ãa]o\s+geogr[áa]fica|\b(?:DO|IG)\s+(?:da\s+)?(?:Serra\s+da\s+)?Canastra\b|"
-        r"selo\s+(?:de\s+origem\s+)?(?:da\s+)?(?:Serra\s+da\s+)?Canastra", _I)),
     ("html", re.compile(r"<\s*(?:script|iframe|style|object|embed|form|link|meta)\b|\son[a-z]+\s*=|javascript:", _I)),
     # "IA" só em maiúsculas e como palavra inteira (não pega dia, via, Bahia nem IAC, a variedade de café).
     ("ia", re.compile(r"\bIA\b|(?i:intelig[êe]ncia\s+artificial|\bchatgpt\b|\bgemini\b|\bgpt\b|\bllm\b|"
@@ -56,15 +53,40 @@ def _sem_tags(h: str) -> str:
     return _html.unescape(re.sub(r"<[^>]*>", " ", h))
 
 
+# Selo de origem (decisão do Rafael, 06/12/2026): falar de IG/DO de outras regiões (Cerrado Mineiro, a pesquisa da USP)
+# pode; o que não pode é encostar selo na marca — IG/DO no MESMO parágrafo que Canastra, Pratinha ou "nossa fazenda".
+_SELO = re.compile(r"(?i:denomina[çc][ãa]o\s+de\s+origem|indica[çc][ãa]o\s+geogr[áa]fica|indica[çc][ãa]o\s+de\s+proced[êe]ncia|"
+                   r"selo\s+de\s+origem)|\b(?:DO|IG)\b")
+_MARCA = re.compile(r"canastra|pratinha|nossa\s+fazenda|nossas?\s+lavouras?|nossos?\s+caf[ée]s?|\bsomos\b", _I)
+_BLOCO = re.compile(r"</(?:p|li|h[1-6]|div|td|th|blockquote)>", _I)
+
+
+def _trecho(alvo: str, ini: int, fim: int) -> str:
+    return re.sub(r"\s+", " ", alvo[max(0, ini - 30): fim + 30]).strip()
+
+
 def problemas_do_texto(h: str) -> list[Problema]:
     r: list[Problema] = []
     for tipo, rx in REGRAS:
         alvo = h if tipo == "html" else _sem_tags(h)
         m = rx.search(alvo)
         if m:
-            trecho = re.sub(r"\s+", " ", alvo[max(0, m.start() - 30): m.end() + 30]).strip()
-            r.append(Problema(tipo, trecho))
+            r.append(Problema(tipo, _trecho(alvo, m.start(), m.end())))
+    for bloco in _BLOCO.split(h):
+        texto = _sem_tags(bloco)
+        m = _SELO.search(texto)
+        if m and _MARCA.search(texto):
+            r.append(Problema("origem", _trecho(texto, m.start(), m.end())))
+            break
     return r
+
+
+# Chamada para ação (decisão do Rafael, 06/12/2026): todo post termina com <p class="cta"> e um link de produto.
+_CTA = re.compile(r'<p[^>]*class="cta"[^>]*>(?:(?!</p>)[\s\S])*?href="/products/[a-z0-9-]+"', _I)
+
+
+def tem_chamada(corpo_html: str) -> bool:
+    return bool(_CTA.search(corpo_html or ""))
 
 
 def contar_verificar(texto: str) -> int:
@@ -91,6 +113,8 @@ def validar_rascunho(r: Rascunho) -> tuple[list[str], list[str]]:
         bloqueios.append(f"description_tag com {len(r.description_tag)} caracteres (máx. {LIMITE_DESCRIPTION})")
     if not r.corpo_html.strip():
         bloqueios.append("corpo vazio")
+    elif not tem_chamada(r.corpo_html):
+        bloqueios.append('falta a chamada para ação no fim: um <p class="cta"> com o café que combina e o link /products/<handle>')
     campos = [("título", r.titulo), ("title_tag", r.title_tag), ("description_tag", r.description_tag),
               ("resumo", r.resumo_html), ("corpo", r.corpo_html), ("alt da imagem", r.alt_imagem)]
     for nome, texto in campos:

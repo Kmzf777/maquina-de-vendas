@@ -44,7 +44,7 @@ def produtos() -> str:
 
 REGRAS = """Regras duras (o código confere e devolve o texto se uma falhar):
 - Fatos: só os das transcrições/legendas dos vídeos e da ficha dos produtos. Fato que veio da pesquisa na web entra com o link da fonte na seção Fontes e marcado [VERIFICAR] logo depois da frase. Qualquer outro número, nome, data ou afirmação técnica também sai com [VERIFICAR]. Não invente pontuação SCA, altitude, variedade, processo ou notas de prova.
-- A fazenda fica em Pratinha/MG. Nunca escreva "Medeiros" (nem o nome da estrada). "Serra da Canastra" só como descrição da região, nunca como selo, Denominação de Origem ou Indicação Geográfica.
+- A fazenda fica em Pratinha/MG. Nunca escreva "Medeiros" (nem o nome da estrada). "Serra da Canastra" só como descrição da região. Pode falar de Indicação Geográfica ou Denominação de Origem de OUTRAS regiões (com fonte), mas nunca no mesmo parágrafo que Canastra, Pratinha ou a nossa fazenda: a marca não tem selo.
 - Proibido: alegação de saúde (emagrecer, antioxidante, prevenir ou curar doença, "faz bem para a saúde", "saudável"); preço, desconto ou valor em reais; custo ou qualquer dado interno; dizer que o texto foi feito, organizado ou revisado por IA, robô ou automação (nunca mencione IA, ChatGPT ou Gemini).
 - Português do Brasil, frases curtas, voz da marca ("nós", com a experiência da fazenda e da torra). Nada de encher linguiça para bater contagem de palavras."""
 
@@ -58,7 +58,10 @@ MODELO_GUIA = """Estrutura do guia (o tema da loja já mostra título, autor, da
 7. <h2>Erros comuns</h2> (sintoma → causa → ajuste), quando couber.
 8. <h2>Perguntas frequentes</h2> com 4 a 6 perguntas (<h3> + 2 a 4 linhas).
 9. <h2>Fontes</h2>: os vídeos usados, "nossa ficha técnica" e os links da pesquisa que você usou.
-Tamanho: 1.200 a 2.200 palavras; o que a pergunta pede, não mais. HTML simples: h2, h3, p, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, div class="em-resumo"."""
+Tamanho: 1.200 a 2.200 palavras; o que a pergunta pede, não mais. HTML simples: h2, h3, p, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, div class="em-resumo".
+Fechamento OBRIGATÓRIO: o último bloco do corpo é <p class="cta">…</p>, 1 a 2 frases que convidam o leitor a provar o café da
+Canastra que combina com o assunto, com o link <a href="/products/<handle>">nome</a> (só handles da lista). Tom de convite,
+sem preço, sem "compre já", sem urgência falsa. Ex.: "Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso.""""
 
 
 MODELO_EM_ALTA = """Estrutura do post "em alta" (comentário de algo que está acontecendo no mundo do café):
@@ -68,7 +71,10 @@ MODELO_EM_ALTA = """Estrutura do post "em alta" (comentário de algo que está a
 4. <h2>Perguntas frequentes</h2> com 2 a 4 perguntas, se couber.
 5. <h2>Fontes</h2>: os links usados.
 Tamanho: 500 a 900 palavras. Tom de quem entende de café, sem sensacionalismo. Pode citar a cotação da saca com fonte;
-nunca preço de produto. HTML simples (h2, h3, p, ul, li, strong, em, a, div class="em-resumo")."""
+nunca preço de produto. HTML simples (h2, h3, p, ul, li, strong, em, a, div class="em-resumo").
+Fechamento OBRIGATÓRIO: o último bloco do corpo é <p class="cta">…</p>, 1 a 2 frases que convidam o leitor a provar o café da
+Canastra que combina com o assunto, com o link <a href="/products/<handle>">nome</a> (só handles da lista). Tom de convite,
+sem preço, sem "compre já", sem urgência falsa. Ex.: "Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso.""""
 
 MODELO_RECEITA = """Estrutura da receita:
 1. Caixa "Em resumo" no topo: <div class="em-resumo"><p><strong>Em resumo:</strong> o que é, quanto tempo leva, rendimento.</p></div>
@@ -78,7 +84,10 @@ MODELO_RECEITA = """Estrutura da receita:
 5. <h2>Perguntas frequentes</h2> com 2 a 4 perguntas.
 6. <h2>Fontes</h2>: o nosso vídeo, se houver, e as referências da pesquisa.
 Tamanho: 400 a 900 palavras. Se a receita veio de um vídeo nosso, as medidas do vídeo valem; se não, use as da pesquisa com a fonte.
-HTML simples (h2, h3, p, ul, ol, li, table, strong, em, a, div class="em-resumo")."""
+HTML simples (h2, h3, p, ul, ol, li, table, strong, em, a, div class="em-resumo").
+Fechamento OBRIGATÓRIO: o último bloco do corpo é <p class="cta">…</p>, 1 a 2 frases que convidam o leitor a provar o café da
+Canastra que combina com o assunto, com o link <a href="/products/<handle>">nome</a> (só handles da lista). Tom de convite,
+sem preço, sem "compre já", sem urgência falsa. Ex.: "Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso.""""
 
 
 def _modelo(g: Guia) -> str:
