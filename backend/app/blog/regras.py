@@ -30,6 +30,7 @@ DESCRICAO = {
     "origem": "encosta selo (IG/DO) na marca: IG ou DO no mesmo parágrafo que Canastra, Pratinha ou a nossa fazenda",
     "html": "tem HTML ativo (script, iframe, style ou evento)",
     "ia": "diz que o texto foi feito por IA (proibido no blog)",
+    "estilo": "tem vício de texto de IA (escreva como gente)",
 }
 
 _I = re.IGNORECASE
@@ -43,6 +44,12 @@ REGRAS: list[tuple[str, re.Pattern]] = [
     ("preco", re.compile(r"R\$\s*\d|\b\d+(?:[.,]\d+)?\s*reais\b|\bpor\s+apenas\b", _I)),
     ("custo", re.compile(r"\bCMV\b|custo\s+(?:da\s+mercadoria|do\s+produto|de\s+produ[çc][ãa]o)", _I)),
     ("html", re.compile(r"<\s*(?:script|iframe|style|object|embed|form|link|meta)\b|\son[a-z]+\s*=|javascript:", _I)),
+    # Vícios de texto de IA (Rafael, 06/12/2026: "conteúdo menos AI slop, com cara de que um humano escreveu").
+    ("estilo", re.compile(
+        r"no\s+(?:mundo|universo)\s+do\s+caf[ée]|vale\s+(?:ressaltar|destacar|lembrar\s+que)|[ée]\s+importante\s+(?:destacar|ressaltar|notar)|"
+        r"mergulh\w*|desvend\w*|jornada|neste\s+artigo|nesse\s+artigo|em\s+suma\b|em\s+conclus[ãa]o|experi[êe]ncia\s+sensorial\s+[úu]nica|"
+        r"n[ãa]o\s+[ée]\s+apenas\s+uma?\b|mais\s+do\s+que\s+uma?\s+(?:simples\s+)?bebida|sem\s+mais\s+delongas|"
+        r"eleve\s+(?:a\s+)?sua\s+experi[êe]ncia|fascinante|verdadeira\s+obra\s+de\s+arte", _I)),
     # "IA" só em maiúsculas e como palavra inteira (não pega dia, via, Bahia nem IAC, a variedade de café).
     ("ia", re.compile(r"\bIA\b|(?i:intelig[êe]ncia\s+artificial|\bchatgpt\b|\bgemini\b|\bgpt\b|\bllm\b|"
                       r"(?:gerad|escrit|produzid|criad)[oa]s?\s+automaticamente|conte[úu]do\s+gerado)")),

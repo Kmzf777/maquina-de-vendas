@@ -48,6 +48,16 @@ REGRAS = """Regras duras (o código confere e devolve o texto se uma falhar):
 - Proibido: alegação de saúde (emagrecer, antioxidante, prevenir ou curar doença, "faz bem para a saúde", "saudável"); preço, desconto ou valor em reais; custo ou qualquer dado interno; dizer que o texto foi feito, organizado ou revisado por IA, robô ou automação (nunca mencione IA, ChatGPT ou Gemini).
 - Português do Brasil, frases curtas, voz da marca ("nós", com a experiência da fazenda e da torra). Nada de encher linguiça para bater contagem de palavras."""
 
+TOM = """Tom (vale para todo post; o Rafael quer texto com cara de gente, não de revista nem de IA):
+- Escreva como quem toma café e trabalha na fazenda conversando com um amigo: "a gente", frases curtas, uma opinião de verdade.
+- Varie o tamanho das frases. Pode uma frase de três palavras. Pode começar com "E" ou "Mas". Nada de tom de manual.
+- Conte um detalhe concreto nosso (o que se vê na lavoura, o que acontece na torra) em vez de adjetivo genérico.
+- Proibido (o código barra): "no mundo do café", "no universo do café", "vale ressaltar", "vale destacar", "é importante destacar",
+  "mergulhe", "desvende", "jornada", "neste artigo", "em suma", "em conclusão", "experiência sensorial única",
+  "não é apenas uma bebida", "mais do que uma bebida", "fascinante", "eleve sua experiência", "sem mais delongas".
+- Em alta: conversa e opinião, como quem comenta a notícia na mesa do café. Receita: carinhosa e prática.
+  Guia: didático, mas próximo; a caixa "Em resumo" fica só no guia (ajuda o Google e as IAs a citarem)."""
+
 MODELO_GUIA = """Estrutura do guia (o tema da loja já mostra título, autor, data, vídeos e produtos relacionados; o corpo NÃO repete isso):
 1. Caixa "Em resumo" no topo: <div class="em-resumo"><p><strong>Em resumo:</strong> …</p></div>, 3 a 5 linhas com a resposta e os números.
 2. <h2> de contexto curto, com a experiência própria da Canastra.
@@ -65,7 +75,7 @@ sem preço, sem "compre já", sem urgência falsa. Ex.: Para o seu cold brew, us
 
 
 MODELO_EM_ALTA = """Estrutura do post "em alta" (comentário de algo que está acontecendo no mundo do café):
-1. Caixa "Em resumo" no topo: <div class="em-resumo"><p><strong>Em resumo:</strong> o que aconteceu, em 2 a 3 linhas.</p></div>
+1. Abertura de 2 a 3 frases que fisga: o fato e por que isso interessa a quem toma café, já com a nossa opinião (sem caixa de resumo).
 2. <h2>O que aconteceu</h2>: os fatos, cada um com o link da fonte no texto.
 3. <h2>O que isso muda para quem toma café</h2>: a leitura da Canastra, com a experiência da fazenda e da torra.
 4. <h2>Perguntas frequentes</h2> com 2 a 4 perguntas, se couber.
@@ -77,7 +87,7 @@ Canastra que combina com o assunto, com o link <a href="/products/<handle>">nome
 sem preço, sem "compre já", sem urgência falsa. Ex.: Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso."""
 
 MODELO_RECEITA = """Estrutura da receita:
-1. Caixa "Em resumo" no topo: <div class="em-resumo"><p><strong>Em resumo:</strong> o que é, quanto tempo leva, rendimento.</p></div>
+1. Abertura curta e pessoal: quando a gente faz essa receita, para quem ela é, quanto tempo leva e quanto rende (sem caixa de resumo).
 2. <h2>Ingredientes</h2> em <ul>, com medidas (gramas, ml), indicando o café da Canastra que combina (link /products/<handle>, só handles da lista).
 3. <h2>Modo de preparo</h2> em <ol>, passos curtos.
 4. <h2>Dicas</h2>: moagem, temperatura, variações.
@@ -232,7 +242,7 @@ class Agente:
     async def briefing(self, g: Guia, videos: list[Video]) -> Briefing:
         prompt = "\n\n".join([
             _cabecalho(g), "Notas da pesquisa:\n" + (g.pesquisa or "(sem pesquisa)"),
-            "Vídeos da marca:\n" + fontes_dos_videos(videos), "Ficha dos produtos:\n" + ficha(), _modelo(g), REGRAS,
+            "Vídeos da marca:\n" + fontes_dos_videos(videos), "Ficha dos produtos:\n" + ficha(), _modelo(g), TOM, REGRAS,
             ("Pedidos de ajuste do Rafael (siga todos):\n" + "\n".join(f"- {a}" for a in g.ajustes)) if g.ajustes else "",
             'Devolva só JSON: {"palavra_chave": "...", "intencao": "1 frase", "titulo": "H1 até 70 caracteres", '
             '"perguntas": ["4 a 6 perguntas reais"], "esboco": "esboço em markdown: ## e ### na ordem do modelo, 1 linha do que vai em cada e de qual vídeo (link) sai"}',
@@ -252,7 +262,7 @@ class Agente:
              f"- Perguntas: {' | '.join(b.perguntas)}\n- Esboço:\n{b.esboco}") if b else "",
             "Notas da pesquisa:\n" + (g.pesquisa or "(sem pesquisa)"),
             "Vídeos da marca:\n" + fontes_dos_videos(videos), "Ficha dos produtos:\n" + ficha(),
-            "Produtos da loja (handle e nome; use só estes):\n" + produtos(), _modelo(g), REGRAS,
+            "Produtos da loja (handle e nome; use só estes):\n" + produtos(), _modelo(g), TOM, REGRAS,
             ("Pedidos de ajuste (siga todos):\n" + "\n".join(f"- {a}" for a in ajustes)) if ajustes else "",
             'Devolva só JSON: {"titulo": "H1", "handle": "url-em-minusculas-com-hifen-sem-acento", "title_tag": "até 60 caracteres, busca no começo", '
             '"description_tag": "até 155 caracteres", "resumo_html": "<p>2 a 3 linhas</p>", "corpo_html": "o guia em HTML", '
@@ -279,7 +289,7 @@ class Agente:
         for c in d.get("candidatos") or []:
             try:
                 r.append(Candidato(assunto=str(c["assunto"])[:160], resumo=str(c.get("resumo") or ""),
-                                   categoria=str(c.get("categoria") or "outro"), relevancia=int(c.get("relevancia") or 0),
+                                   categoria=str(c.get("categoria") or "outro"), relevancia=int(c.get("relevancia") or 0), concorrente=bool(c.get("concorrente")),
                                    fontes=await resolver_links([str(u) for u in c.get("fontes") or [] if str(u).startswith("http")])))
             except (KeyError, TypeError, ValueError):
                 continue
