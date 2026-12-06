@@ -10,8 +10,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { primeiroNome, resumoDaNota, type Janela, type RepassePendente } from "@/lib/repasse-popup";
 
-/** Repasse mais velho que isto não entra (nem na lista). */
-export const JANELA_HORAS = 48;
+/**
+ * Repasse mais velho que isto não entra (nem na lista). 96 h cobre o fim de semana com
+ * folga: de sexta 16h a segunda 10h são 66 h, e 48 h esconderia o lead de sexta à noite.
+ */
+export const JANELA_HORAS = 96;
 const LIMITE_EVENTOS = 300;
 const NOTA_TRANSBORDO = "[button_flow] ➡️ [TRANSBORDO%";
 
