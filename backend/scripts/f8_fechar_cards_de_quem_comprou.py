@@ -33,12 +33,36 @@ from app.follow_up.kit import venda_e_kit
 from app.leads import card_comercial as cc
 
 
+PAGINA = 1000   # teto do PostgREST em produção (PGRST_DB_MAX_ROWS): peça o que pedir, vêm 1.000
+BLOCO = 100     # ids por `.in_()`: mantém a URL curta
+
+
+def _todas(consulta_de) -> list[dict]:
+    """Todas as linhas de uma consulta, página a página. `consulta_de` monta a consulta do zero
+    (com `.order(...)` estável) a cada página.
+
+    Achado em produção em 06/12/2026: a leitura dos cards abertos era uma consulta só, com
+    `.limit(5000)`. A API do banco corta em 1.000 linhas; com 2.365 cards abertos o script
+    enxergava menos da metade e a simulação achou 4 cards em vez de 28."""
+    linhas: list[dict] = []
+    inicio = 0
+    while True:
+        pagina = consulta_de().range(inicio, inicio + PAGINA - 1).execute().data or []
+        linhas.extend(pagina)
+        if len(pagina) < PAGINA:
+            return linhas
+        inicio += PAGINA
+
+
 def _vendas_com_kit(sb, sale_ids: list[str]) -> set[str]:
     """Das vendas dadas, as que têm ALGUM item de kit degustação (lê `sale_items`)."""
     if not sale_ids:
         return set()
-    itens = (sb.table("sale_items").select("sale_id, bling_product_id")
-             .in_("sale_id", sale_ids).limit(10000).execute().data or [])
+    itens: list[dict] = []
+    for i in range(0, len(sale_ids), BLOCO):
+        bloco = sale_ids[i:i + BLOCO]
+        itens += _todas(lambda: sb.table("sale_items").select("id, sale_id, bling_product_id")
+                        .in_("sale_id", bloco).order("id"))
     por_venda: dict[str, list[dict]] = {}
     for item in itens:
         por_venda.setdefault(item["sale_id"], []).append(item)
@@ -51,9 +75,10 @@ def candidatos() -> list[dict]:
     etapas = {e["id"]: e.get("key") for e in
               (sb.table("pipeline_stages").select("id, key")
                .in_("pipeline_id", list(cc.FUNIS_PROSPECCAO)).execute().data or [])}
-    cards = (sb.table("deals").select("id, lead_id, pipeline_id, stage_id, closed_at, created_at")
-             .in_("pipeline_id", list(cc.FUNIS_PROSPECCAO)).is_("closed_at", "null")
-             .limit(5000).execute().data or [])
+    cards = _todas(lambda: sb.table("deals")
+                   .select("id, lead_id, pipeline_id, stage_id, closed_at, created_at")
+                   .in_("pipeline_id", list(cc.FUNIS_PROSPECCAO)).is_("closed_at", "null")
+                   .order("id"))
     por_lead: dict[str, list[dict]] = {}
     for c in cards:
         c["etapa_key"] = etapas.get(c.get("stage_id"))
@@ -62,10 +87,12 @@ def candidatos() -> list[dict]:
 
     saida = []
     lead_ids = sorted(por_lead)
-    for i in range(0, len(lead_ids), 100):
-        vendas = (sb.table("sales").select("id, lead_id, deal_id, value, status, sold_at")
-                  .in_("lead_id", lead_ids[i:i + 100]).is_("deal_id", "null")
-                  .neq("status", "cancelada").execute().data or [])
+    for i in range(0, len(lead_ids), BLOCO):
+        bloco = lead_ids[i:i + BLOCO]
+        vendas = _todas(lambda: sb.table("sales")
+                        .select("id, lead_id, deal_id, value, status, sold_at")
+                        .in_("lead_id", bloco).is_("deal_id", "null")
+                        .neq("status", "cancelada").order("id"))
         de_kit = _vendas_com_kit(sb, [v["id"] for v in vendas])
         por_lead_venda: dict[str, list[dict]] = {}
         for v in vendas:
