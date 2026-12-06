@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/sidebar";
 import { MenuLateralProvider, useMenuLateral } from "@/components/menu-lateral";
 import { NotificationToast } from "@/components/notification-toast";
+import { RepassePopup } from "@/components/repasse-popup";
 import { PresenceProvider } from "@/hooks/use-presence";
 import { useRealtimeKeepAlive } from "@/hooks/use-realtime-keepalive";
 
@@ -80,6 +81,7 @@ export function AuthenticatedShell({ children }: { children: React.ReactNode }) 
         {children}
       </main>
       <NotificationToast />
+      <RepassePopup />
       {/* Pop-up de SLA desligado (cartão ca54ae27). Para religar: <SlaReminderPopup /> de @/components/sla-reminder-popup. */}
     </div>
     </MenuLateralProvider>

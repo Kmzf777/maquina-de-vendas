@@ -23,7 +23,7 @@ function repasse(id: string, extra: Record<string, unknown> = {}) {
 
 function hook(parcial: Record<string, unknown> = {}) {
   estado.atual = {
-    popups: [], esperando: [], fora: 0, mostrarResumo: false, recebeRepasse: true,
+    popups: [], esperando: [], fora: 0, mostrarResumo: false, recebeRepasse: true, agoraMs: Date.now(),
     permissao: "granted", adiar: vi.fn(), reconhecerResumo: vi.fn(), pedirPermissao: vi.fn(),
     ...parcial,
   };
