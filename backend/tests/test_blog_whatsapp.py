@@ -115,7 +115,9 @@ class Provider:
     async def send_text(self, to, body): self.enviados.append(("texto", to, body)); return {"messages": [{}]}
     async def send_interactive_buttons(self, to, body, buttons, image_url=None): self.enviados.append(("botoes", to, body)); return {"messages": [{}]}
     async def send_image_bytes(self, to, image_bytes, mimetype="image/png", caption=None): self.enviados.append(("imagem", to, caption)); return {"messages": [{}]}
-    async def send_template(self, to, template_name, components=None, language_code="pt_BR"): self.enviados.append(("template", to, template_name)); return {"messages": [{}]}
+    async def send_template(self, to, template_name, components=None, language_code="pt_BR"):
+        self.componentes = components
+        self.enviados.append(("template", to, template_name)); return {"messages": [{}]}
 
 
 async def test_janela_fechada_manda_template_e_guarda_a_mensagem(fake_redis):
@@ -131,6 +133,13 @@ async def test_janela_fechada_manda_template_e_guarda_a_mensagem(fake_redis):
     await janela.registrar_entrada(fake_redis, AGORA)
     assert await m.despejar_pendentes() == 2
     assert [e[0] for e in p.enviados] == ["template", "botoes", "texto"]
+
+
+async def test_template_com_nome_no_parametro(fake_redis):
+    p = Provider()
+    m = janela.Mensageiro(fake_redis, p, ADMIN, "followjoao_conversa_solicitacao", parametros=["Rafael"], agora=lambda: AGORA)
+    await m.texto("x")
+    assert p.componentes == [{"type": "body", "parameters": [{"type": "text", "text": "Rafael"}]}]
 
 
 async def test_pulso_so_quando_a_janela_esta_perto_de_fechar(fake_redis):

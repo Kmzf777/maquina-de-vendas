@@ -205,7 +205,8 @@ def montar(redis) -> Robo:
     autor = e("BLOG_AUTOR") or "Rafael"
     fluxo = FluxoBlog(repo=repo, shopify=shopify, youtube=yt if yt.pode_editar else None, redator=agente, transcritor=transcritor,
                       pesquisador=agente, loja=e("SHOPIFY_LOJA") or "", dominio=e("BLOG_DOMINIO") or "cafecanastra.com", autor=autor)
-    m = janela.Mensageiro(redis, provider, admin, e("BLOG_TEMPLATE_JANELA"))
+    m = janela.Mensageiro(redis, provider, admin, e("BLOG_TEMPLATE_JANELA"),
+                          parametros=[x.strip() for x in (e("BLOG_TEMPLATE_PARAMETROS") or "").split(",") if x.strip()])
     faltando = [n for n, ok in [("Shopify", shopify), ("Instagram", ig), ("YouTube com OAuth", yt.pode_editar), ("modelo de mensagem", e("BLOG_TEMPLATE_JANELA"))] if not ok]
     if faltando:
         logger.warning("[BLOG] subiu sem: %s", ", ".join(faltando))

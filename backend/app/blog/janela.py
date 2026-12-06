@@ -44,8 +44,11 @@ async def aberta(redis, agora: datetime) -> bool:
 class Mensageiro:
     """Envia ao Rafael respeitando a janela. Devolve True se saiu agora, False se ficou na fila."""
 
-    def __init__(self, redis, provider, telefone: str, template: str | None, *, agora: Callable[[], datetime] | None = None):
+    def __init__(self, redis, provider, telefone: str, template: str | None, *, parametros: list[str] | None = None,
+                 agora: Callable[[], datetime] | None = None):
         self.redis, self.p, self.tel, self.template = redis, provider, telefone, template
+        # Os modelos de utilidade aprovados da conta pedem o nome ({{1}}): BLOG_TEMPLATE_PARAMETROS=Rafael.
+        self.parametros = parametros or []
         self._agora = agora or (lambda: datetime.now(timezone.utc))
 
     async def _abrir(self) -> None:
@@ -55,7 +58,8 @@ class Mensageiro:
             return
         if not self.template:
             raise RuntimeError("janela de 24 h fechada e sem BLOG_TEMPLATE_JANELA para reabrir")
-        await self.p.send_template(self.tel, self.template)
+        comp = [{"type": "body", "parameters": [{"type": "text", "text": x} for x in self.parametros]}] if self.parametros else None
+        await self.p.send_template(self.tel, self.template, comp)
         await self.redis.set(CHAVE_TEMPLATE, self._agora().isoformat())
 
     async def _enviar(self, item: dict) -> None:

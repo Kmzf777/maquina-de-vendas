@@ -42,7 +42,8 @@ memória quando o guia sai da transcrição.
 |---|---|
 | `BLOG_ATIVO=true` | liga o desvio e o robô |
 | `BLOG_ADMIN_PHONE=553498861441` | quem recebe as prévias |
-| `BLOG_TEMPLATE_JANELA` | nome de um modelo de UTILIDADE aprovado, sem variável, para reabrir a janela |
+| `BLOG_TEMPLATE_JANELA` | nome de um modelo de UTILIDADE aprovado, para reabrir a janela (ex.: `followjoao_conversa_solicitacao`) |
+| `BLOG_TEMPLATE_PARAMETROS` | os valores das variáveis do modelo, separados por vírgula (ex.: `Rafael` para o {{1}}) |
 | `SHOPIFY_LOJA`, `SHOPIFY_CLIENT_ID`, `SHOPIFY_CLIENT_SECRET` | app do Dev Dashboard com `write_content` e `read_products` |
 | `META_IG_TOKEN`, `META_IG_USER_ID` | os mesmos do agente de Instagram da central |
 | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN` | OAuth do dono do canal (escopo `youtube.force-ssl`) |
