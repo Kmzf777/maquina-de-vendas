@@ -24,3 +24,11 @@ def test_dado_com_fonte_linkada_entra_sem_verificar():
     r = agente.REGRAS
     assert "link da fonte" in r and "sem [VERIFICAR]" in r
     assert "Pratinha/MG" in r and "Medeiros" in r
+
+
+def test_imagem_do_blog_fixa_pyav_compativel_com_o_faster_whisper():
+    # 06/12/2026: PyAV 19 removeu `metadata_errors`, que o faster-whisper 1.2 ainda usa ("open() got an unexpected
+    # keyword argument 'metadata_errors'"); a transcrição do 1º guia real quebrou por isso.
+    from pathlib import Path
+    reqs = (Path(__file__).parent.parent / "requirements-blog.txt").read_text(encoding="utf-8")
+    assert "av>=11,<15" in reqs
