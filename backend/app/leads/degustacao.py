@@ -5,7 +5,7 @@ Decisões do Rafael (DECISOES.md da investigação do CRM): KIT, K1, K8, G1, E2,
 Uma função decide tudo, `apos_venda(sale_id)`, chamada depois de a venda e os itens estarem
 gravados:
 
-- ENTRADA. Venda válida COM kit (`sales.tipo = 'kit'`: um dos quatro ids, mesmo com outro
+- ENTRADA. Venda válida COM kit (`sales.tipo = 'kit'`: um dos ids de `follow_up/kit.py`, mesmo com outro
   produto junto, E2) de lead sem pedido anterior que não seja kit. O MESMO card aberto do lead
   vai para "Kit enviado"; sem card, nasce ali. A venda NÃO fecha o card (G1).
 - NÃO ENTRA. Quem já é cliente (tem pedido válido sem kit). Quem tem venda antiga sem tipo
@@ -91,7 +91,7 @@ TIPO_PEDIDO = "pedido"
 
 # ── Decisão (pura) ───────────────────────────────────────────────────────────────────
 def tipo_da_venda(itens: Iterable[Mapping[str, Any]] | None) -> str | None:
-    """`kit` se algum item é um dos quatro ids; `pedido` se há itens e nenhum é kit; sem item,
+    """`kit` se algum item é um dos ids do kit degustação; `pedido` se há itens e nenhum é kit; sem item,
     None (não classificada). É o mesmo cálculo do gatilho `fn_lead_events_sale_items_kit`."""
     from app.follow_up.kit import venda_e_kit
     itens = list(itens or ())

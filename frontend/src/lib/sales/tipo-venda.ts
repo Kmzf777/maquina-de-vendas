@@ -1,7 +1,7 @@
 /**
  * Tipo da venda: `kit` ou `pedido` (S3a, 05/12/2026; decisões K4, K5 e E2 do Rafael).
  *
- * `kit` = a venda tem um kit degustação (um dos quatro ids do Bling, `components/sales/kits.ts`),
+ * `kit` = a venda tem um kit degustação (um dos ids do Bling em `components/sales/kits.ts`),
  * mesmo com outro produto junto. `pedido` = tem produto e nenhum é kit. Sem tipo = venda antiga
  * lançada à mão, sem item: fica "Não classificada" até o vendedor marcar.
  *

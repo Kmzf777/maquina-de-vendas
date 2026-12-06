@@ -3,7 +3,7 @@
 
 A migração 20261205_s3a cria `sales.tipo` e o gatilho dos itens passa a preencher sozinho, mas
 só para venda nova ou alterada. Este acerto classifica as que já existem: `kit` se algum item
-é um dos quatro ids do kit degustação, `pedido` se há itens e nenhum é kit (mesma regra do
+é um dos ids do kit degustação (`follow_up/kit.py`), `pedido` se há itens e nenhum é kit (mesma regra do
 gatilho e de `app/leads/degustacao.tipo_da_venda`).
 
 Fica de fora: venda sem item (as manuais: ver `s3a_lista_manuais_kit`), venda que já tem tipo e
