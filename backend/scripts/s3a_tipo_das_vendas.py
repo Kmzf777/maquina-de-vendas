@@ -64,10 +64,13 @@ def _vendas(sb, desde: str) -> list[dict]:
 
 
 def _itens(sb, sale_ids: list[str]) -> dict[str, list[dict]]:
+    """Itens das vendas, lidos em páginas: o PostgREST devolve no máximo 1.000 linhas por pedido
+    (`.limit` maior não vence o teto), e item faltando viraria venda de kit classificada como pedido."""
     por_venda: dict[str, list[dict]] = {}
     for i in range(0, len(sale_ids), 100):
-        for item in (sb.table("sale_items").select("sale_id, bling_product_id")
-                     .in_("sale_id", sale_ids[i:i + 100]).limit(10000).execute().data or []):
+        parte = sale_ids[i:i + 100]
+        for item in _paginado(lambda: sb.table("sale_items").select("sale_id, bling_product_id, id")
+                              .in_("sale_id", parte).order("id")):
             por_venda.setdefault(item["sale_id"], []).append(item)
     return por_venda
 

@@ -138,19 +138,26 @@ def passo_de_desfazer(reg: dict, agora: dict | None, segmento_do_lead: str | Non
 
 
 # ── banco ────────────────────────────────────────────────────────────────────────────
+def _leads_com_venda_recente(sb) -> list[str]:
+    """Leads com alguma venda desde julho. Lido em páginas (teto de 1.000 linhas do PostgREST)."""
+    from scripts.s3a_tipo_das_vendas import _paginado
+    recentes = _paginado(lambda: sb.table("sales").select("id, lead_id").gte("sold_at", DESDE)
+                         .order("id"))
+    return sorted({v["lead_id"] for v in recentes if v.get("lead_id")})
+
+
 def _vendas_com_tipo(sb) -> list[dict]:
     """Todas as vendas dos leads que têm ALGUMA venda desde julho, com `tipo` resolvido."""
-    recentes = (sb.table("sales").select("lead_id").gte("sold_at", DESDE)
-                .limit(10000).execute().data or [])
-    lead_ids = sorted({v["lead_id"] for v in recentes if v.get("lead_id")})
+    from scripts.s3a_tipo_das_vendas import _itens, _paginado
+    lead_ids = _leads_com_venda_recente(sb)
     vendas: list[dict] = []
     for i in range(0, len(lead_ids), 50):
-        vendas.extend(sb.table("sales").select("*").in_("lead_id", lead_ids[i:i + 50])
-                      .limit(10000).execute().data or [])
-    resolvidas: list[dict] = []
-    for i in range(0, len(vendas), 100):
-        resolvidas.extend(dg._com_tipo(vendas[i:i + 100]))
-    return resolvidas
+        parte = lead_ids[i:i + 50]
+        vendas.extend(_paginado(lambda: sb.table("sales").select("*").in_("lead_id", parte).order("id")))
+    faltam = [v["id"] for v in vendas if v.get("tipo") not in (dg.TIPO_KIT, dg.TIPO_PEDIDO)]
+    itens = _itens(sb, faltam)
+    return [v if v.get("tipo") in (dg.TIPO_KIT, dg.TIPO_PEDIDO)
+            else {**v, "tipo": dg.tipo_da_venda(itens.get(v["id"]))} for v in vendas]
 
 
 def _cards(lead_id: str) -> list[dict]:
