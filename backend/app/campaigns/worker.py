@@ -20,6 +20,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
+from app.db.supabase import get_supabase
 from app.campaigns.service import (
     cancel_enrollment,
     pause_enrollment,
@@ -388,7 +389,7 @@ def _normalize_reply(text: str | None) -> str:
     return _RE_WS.sub(" ", _RE_PUNCT.sub(" ", t)).strip()
 
 
-def is_optout_reply(text: str | None) -> bool:
+def is_optout_reply(text: str | None, *, apos_toque_automatico: bool = False) -> bool:
     """True SÓ quando a mensagem INTEIRA é o rótulo do botão de saída.
 
     IGUALDADE normalizada, nunca substring — e a diferença é a de um lead quente virar
@@ -409,10 +410,179 @@ def is_optout_reply(text: str | None) -> bool:
     separada; uma delas ser EXATAMENTE o rótulo é o clique. "não tenho interesse em
     cápsulas" continua sendo interesse, porque a linha inteira não é o rótulo.
     """
-    return any(
+    if any(
         _normalize_reply(linha) in _OPTOUT_REPLY_LABELS
         for linha in (text or "").splitlines()
+    ):
+        return True
+    # D5 (05/12/2026): o texto DIGITADO só conta quando quem chama garante o contexto
+    # (a última mensagem que o lead recebeu foi um toque automático). Sem a garantia,
+    # esta função continua sendo só o botão — é o que protege a conversa com o vendedor.
+    return bool(apos_toque_automatico) and is_optout_typed(text)
+
+
+# ─── Saída por texto DIGITADO (D5, 05/12/2026) ───────────────────────────────────
+#
+# O 1º toque da cadência nova do João não tem botão (combinado do Rafael com o João em
+# 04/12), então "parar" e "não quero" escritos precisam valer. Duas travas, e as duas são
+# o que impede frase comercial de tirar lead quente:
+#
+#   1. LISTA FECHADA comparada com a mensagem INTEIRA (por linha, como o botão), com
+#      cortesia tolerada só nas PONTAS. Nunca substring: "não quero o moído, quero em
+#      grãos" não casa, porque sobra texto depois de "nao quero".
+#   2. CONTEXTO: só vale quando a última mensagem que o lead recebeu foi um toque
+#      automático (`ultima_saida_foi_toque_automatico`). "não quero" respondendo a uma
+#      pergunta do João é conversa.
+#
+# "nao", "cancelar" e "remover" ficam FORA de propósito: sozinhos, são resposta a uma
+# pergunta ou falam de um pedido.
+_OPTOUT_TYPED_PHRASES: frozenset[str] = frozenset({
+    "parar", "pare", "para", "pode parar", "parar mensagens", "parar as mensagens",
+    "para de mandar mensagem", "para de mandar mensagens", "pare de mandar mensagem",
+    "pare de mandar mensagens", "parar de receber", "parar de receber mensagens",
+    "sair", "quero sair", "quero parar",
+    "nao quero", "nao quero mais", "nao quero receber", "nao quero mais receber",
+    "nao quero receber mensagens", "nao quero mais receber mensagens",
+    "nao quero mais mensagens", "nao quero mensagens",
+    "nao tenho interesse", "nao tenho mais interesse", "sem interesse",
+    "nao me mande mais", "nao me mande mais mensagem", "nao me mande mais mensagens",
+    "nao mande mais", "nao mande mais mensagem", "nao mande mais mensagens",
+    "nao me mande mensagem", "nao me mande mensagens",
+    "nao envie mais", "nao envie mais mensagens", "nao me envie mais mensagens",
+    "me tira da lista", "me tire da lista", "me remova da lista", "me remove da lista",
+})
+
+# Cortesia que pode vir colada na saída. Só é removida das PONTAS da mensagem; no meio
+# ela faz parte de uma frase que não é a saída.
+_CORTESIA: tuple[tuple[str, ...], ...] = tuple(
+    tuple(frase.split()) for frase in (
+        "por favor", "por gentileza", "pfv", "pf", "obrigado", "obrigada", "obg", "brigado",
+        "muito obrigado", "muito obrigada", "grato", "grata", "ok", "okay", "ola", "oi",
+        "bom dia", "boa tarde", "boa noite", "joao", "mas",
     )
+)
+
+# Quem mandou a última mensagem que o lead RECEBEU, quando ela é de automação. `seller`
+# (vendedor pela tela), `agent`/`valeria_botoes`/`button_flow` (Valéria) ficam de fora:
+# a Valéria tem opt-out próprio, e o vendedor é conversa.
+_SENT_BY_AUTOMATICO: frozenset[str] = frozenset({"followup", "broadcast", "campaign", "automation"})
+
+DESTINO_PERDIDO = "perdido"
+DESTINO_CLIENTE = "cliente"
+_MOTIVO_SEM_INTERESSE = "Sem interesse (pediu para não receber mensagens)"
+_MOTIVO_PARAR = "Pediu para parar as mensagens"
+_ROTULOS_SEM_INTERESSE: frozenset[str] = frozenset({
+    "nao tenho interesse", "nao tenho mais interesse", "sem interesse", "nao quero",
+    "nao quero mais",
+})
+
+
+def _sem_cortesia(normalizado: str) -> str:
+    """Tira saudação e agradecimento das PONTAS de um texto já normalizado. PURA."""
+    palavras = normalizado.split()
+    mudou = True
+    while mudou and palavras:
+        mudou = False
+        for frase in _CORTESIA:
+            n = len(frase)
+            if len(palavras) > n and tuple(palavras[:n]) == frase:
+                palavras, mudou = palavras[n:], True
+            if len(palavras) > n and tuple(palavras[-n:]) == frase:
+                palavras, mudou = palavras[:-n], True
+    return " ".join(palavras)
+
+
+def is_optout_typed(text: str | None) -> bool:
+    """Alguma LINHA da mensagem é, inteira, um pedido de saída digitado? PURA.
+
+    Igualdade com a lista fechada depois de normalizar e de tirar a cortesia das pontas.
+    Quem decide se o contexto permite agir é o chamador (`handle_optout_reply`).
+    """
+    return any(
+        _sem_cortesia(_normalize_reply(linha)) in _OPTOUT_TYPED_PHRASES
+        for linha in (text or "").splitlines()
+    )
+
+
+def motivo_da_saida(text: str | None) -> str:
+    """O motivo gravado no card: "sem interesse" ou "pediu para parar". PURA."""
+    for linha in (text or "").splitlines():
+        if _sem_cortesia(_normalize_reply(linha)) in _ROTULOS_SEM_INTERESSE:
+            return _MOTIVO_SEM_INTERESSE
+    return _MOTIVO_PARAR
+
+
+def ultima_saida_foi_toque_automatico(lead_id: str | None) -> bool:
+    """A última mensagem que o lead RECEBEU saiu de automação? Falha FECHADA (False).
+
+    Não saber o contexto é razão para não tirar ninguém por uma palavra solta: o botão
+    continua valendo sem esta consulta.
+    """
+    if not lead_id:
+        return False
+    try:
+        res = (
+            get_supabase().table("messages").select("sent_by, role")
+            .eq("lead_id", lead_id).in_("role", ["assistant"])
+            .order("created_at", desc=True).limit(1).execute()
+        )
+        linhas = res.data or []
+        return bool(linhas) and (linhas[0].get("sent_by") in _SENT_BY_AUTOMATICO)
+    except Exception as exc:
+        logger.warning("[OPT-OUT] não li a última mensagem enviada ao lead %s: %s", lead_id, exc)
+        return False
+
+
+def lead_ja_comprou(lead_id: str | None) -> bool:
+    """O lead tem alguma venda não cancelada? Na dúvida, True.
+
+    A assimetria é de propósito (E18): fechar como Perdido o card de quem compra é o erro
+    caro; deixar aberto o de quem não compra é só um card a mais no quadro.
+    """
+    if not lead_id:
+        return False
+    try:
+        res = get_supabase().table("sales").select("id, status").eq("lead_id", lead_id).execute()
+        return any(
+            not str(v.get("status") or "").lower().startswith("cancel") for v in (res.data or [])
+        )
+    except Exception as exc:
+        logger.warning("[OPT-OUT] não li as vendas do lead %s (trato como cliente): %s", lead_id, exc)
+        return True
+
+
+def _aplicar_saida(lead: dict, text: str | None) -> str:
+    """O destino de quem pediu para sair (E18, 05/12/2026). Devolve `DESTINO_*`.
+
+    Substitui `leads.service.apply_optout_side_effects` NESTE caminho: aquele manda todo
+    card para o funil Blacklist, que por decisão do Rafael fica só para bloqueio manual.
+    Aqui:
+
+      · tudo o que é automático é cancelado (matrículas de campanha e follow-ups), para
+        cliente e para prospect;
+      · quem NUNCA comprou tem os cards levados a Perdido no PRÓPRIO funil, com o motivo;
+      · quem já comprou fica onde está — o vendedor segue atendendo.
+
+    O que cala os envios daqui para a frente é `leads.opt_out`, que o chamador já gravou.
+    """
+    lead_id = lead["id"]
+    try:
+        from app.campaigns.service import cancel_enrollments_for_lead
+        cancel_enrollments_for_lead(lead_id)
+    except Exception as exc:
+        logger.error("[OPT-OUT] falha ao cancelar matrículas do lead %s: %s", lead_id, exc)
+    phone = lead.get("phone") or ""
+    if phone:
+        try:
+            from app.follow_up.service import cancel_followups_by_phone
+            cancel_followups_by_phone(phone, reason="optout_botao", preserve_scheduled_return=False)
+        except Exception as exc:
+            logger.error("[OPT-OUT] falha ao cancelar follow-ups do lead %s: %s", lead_id, exc)
+    if lead_ja_comprou(lead_id):
+        return DESTINO_CLIENTE
+    from app.leads.service import move_lead_deals_to_perdido
+    move_lead_deals_to_perdido(lead_id, motivo_da_saida(text), codigo="outro")
+    return DESTINO_PERDIDO
 
 
 def _optout_por_politica(enrollment: dict, texto: str | None) -> None:
@@ -452,9 +622,14 @@ def handle_optout_reply(
     cadência. Quem está tem a política `optout` do nó (§11), que decide pelo rótulo
     declarado e cai no mesmo `_gravar_optout` daqui.
     """
-    if not is_optout_reply(text):
-        return False
-    return _gravar_optout(lead, text, conversation_id)
+    if is_optout_reply(text):
+        return _gravar_optout(lead, text, conversation_id)
+    # Texto digitado (D5): a consulta de contexto só é paga quando a frase casa.
+    if is_optout_typed(text) and not (lead or {}).get("opt_out") and (
+        ultima_saida_foi_toque_automatico((lead or {}).get("id"))
+    ):
+        return _gravar_optout(lead, text, conversation_id)
+    return False
 
 
 def _gravar_optout(
@@ -489,25 +664,36 @@ def _gravar_optout(
         )
         return False
     limpo = (text or "").strip()
+    destino = None
     try:
-        from app.leads.service import (
-            append_lead_observation, apply_optout_side_effects, save_message,
+        destino = _aplicar_saida(lead, text)
+    except Exception as exc:
+        logger.error(
+            "[OPT-OUT] destino da saída do lead %s falhou (opt_out já gravado): %s",
+            lead_id, exc, exc_info=True,
         )
-        apply_optout_side_effects(lead_id, lead.get("phone") or "", reason="optout_botao")
+    try:
+        from app.leads.service import append_lead_observation, save_message
         _ts = datetime.now(_TZ_BR).strftime("%d/%m/%Y %H:%M")
+        if destino == DESTINO_CLIENTE:
+            detalhe = "Cliente: o card fica onde está e o vendedor segue atendendo."
+        elif destino == DESTINO_PERDIDO:
+            detalhe = f"Card fechado como Perdido no próprio funil ({motivo_da_saida(text)})."
+        else:
+            detalhe = "Card não foi movido (falha ao aplicar o destino)."
         append_lead_observation(
             lead_id,
-            f"🚫 [OPT-OUT DEFINITIVO] Registado em {_ts}. "
-            f"Motivo: lead escolheu a saída de opt-out do template ({limpo!r}).",
+            f"🚫 [SEM MENSAGENS AUTOMÁTICAS] Registado em {_ts}. "
+            f"O lead pediu para sair ({limpo!r}). {detalhe}",
         )
         save_message(
             lead_id, "system",
-            f"[optout_botao] lead escolheu a saída de opt-out do template: {limpo!r}",
+            f"[optout_botao] lead pediu para sair das mensagens automáticas: {limpo!r}",
             conversation_id=conversation_id,
         )
     except Exception as exc:
         logger.error(
-            "[OPT-OUT] efeitos colaterais do opt-out do lead %s falharam (opt_out já gravado): %s",
+            "[OPT-OUT] registro da saída do lead %s falhou (opt_out já gravado): %s",
             lead_id, exc, exc_info=True,
         )
     logger.info(
