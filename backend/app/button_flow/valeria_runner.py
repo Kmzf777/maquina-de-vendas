@@ -76,6 +76,7 @@ import asyncio
 import logging
 import re
 import unicodedata
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -1164,10 +1165,14 @@ async def _executar_turno(
                                     decisao.motivo_codigo) or None
 
     from app.leads.repasse import motivo_do_repasse
+    efeitos = decisao.efeitos
+    if efeitos.handoff and resumo_lead.e_brinde(respostas):
+        # Brinde é private label nos dados (A2); a tag é a marca que o CRM mostra.
+        efeitos = replace(efeitos, tags=(*efeitos.tags, arvore.TAG_BRINDE))
     with motivo_do_repasse(decisao.motivo_codigo if decisao.efeitos.handoff else None,
                            estados):
         avancar = await asyncio.to_thread(
-            effects.aplicar, decisao.efeitos, lead=lead,
+            effects.aplicar, efeitos, lead=lead,
             conversation_id=conversation_id,
             evidencia=_evidencia_do_turno(evento, texto, wamid),
             # Quem lê as notas que `effects` escreve é o vendedor, antes de abordar o

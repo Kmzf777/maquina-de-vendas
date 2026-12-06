@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from app.button_flow import config, effects
@@ -212,9 +213,12 @@ async def repassar_parado(*, lead: dict, conversation: dict, channel: dict, prov
         digitados = await asyncio.to_thread(v1._textos_digitados, conversation_id)
         codigo = _repasse.MOTIVO_AUTOMATICO
         resumo = resumo_lead.resumo(respostas, digitados, ramo, codigo) or None
+        efeitos = decisao.efeitos
+        if resumo_lead.e_brinde(respostas):
+            efeitos = replace(efeitos, tags=(*efeitos.tags, arvore.TAG_BRINDE))
         with _repasse.motivo_do_repasse(codigo, resumo_lead.estados(respostas, codigo)):
             await asyncio.to_thread(
-                effects.aplicar, decisao.efeitos, lead=lead,
+                effects.aplicar, efeitos, lead=lead,
                 conversation_id=conversation_id, evidencia={"origem": "repasse_auto"},
                 fluxo=effects.FLUXO_VALERIA, ramo=ramo, resumo=resumo,
                 motivo_texto=f"repasse automático — parado há {horas:.0f}h em {node}",

@@ -4,7 +4,11 @@ Mesma v1 (`flow_state.flow = valeria_botoes_v1`), mesma engine, outro desenho de
 Com `VALERIA_ARVORE_DEZ` desligada (padrão) nada muda: `nos()` e `terminais()` devolvem
 o registry de sempre. Ligada, entram as decisões do Rafael de 30/11/2026 (DECISOES.md):
 
-  9.  caminho de BRINDE: compra por CPF, sem pergunta de CNPJ (B1 → B2 → B3);
+  9.  caminho de BRINDE: compra por CPF, sem pergunta de CNPJ. Desde 05/12/2026 (A2,
+      R4, E23) o brinde é PRIVATE LABEL nos dados: a tela B0 pergunta "com a sua logo
+      ou embalagem Canastra?"; com logo segue as telas do private label (P2 em diante);
+      sem logo vai por B1 → B2 → B3, com preço da tabela de atacado e mínimo de R$ 500
+      (N20). O repasse sai marcado "brinde" (`valeria_resumo.e_brinde`, `TAG_BRINDE`);
   16. atacado: preço, mínimo e frete na 2ª tela (NP, logo depois do tipo de negócio);
   17. private label: faixa de preço e lote mínimo na tela da oferta (P4/P4b), quando a
       política trouxer os números (`valeria_politica.faixa_pl`/`lote_pl`);
@@ -82,14 +86,48 @@ _NH = reg.No(
 )
 # O preço da NH é o do ATACADO, mas o nó não é do ramo: quem resolve `{preco}` precisa
 # saber em que setor do catálogo procurar.
-SETOR_DO_PRECO = {"NH": "atacado"}
+# B3 e B0b são telas do brinde: private label nos dados, preço da tabela de atacado.
+SETOR_DO_PRECO = {"NH": "atacado", "B0b": "atacado", "B3": "atacado"}
 
-_B1 = reg.No(
-    id="B1", rotulo_interno="B1 · Brinde: quantidade", tela="botoes", ramo="atacado",
+# Marca do lead de brinde no CRM. `add_tags_to_lead` procura o nome EXATO e devolve em
+# silêncio se a tag não existir: criar a tag "Brinde" no CRM é passo de quem liga a chave.
+TAG_BRINDE = "Brinde"
+
+# ── Brinde (A2, R4, E23): private label nos dados; regra comercial da N20 ───
+_B0 = reg.No(
+    id="B0", rotulo_interno="B0 · Brinde: logo ou Canastra", tela="botoes",
+    ramo="private_label",
     corpo=(
-        "boa! brinde a gente faz bastante, e pode ser no CPF, não precisa de CNPJ.\n\n"
-        "são quantas unidades, mais ou menos?"
+        "boa ideia de presente! e pode ser no CPF, não precisa de CNPJ.\n\n"
+        "o brinde vai com a sua logo na embalagem ou na embalagem da Canastra?"
     ),
+    botoes=(
+        reg.Botao("com_logo", "Com a minha logo", "P2"),
+        reg.Botao("canastra", "Embalagem Canastra", "B1"),
+        reg.Botao("nao_sei", "Ainda não sei", "B0b"),
+    ),
+)
+_B0B = reg.No(
+    id="B0b", rotulo_interno="B0b · Brinde: os dois jeitos", tela="botoes",
+    ramo="private_label",
+    corpo=(
+        "te mostro os dois jeitos:\n\n"
+        "• com a sua logo: {faixa_pl}, em lote mínimo de {lote_pl}\n"
+        "• na embalagem da Canastra: o Clássico 250g gira em torno de {preco} a unidade, "
+        "e o primeiro pedido é a partir de {minimo}\n\n"
+        "nos dois a compra pode ser no CPF.\n\n"
+        "qual combina mais?"
+    ),
+    produto="Clássico 250g",
+    botoes=(
+        reg.Botao("com_logo", "Com a minha logo", "P2"),
+        reg.Botao("canastra", "Embalagem Canastra", "B1"),
+        reg.Botao("falar_joao", "Falar com o João", "T_HANDOFF_PL"),
+    ),
+)
+_B1 = reg.No(
+    id="B1", rotulo_interno="B1 · Brinde: quantidade", tela="botoes", ramo="private_label",
+    corpo="são quantos presentes, mais ou menos?",
     botoes=(
         reg.Botao("ate50", "Até 50", "B2"),
         reg.Botao("ate200", "50 a 200", "B2"),
@@ -97,8 +135,8 @@ _B1 = reg.No(
     ),
 )
 _B2 = reg.No(
-    id="B2", rotulo_interno="B2 · Brinde: prazo", tela="botoes", ramo="atacado",
-    corpo="e pra quando você precisa?",
+    id="B2", rotulo_interno="B2 · Brinde: prazo", tela="botoes", ramo="private_label",
+    corpo="e pra quando você precisa dos presentes em mãos?",
     botoes=(
         reg.Botao("dias15", "Próximos 15 dias", "B3"),
         reg.Botao("mes", "Este mês ou o outro", "B3"),
@@ -107,18 +145,19 @@ _B2 = reg.No(
 )
 _B3 = reg.No(
     id="B3", rotulo_interno="B3 · Brinde: oferta + encaminhamento", tela="foto_botoes",
-    ramo="atacado",
+    ramo="private_label",
     corpo=(
         "esse é o Clássico 250g — torra escura, notas de caramelo e chocolate, 84 "
         "pontos, da nossa fazenda na Serra da Canastra.\n\n"
         "gira em torno de {preco} a unidade.\n\n"
         "o pedido mínimo é de {minimo}.\n\n"
+        "o frete é {frete}.\n\n"
         "gostaria de ser encaminhado ao vendedor?"
     ),
     foto="atacado/foto_1_classico.jpg",
     produto="Clássico 250g",
     botoes=(
-        reg.Botao("sim", "Sim, quero falar", "T_HANDOFF"),
+        reg.Botao("sim", "Sim, quero falar", "T_HANDOFF_PL"),
         reg.Botao("nao_agora", "Não agora", "T_ADIAR"),
     ),
 )
@@ -147,7 +186,7 @@ def _nos_dez() -> dict[str, reg.No]:
     menu = (
         por_id["negocio"],
         por_id["marca"],
-        reg.Botao("brinde", "Pra brinde", "B1",
+        reg.Botao("brinde", "Pra brinde", "B0",
                   descricao="presente de empresa, evento, fim de ano"),
         por_id["consumo"],
         por_id["exportacao"],
@@ -164,7 +203,7 @@ def _nos_dez() -> dict[str, reg.No]:
         # "Tenho uma dúvida" do consumo também passa pela tela de preço (N38).
         "C1": replace(c1, botoes=tuple(
             replace(b, destino="NH") if b.id == "duvida" else b for b in c1.botoes)),
-        "B1": _B1, "B2": _B2, "B3": _B3,
+        "B0": _B0, "B0b": _B0B, "B1": _B1, "B2": _B2, "B3": _B3,
         "P4": _com_faixa_pl(base["P4"]),
         "P4b": _com_faixa_pl(base["P4b"]),
     }
@@ -200,11 +239,14 @@ def terminais() -> dict[str, reg.Terminal]:
 
 # União das duas árvores: quem lê "que nó é este?" fora do turno (varreduras, ramo do
 # estado) precisa achar o nó mesmo depois de a chave mudar no meio de um atendimento.
-NOS_TODOS: dict[str, reg.No] = {**reg.NOS, "NP": _NP, "NH": _NH,
+NOS_TODOS: dict[str, reg.No] = {**reg.NOS, "NP": _NP, "NH": _NH, "B0": _B0, "B0b": _B0B,
                                 "B1": _B1, "B2": _B2, "B3": _B3}
 
 # Telas em que o lead já viu preço (para "sumiu antes/depois do preço").
 NOS_COM_PRECO = reg.NOS_COM_PRECO | {"NP", "NH", "B3"}
+# Telas do brinde sem logo (a oferta delas é a B3). Brinde COM logo anda pelas telas do
+# private label, e a oferta dele é a P4.
+_NOS_DO_BRINDE_SEM_LOGO = frozenset({"B0", "B0b", "B1", "B2"})
 
 
 def tela_de_preco(no_atual: str, estado: dict | None) -> str | None:
@@ -212,7 +254,8 @@ def tela_de_preco(no_atual: str, estado: dict | None) -> str | None:
 
     Quem já viu preço (está numa tela de preço ou passou por uma) vai direto ao
     vendedor. Quem não viu passa antes pela tela de preço do caminho em que está:
-    atacado → NP, brinde → B3, private label → P4 (a oferta já tem "Sim, quero falar"),
+    atacado → NP, brinde sem logo → B3, private label e brinde com logo → P4 (a oferta
+    já tem "Sim, quero falar"),
     sem ramo ou consumo → NH. Exportação vai direto ao Arthur: não há preço a mostrar.
     """
     est = estado if isinstance(estado, dict) else {}
@@ -223,7 +266,7 @@ def tela_de_preco(no_atual: str, estado: dict | None) -> str | None:
     ramo = est.get("ramo") or (no.ramo if no is not None else None)
     if ramo == "exportacao":
         return None
-    if no_atual in ("B1", "B2") or "B1" in respondidos:
+    if no_atual in _NOS_DO_BRINDE_SEM_LOGO:
         return "B3"
     if ramo == "atacado":
         return "NP"
