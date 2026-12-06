@@ -14,6 +14,7 @@
 
 begin;
 set local lock_timeout = '5s';
+set local role postgres;
 
 do $$
 declare

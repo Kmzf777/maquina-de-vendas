@@ -17,12 +17,14 @@
 -- acertos retroativos são scripts à parte (backend/scripts/s3a_*.py), cada um com simulação,
 -- desfazer e ok do Rafael.
 --
--- NAO E APLICADA PELO DEPLOY. Aplicar à mão, pelo psql do supabase_db, como `postgres`.
+-- NAO E APLICADA PELO DEPLOY. Aplicar à mão, pelo psql do supabase_db, como `supabase_admin`
+-- ou `postgres`: ela troca para o papel `postgres` sozinha, que é o dono das tabelas e funções.
 -- O código novo aceita o banco sem ela: sem o funil, nenhum card é movido.
 -- Reexecutar é seguro. Desfazer: scripts/s3a/rollback_20261205_s3a_degustacao.sql.
 
 begin;
 set local lock_timeout = '5s';
+set local role postgres;
 
 -- ── 1. FUNIL E ETAPAS ──────────────────────────────────────────────────────────────────
 insert into public.pipelines (id, name, order_index, owner_user_id, is_universal)
