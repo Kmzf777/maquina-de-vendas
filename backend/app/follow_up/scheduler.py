@@ -19,6 +19,8 @@ from app.follow_up.service import (
     carregar_ajustes_joao,
     disparos_de_hoje,
     SEM_TETO,
+    marcar_cobranca_pendente,
+    tick_cobrancas_se_pendente,
     templates_do_joao_hoje,
     # Quem comprou não recebe prospecção (spec 2026-10-06, P6) — a MESMA regra da
     # matrícula, relida na hora do envio.
@@ -674,6 +676,9 @@ async def process_due_followups(now: datetime | None = None) -> None:
     # após reivindicar, ou falha transitória sem estado terminal) ANTES de buscar os
     # devidos — assim eles reentram na fila deste tick. Espelha broadcast/worker.py.
     await asyncio.to_thread(_recover_stale_followup_jobs, now)
+    # Medição de cobrança (P4, 05/12/2026): só toca no banco se houve envio recente do
+    # João (marca em memória) e no máximo uma vez a cada 10 minutos.
+    await asyncio.to_thread(tick_cobrancas_se_pendente, now)
     jobs = await asyncio.to_thread(get_due_followups, now)
 
     # O ORÇAMENTO DE DISPAROS DO DIA (spec 2026-09-26 §4), resolvido NO MÁXIMO UMA VEZ
@@ -1973,6 +1978,8 @@ async def _persist_joao_touch_message(
             wamid=extract_wamid(send_result),
             metadata=dispatch_metadata(template_name),
         )
+        # Há retorno de cobrança da Meta a esperar para este envio (P4, 05/12/2026).
+        marcar_cobranca_pendente()
     except Exception as exc:
         logger.error(
             "[JOAO_TOUCH] falha ao persistir a mensagem do toque (lead %s): %s",

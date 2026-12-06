@@ -2756,13 +2756,16 @@ def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None)
     if criados:
         emit_event("followups")  # wake-up do worker (fail-open; o tick cobre)
     # As duas rotinas de 05/12/2026 pegam carona neste tick (cada uma com o seu freio):
-    # "Em atenção → Perdido" (N9) e a medição de cobrança (P4). Fail-soft: nenhuma das
-    # duas pode impedir a matrícula de devolver o que criou.
-    for rotina in (_tick_em_atencao, _tick_cobrancas):
-        try:
-            rotina(now)
-        except Exception as exc:
-            logger.error("[JOAO_CADENCIA] rotina %s falhou: %s", rotina.__name__, exc)
+    # "Em atenção → Perdido" (N9) e a medição de cobrança (P4). SÓ quando alguma
+    # cadência está ligada: o contrato "tudo desligado não pergunta nada ao banco"
+    # continua valendo. Fail-soft: nenhuma das duas pode impedir a matrícula de
+    # devolver o que criou.
+    if ajustes is not None:
+        for rotina in (_tick_em_atencao, _tick_cobrancas):
+            try:
+                rotina(now)
+            except Exception as exc:
+                logger.error("[JOAO_CADENCIA] rotina %s falhou: %s", rotina.__name__, exc)
     return criados
 
 
@@ -3044,6 +3047,31 @@ def registrar_cobrancas(now: datetime | None = None) -> int:
         sb.table("follow_up_jobs").update({"metadata": metadata}).eq("id", job["id"]).execute()
         gravados += 1
     return gravados
+
+
+# A abertura nova pode rodar em piloto com TODAS as cadências desligadas, e é justamente
+# aí que a medição importa. Quem envia (`scheduler._persist_joao_touch_message`) marca
+# que há retorno a esperar; o laço de envio chama `tick_cobrancas_se_pendente` a cada
+# tick, e ele só consulta o banco enquanto a marca vale. O relatório da API
+# (`GET /api/cadence/joao/cobranca`) também roda `registrar_cobrancas` antes de somar,
+# então um reinício do processo (que apaga a marca) não deixa o número velho.
+_cobranca_pendente_ate: datetime | None = None
+
+
+def marcar_cobranca_pendente(now: datetime | None = None) -> None:
+    global _cobranca_pendente_ate
+    _cobranca_pendente_ate = (now or datetime.now(timezone.utc)) + _COBRANCA_JANELA
+
+
+def tick_cobrancas_se_pendente(now: datetime | None = None) -> None:
+    """Chamado a cada tick do envio. Sem envio recente do João, não toca no banco."""
+    now = now or datetime.now(timezone.utc)
+    if _cobranca_pendente_ate is None or now > _cobranca_pendente_ate:
+        return
+    try:
+        _tick_cobrancas(now)
+    except Exception as exc:
+        logger.error("[COBRANCA] falha ao registrar a cobrança dos toques: %s", exc)
 
 
 def _tick_cobrancas(now: datetime) -> None:

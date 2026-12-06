@@ -480,8 +480,13 @@ async def get_joao_cobranca(dias: int = 30) -> dict:
     É o número que decide o 3º toque (P4): se os toques de Novo aparecem como
     `free_entry_point`, o número do João pega a janela gratuita do anúncio.
     """
-    from app.follow_up.service import resumo_de_cobranca
+    from app.follow_up.service import registrar_cobrancas, resumo_de_cobranca
     dias = max(1, min(int(dias), COBRANCA_DIAS_MAXIMO))
+    try:
+        # Traz o que a Meta já devolveu antes de somar: o relatório não depende do tick.
+        registrar_cobrancas()
+    except Exception as exc:
+        logger.warning("[COBRANCA] não atualizei as cobranças antes do relatório: %s", exc)
     por_template = resumo_de_cobranca(_jobs_enviados_do_joao(dias=dias))
     total = {
         campo: sum(linha[campo] for linha in por_template.values())
