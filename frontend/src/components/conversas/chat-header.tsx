@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/tooltip";
 import { AgentPersonaBadge } from "@/components/conversas/agent-persona-badge";
 import { agentStageKeyDoLead } from "@/lib/segmento";
+import { LeadClassificacao } from "@/components/conversas/lead-classificacao";
 
 interface ChatHeaderProps {
   conversation: Conversation;
@@ -144,6 +145,9 @@ export function ChatHeader({
           Valéria IA · {aiEnabled ? "Ativa" : "Pausada"}
         </button>
       )}
+
+      {/* S5: segmento editável e "Lead bom" (um toque), dentro do atendimento */}
+      {lead?.id && <LeadClassificacao leadId={lead.id} />}
 
       {/* Finalizar Conversa — ação dedicada, ao lado do menu "..." */}
       <TooltipProvider delayDuration={200}>
