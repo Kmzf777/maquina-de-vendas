@@ -51,6 +51,10 @@ class Video(_Base):
     segmentos: list | None = None
     transcrito_em: str | None = None
     coletado_em: str | None = None
+    # Avaliação do Gemini (avaliacao.py): o vídeo ensina algo que vale um guia? Afiliado/produto/promoção não.
+    tipo_conteudo: str | None = None
+    valor_blog: int | None = None
+    avaliacao: str | None = None
 
 
 @dataclass
@@ -79,7 +83,7 @@ class Rascunho(_Base):
 class Guia(_Base):
     id: str
     tema: str
-    tipo: str                      # novo | atualizacao
+    tipo: str                      # novo | atualizacao | em_alta | receita
     estado: str
     videos: list[str]
     criado_em: str
@@ -95,6 +99,9 @@ class Guia(_Base):
     publicado_em: str | None = None
     youtube_ok: list[str] = field(default_factory=list)
     erro: str | None = None
+    # Em alta e receita: o assunto (a notícia, o nome da receita) e as fontes da web.
+    assunto: str | None = None
+    fontes: list[str] = field(default_factory=list)
 
     @classmethod
     def de_dict(cls, d: dict | None):
@@ -106,6 +113,7 @@ class Guia(_Base):
         g.ajustes = list(d.get("ajustes") or [])
         g.youtube_ok = list(d.get("youtube_ok") or [])
         g.videos = list(d.get("videos") or [])
+        g.fontes = list(d.get("fontes") or [])
         return g
 
 
@@ -115,6 +123,8 @@ class Proposta:
     tipo: str
     videos: list[str]
     guia_id: str | None = None
+    assunto: str | None = None
+    fontes: list[str] = field(default_factory=list)
 
 
 @dataclass

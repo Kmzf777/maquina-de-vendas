@@ -42,14 +42,15 @@ def _mf(nome: str, valor: str) -> dict:
 def entrada_artigo(*, blog_id: str | None, rascunho: Rascunho, corpo: str, autor: str, videos: list[str],
                    produtos_ids: list[str], imagem: dict | None = None, publicado: bool = False) -> dict:
     """O input de articleCreate/articleUpdate de um guia. Puro."""
-    mfs = [_mf("videos", json.dumps(videos))]
+    # Sem vídeo (em alta, receita clássica): template padrão de artigo e sem o metafield de vídeos.
+    mfs = [_mf("videos", json.dumps(videos))] if videos else []
     if produtos_ids:  # lista vazia quebraria a validação do metafield
         mfs.append(_mf("produtos", json.dumps(produtos_ids)))
     mfs += [_mf("autor", autor), _mf("title_tag", rascunho.title_tag), _mf("description_tag", rascunho.description_tag)]
     e: dict = {
         "title": rascunho.titulo, "handle": rascunho.handle, "author": {"name": autor}, "body": corpo,
         "summary": rascunho.resumo_html, "tags": rascunho.tags, "isPublished": publicado,
-        "templateSuffix": TEMPLATE_SUFFIX, "metafields": mfs,
+        "templateSuffix": TEMPLATE_SUFFIX if videos else "", "metafields": mfs,
     }
     if blog_id:
         e["blogId"] = blog_id

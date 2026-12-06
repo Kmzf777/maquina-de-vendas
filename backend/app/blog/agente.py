@@ -61,6 +61,30 @@ MODELO_GUIA = """Estrutura do guia (o tema da loja já mostra título, autor, da
 Tamanho: 1.200 a 2.200 palavras; o que a pergunta pede, não mais. HTML simples: h2, h3, p, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, div class="em-resumo"."""
 
 
+MODELO_EM_ALTA = """Estrutura do post "em alta" (comentário de algo que está acontecendo no mundo do café):
+1. Caixa "Em resumo" no topo: <div class="em-resumo"><p><strong>Em resumo:</strong> o que aconteceu, em 2 a 3 linhas.</p></div>
+2. <h2>O que aconteceu</h2>: os fatos, cada um com o link da fonte no texto.
+3. <h2>O que isso muda para quem toma café</h2>: a leitura da Canastra, com a experiência da fazenda e da torra.
+4. <h2>Perguntas frequentes</h2> com 2 a 4 perguntas, se couber.
+5. <h2>Fontes</h2>: os links usados.
+Tamanho: 500 a 900 palavras. Tom de quem entende de café, sem sensacionalismo. Pode citar a cotação da saca com fonte;
+nunca preço de produto. HTML simples (h2, h3, p, ul, li, strong, em, a, div class="em-resumo")."""
+
+MODELO_RECEITA = """Estrutura da receita:
+1. Caixa "Em resumo" no topo: <div class="em-resumo"><p><strong>Em resumo:</strong> o que é, quanto tempo leva, rendimento.</p></div>
+2. <h2>Ingredientes</h2> em <ul>, com medidas (gramas, ml), indicando o café da Canastra que combina (link /products/<handle>, só handles da lista).
+3. <h2>Modo de preparo</h2> em <ol>, passos curtos.
+4. <h2>Dicas</h2>: moagem, temperatura, variações.
+5. <h2>Perguntas frequentes</h2> com 2 a 4 perguntas.
+6. <h2>Fontes</h2>: o nosso vídeo, se houver, e as referências da pesquisa.
+Tamanho: 400 a 900 palavras. Se a receita veio de um vídeo nosso, as medidas do vídeo valem; se não, use as da pesquisa com a fonte.
+HTML simples (h2, h3, p, ul, ol, li, table, strong, em, a, div class="em-resumo")."""
+
+
+def _modelo(g: Guia) -> str:
+    return {"em_alta": MODELO_EM_ALTA, "receita": MODELO_RECEITA}.get(g.tipo, MODELO_GUIA)
+
+
 def _mmss(s: float) -> str:
     return f"{int(s // 60)}:{int(s % 60):02d}"
 
@@ -75,6 +99,12 @@ def fontes_dos_videos(videos: list[Video]) -> str:
 
 
 def _cabecalho(g: Guia) -> str:
+    if g.tipo == "em_alta":
+        return (f"Post \"em alta\" do blog do Café Canastra (cafecanastra.com/blogs/blog): comentar \"{g.assunto}\". "
+                f"Fontes já achadas: {', '.join(g.fontes) or 'nenhuma'}.")
+    if g.tipo == "receita":
+        return (f"Receita do blog do Café Canastra (cafecanastra.com/blogs/blog, pilar receitas): \"{g.assunto}\". "
+                + ("Ela vem do nosso vídeo abaixo." if g.videos else "Não há vídeo nosso: é uma receita clássica."))
     t = tema_por_id(g.tema)
     tipo = ("É a ATUALIZAÇÃO de um guia publicado: mantenha o que está bom e encaixe o que os vídeos novos acrescentam."
             if g.tipo == "atualizacao" else "É um guia novo que consolida estes vídeos num texto só (nunca um post por vídeo).")
@@ -125,7 +155,11 @@ class Agente:
 
     async def pesquisar(self, g: Guia, videos: list[Video]) -> str:
         t = tema_por_id(g.tema)
-        sistema = (
+        foco = {
+            "em_alta": "Leia as fontes da notícia (abra os links com abrir_pagina), confirme os fatos em mais uma fonte e veja como outros sites trataram o assunto. ",
+            "receita": "Ache as medidas e o passo a passo de referência da receita em 2 ou 3 fontes confiáveis e as dúvidas que as pessoas têm. ",
+        }.get(g.tipo, "")
+        sistema = (foco + 
             "Você é o pesquisador de SEO e GEO do blog do Café Canastra (café especial; fazenda em Pratinha/MG; torra em Uberlândia). "
             "Use as ferramentas para entender a busca do tema no Google do Brasil: quem ranqueia, que tipo de página, as perguntas "
             "que as pessoas fazem, o que os concorrentes cobrem e o que falta. Faça de 3 a 8 buscas e abra de 1 a 4 páginas. "
@@ -134,7 +168,7 @@ class Agente:
             "· ## Fatos externos úteis (cada um com a URL da fonte). Até 900 palavras."
         )
         contents = [gc.user_content(
-            f"{_cabecalho(g)}\nBusca sugerida: \"{t.palavra_chave if t else g.tema}\".\n\nO que os vídeos da marca já dizem:\n{fontes_dos_videos(videos)[:6000]}")]
+            f"{_cabecalho(g)}\nBusca sugerida: \"{g.assunto or (t.palavra_chave if t else g.tema)}\".\n\nO que os vídeos da marca já dizem:\n{fontes_dos_videos(videos)[:6000]}")]
         tools = gc.build_tools(FERRAMENTAS)
         for _ in range(MAX_PASSOS):
             r = await gc.generate(modelo_pesquisa(), contents=contents, system_instruction=sistema, tools=tools, temperature=0.3)
@@ -161,7 +195,7 @@ class Agente:
     async def briefing(self, g: Guia, videos: list[Video]) -> Briefing:
         prompt = "\n\n".join([
             _cabecalho(g), "Notas da pesquisa:\n" + (g.pesquisa or "(sem pesquisa)"),
-            "Vídeos da marca:\n" + fontes_dos_videos(videos), "Ficha dos produtos:\n" + ficha(), MODELO_GUIA, REGRAS,
+            "Vídeos da marca:\n" + fontes_dos_videos(videos), "Ficha dos produtos:\n" + ficha(), _modelo(g), REGRAS,
             ("Pedidos de ajuste do Rafael (siga todos):\n" + "\n".join(f"- {a}" for a in g.ajustes)) if g.ajustes else "",
             'Devolva só JSON: {"palavra_chave": "...", "intencao": "1 frase", "titulo": "H1 até 70 caracteres", '
             '"perguntas": ["4 a 6 perguntas reais"], "esboco": "esboço em markdown: ## e ### na ordem do modelo, 1 linha do que vai em cada e de qual vídeo (link) sai"}',
@@ -181,7 +215,7 @@ class Agente:
              f"- Perguntas: {' | '.join(b.perguntas)}\n- Esboço:\n{b.esboco}") if b else "",
             "Notas da pesquisa:\n" + (g.pesquisa or "(sem pesquisa)"),
             "Vídeos da marca:\n" + fontes_dos_videos(videos), "Ficha dos produtos:\n" + ficha(),
-            "Produtos da loja (handle e nome; use só estes):\n" + produtos(), MODELO_GUIA, REGRAS,
+            "Produtos da loja (handle e nome; use só estes):\n" + produtos(), _modelo(g), REGRAS,
             ("Pedidos de ajuste (siga todos):\n" + "\n".join(f"- {a}" for a in ajustes)) if ajustes else "",
             'Devolva só JSON: {"titulo": "H1", "handle": "url-em-minusculas-com-hifen-sem-acento", "title_tag": "até 60 caracteres, busca no começo", '
             '"description_tag": "até 155 caracteres", "resumo_html": "<p>2 a 3 linhas</p>", "corpo_html": "o guia em HTML", '
@@ -191,3 +225,25 @@ class Agente:
         return Rascunho(titulo=str(d["titulo"]), handle=str(d["handle"]), title_tag=str(d["title_tag"]), description_tag=str(d["description_tag"]),
                         resumo_html=str(d.get("resumo_html") or ""), corpo_html=str(d["corpo_html"]), tags=[str(x) for x in d.get("tags") or []],
                         produtos=[str(x) for x in d.get("produtos") or []], alt_imagem=str(d.get("alt_imagem") or ""))
+
+    # ── avaliação dos vídeos e busca do "em alta" ──
+
+    async def avaliar_videos(self, videos: list[Video]) -> dict:
+        """{id: {tipo, valor, motivo}} para um lote de vídeos (avaliacao.py decide o que serve)."""
+        from app.blog.avaliacao import montar_prompt
+        return await self._json(montar_prompt(videos))
+
+    async def buscar_em_alta(self) -> list:
+        """Notícias e tendências da semana no mundo do café: busca do Google, depois JSON com categoria e fontes."""
+        from app.blog.em_alta import PROMPT_BUSCA, PROMPT_EXTRAIR, Candidato
+        pesquisa = await self._google(PROMPT_BUSCA)
+        d = await self._json(PROMPT_EXTRAIR + pesquisa)
+        r = []
+        for c in d.get("candidatos") or []:
+            try:
+                r.append(Candidato(assunto=str(c["assunto"])[:160], resumo=str(c.get("resumo") or ""),
+                                   categoria=str(c.get("categoria") or "outro"), relevancia=int(c.get("relevancia") or 0),
+                                   fontes=[str(u) for u in c.get("fontes") or [] if str(u).startswith("http")]))
+            except (KeyError, TypeError, ValueError):
+                continue
+        return r

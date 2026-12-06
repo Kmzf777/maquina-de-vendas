@@ -62,6 +62,7 @@ class FluxoBlog:
 
     async def criar_guia(self, p: Proposta) -> Guia:
         id_ = f"{p.tema[:28]}-{secrets.token_hex(3)}"
+        # tema de em alta e de receita: "em-alta" / "receitas" (o pilar); o assunto vai em `assunto`.
         orig = await self.guia(p.guia_id) if p.tipo == "atualizacao" and p.guia_id else None
         agora = self._iso()
         g = Guia(
@@ -71,6 +72,7 @@ class FluxoBlog:
             briefing=orig.briefing if orig else None,
             artigo_id=orig.artigo_id if orig else None, artigo_url=orig.artigo_url if orig else None,
             admin_url=orig.admin_url if orig else None, youtube_ok=list(orig.youtube_ok) if orig else [],
+            assunto=p.assunto, fontes=list(p.fontes),
         )
         await self.repo.gravar_guia(g)
         return g

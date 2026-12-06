@@ -3,7 +3,9 @@
 A cada volta (20 s):
 1. consome a fila `blog:eventos` (cliques e textos do Rafael desviados pelo webhook);
 2. com a janela de 24 h aberta, despeja as mensagens guardadas e, perto de fechar, manda o pulso;
-3. uma vez por dia, a partir das 7h (Brasília): coleta das três redes e seleção → uma proposta por tema;
+3. uma vez por dia, a partir das 7h (Brasília): coleta das três redes, avaliação dos vídeos novos (afiliado,
+   produto e promoção não viram guia), seleção → uma proposta por tema; uma vez por semana, um "em alta" do mundo do
+   café; e, se o blog está há 3 dias sem post, uma receita (decisões do Rafael, 06/12/2026; sem programação fixa);
 4. avança UM guia em etapa automática (transcrição, pesquisa, esboço, redação) e manda o resultado no WhatsApp;
 5. agendados cuja hora chegou viram publicados.
 Liga com BLOG_ATIVO=true. Nada é publicado sem o clique do Rafael.
@@ -20,13 +22,16 @@ from datetime import datetime, timedelta, timezone
 import redis.asyncio as aioredis
 
 from app.blog import janela, roteador
+from app.blog.avaliacao import LOTE as LOTE_AVALIACAO, aplicar_avaliacoes, precisa_avaliar
 from app.blog.coleta import coletar_videos
+from app.blog.em_alta import filtrar_em_alta, precisa_em_alta
+from app.blog.receitas import escolher_receita, precisa_receita
 from app.blog.fluxo import FluxoBlog
 from app.blog.previa import html_previa
 from app.blog.regras import montar_corpo
 from app.blog.selecao import propor_guias
 from app.blog.temas import tema_por_id
-from app.blog.tipos import AUTOMATICOS, Guia
+from app.blog.tipos import AUTOMATICOS, Guia, Proposta
 from app.blog.whatsapp import msg_erro, msg_esboco, msg_proposta, msg_revisao
 
 logger = logging.getLogger(__name__)
@@ -54,9 +59,10 @@ def ler_data(texto: str, agora: datetime) -> datetime | None:
 
 class Robo:
     def __init__(self, *, redis, fluxo: FluxoBlog, mensageiro: janela.Mensageiro, repo, fontes, navegador=None,
-                 transcritor=None, autor: str = "Rafael", agora=None):
+                 transcritor=None, autor: str = "Rafael", agora=None, agente=None):
         self.redis, self.fluxo, self.m, self.repo, self.fontes = redis, fluxo, mensageiro, repo, fontes
         self.navegador, self.transcritor, self.autor = navegador, transcritor, autor
+        self.agente = agente  # avalia vídeos e busca o "em alta" (sem ele, essas duas etapas ficam paradas)
         self._agora = agora or (lambda: datetime.now(timezone.utc))
 
     # ── mensagens ──
@@ -145,11 +151,58 @@ class Robo:
         await self.redis.set(CHAVE_SELECAO, hoje)
         r = await coletar_videos(self.repo, self.fontes)
         logger.info("[BLOG] coleta: %s", r)
+        await self.avaliar_novos()
         videos = await self.repo.videos()
         for p in propor_guias(videos, await self.repo.guias(), self._agora()):
-            g = await self.fluxo.criar_guia(p)
-            vs = [(v.url, v.rede, v.views) for v in videos if v.id in p.videos]
-            await self.m.botoes(*msg_proposta(g, vs))
+            await self._propor(p, videos)
+        await self.em_alta_da_semana()
+        await self.receita_se_parado()
+
+    async def _propor(self, p, videos) -> None:
+        g = await self.fluxo.criar_guia(p)
+        vs = [(v.url, v.rede, v.views) for v in videos if v.id in p.videos]
+        await self.m.botoes(*msg_proposta(g, vs))
+
+    async def avaliar_novos(self) -> int:
+        """Cada vídeo novo ganha tipo e nota (só uma vez); afiliado/produto/promoção ficam fora dos guias."""
+        if not self.agente:
+            return 0
+        pendentes = precisa_avaliar(await self.repo.videos())
+        n = 0
+        for i in range(0, len(pendentes), LOTE_AVALIACAO):
+            lote = pendentes[i:i + LOTE_AVALIACAO]
+            try:
+                mudados = aplicar_avaliacoes(lote, await self.agente.avaliar_videos(lote))
+            except Exception:  # noqa: BLE001 — sem avaliação, o vídeo só espera o próximo dia
+                logger.exception("[BLOG] avaliação dos vídeos falhou")
+                continue
+            await self.repo.gravar_videos(mudados)
+            n += len(mudados)
+        return n
+
+    async def em_alta_da_semana(self) -> None:
+        guias = await self.repo.guias()
+        if not self.agente or not precisa_em_alta(guias, self._agora()):
+            return
+        try:
+            candidatos = await self.agente.buscar_em_alta()
+        except Exception:  # noqa: BLE001
+            logger.exception("[BLOG] busca do em alta falhou")
+            return
+        cobertos = [g.assunto for g in guias if g.tipo == "em_alta" and g.assunto]
+        bons = filtrar_em_alta(candidatos, cobertos)
+        if bons:
+            c = bons[0]
+            await self._propor(Proposta(tema="em-alta", tipo="em_alta", videos=[], assunto=c.assunto, fontes=c.fontes), [])
+
+    async def receita_se_parado(self) -> None:
+        guias = await self.repo.guias()
+        if not precisa_receita(guias, self._agora()):
+            return
+        videos = await self.repo.videos()
+        p = escolher_receita(videos, guias)
+        if p:
+            await self._propor(p, videos)
 
     async def volta(self) -> None:
         await self.consumir_eventos()
@@ -210,7 +263,8 @@ def montar(redis) -> Robo:
     faltando = [n for n, ok in [("Shopify", shopify), ("Instagram", ig), ("YouTube com OAuth", yt.pode_editar), ("modelo de mensagem", e("BLOG_TEMPLATE_JANELA"))] if not ok]
     if faltando:
         logger.warning("[BLOG] subiu sem: %s", ", ".join(faltando))
-    return Robo(redis=redis, fluxo=fluxo, mensageiro=m, repo=repo, fontes=fontes, navegador=navegador, transcritor=transcritor, autor=autor)
+    return Robo(redis=redis, fluxo=fluxo, mensageiro=m, repo=repo, fontes=fontes, navegador=navegador, transcritor=transcritor,
+                autor=autor, agente=agente)
 
 
 async def principal() -> None:

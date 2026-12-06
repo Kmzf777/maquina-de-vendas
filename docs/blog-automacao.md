@@ -14,6 +14,7 @@ Testes: `backend/tests/test_blog_*.py`.
 | # | Etapa | O que faz |
 |---|---|---|
 | 1 | Coleta (todo dia, 7h) | Reels do IG (`media_url`, capa, views, salvamentos, compartilhamentos), vídeos do YouTube e do TikTok → `blog_videos`. Cada vídeo ganha um tema pela legenda (`temas.py`, os pilares da pesquisa de concorrência). |
+| 1b | Avaliação | O Gemini lê a legenda (e a fala) de cada vídeo novo e dá um tipo e uma nota de 0 a 10. Só entra em guia o que ensina (educativo, dica, preparo, fazenda, processo, receita, bastidor) com nota ≥ 6. Afiliado, produto na mão, promoção e humor ficam de fora (decisão do Rafael, 06/12/2026). |
 | 2 | Seleção | Tema com **3+ vídeos bons** e sem guia → mensagem "Proposta de guia" com **Fazer guia / Agora não**. Vídeo novo de tema que já tem guia → proposta de **atualizar** o guia (nunca post novo). Teto: 4 guias novos/mês. |
 | 3 | Transcrição | Whisper `small` no serviço `blog`, um vídeo por vez (IG pelo `media_url`; YouTube/TikTok pelo yt-dlp). |
 | 4 | Pesquisa | Agente Gemini com duas ferramentas: busca do Google e o Chromium (`abrir_pagina`). Sai com palavra-chave, perguntas reais, o que os concorrentes fazem, a lacuna e fatos com fonte. |
@@ -36,6 +37,16 @@ Testes: `backend/tests/test_blog_*.py`.
 VPS de 8 GB com ~0,7 GB livre. Swap de 4 GB criado em 05/12/2026 (`/swapfile`, `vm.swappiness=10`). O serviço `blog`
 tem teto de 1,5 GB e 1,5 CPU: se estourar, só ele reinicia. Chromium abre e fecha a cada uso; o Whisper é solto da
 memória quando o guia sai da transcrição.
+
+## Trilhas além dos guias (decisões do Rafael, 06/12/2026)
+- **Sem programação fixa.** Cada post nasce de um gatilho e o Rafael aprova pelo WhatsApp.
+- **Em alta:** no máximo uma proposta por semana. O agente busca as notícias da semana do mundo do café (safra e clima,
+  mercado e preço da saca, cafeterias e bebidas, métodos, eventos e concursos, pesquisa, cultura) e o filtro só deixa
+  passar o que é de café, com relevância ≥ 7, com fonte e ainda não coberto. Saúde, política e o que não é café ficam fora.
+  Post de 500 a 900 palavras, template padrão de artigo (sem vídeo).
+- **Receita:** quando o blog passa 3 dias sem post publicado e nada está a caminho. Primeiro uma receita que a Canastra
+  gravou em vídeo; sem vídeo, uma clássica da lista (`receitas.py`).
+- Migração: `supabase/migrations/20261206_blog_trilhas.sql`.
 
 ## Variáveis do `.env` do backend (valores quem põe é o Rafael)
 | Variável | O que é |

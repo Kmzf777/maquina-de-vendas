@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from statistics import median
 
+from app.blog.avaliacao import serve_para_blog
 from app.blog.tipos import Guia, Proposta, Video
 
 MIN_VIDEOS = 3
@@ -59,6 +60,8 @@ def videos_bons(videos: list[Video]) -> set[str]:
 
 def propor_guias(videos: list[Video], guias: list[Guia], agora: datetime, *, min_videos: int = MIN_VIDEOS,
                  max_videos: int = MAX_VIDEOS, max_por_mes: int = MAX_NOVOS_POR_MES) -> list[Proposta]:
+    # Só vídeo avaliado como conteúdo de valor (educativo, dica, fazenda…) entra; afiliado/produto/promoção não.
+    videos = [v for v in videos if serve_para_blog(v)]
     bons = videos_bons(videos)
     por_tema: dict[str, list[Video]] = {}
     for v in videos:
@@ -66,6 +69,7 @@ def propor_guias(videos: list[Video], guias: list[Guia], agora: datetime, *, min
             por_tema.setdefault(v.tema, []).append(v)
     mes = agora.strftime("%Y-%m")
     novos_no_mes = sum(1 for g in guias if g.tipo == "novo" and g.estado != "descartado" and g.criado_em[:7] == mes)
+    guias = [g for g in guias if g.tipo in ("novo", "atualizacao")]  # em alta e receita não bloqueiam tema de vídeo
 
     novos: list[tuple[float, Proposta]] = []
     atualizacoes: list[Proposta] = []

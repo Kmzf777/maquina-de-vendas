@@ -38,6 +38,14 @@ def _nome(g: Guia) -> str:
 
 
 def msg_proposta(g: Guia, videos: list[tuple[str, str, int | None]]) -> tuple[str, list[tuple[str, str]]]:
+    if g.tipo == "em_alta":
+        fontes = "\n".join(f"• {u}" for u in g.fontes[:3])
+        corpo = f"🔥 Em alta no mundo do café: *{g.assunto}*\nUm post curto com a visão da Canastra.\nFontes:\n{fontes}"
+        return _corta(corpo), [(botao_id("fazer", g.id), "Fazer post"), (botao_id("nao", g.id), "Agora não")]
+    if g.tipo == "receita":
+        origem = f"do nosso vídeo: {videos[0][0]}" if videos else "receita clássica, sem vídeo nosso"
+        corpo = f"🍰 Receita para o blog: *{g.assunto}* ({origem})\nO blog está há 3 dias sem post novo."
+        return _corta(corpo), [(botao_id("fazer", g.id), "Fazer receita"), (botao_id("nao", g.id), "Agora não")]
     linhas = "\n".join(f"• {_REDE.get(rede, rede)} · {views if views is not None else '—'} views · {url}" for url, rede, views in videos)
     if g.tipo == "atualizacao":
         corpo = f"🔄 Atualizar guia publicado: {_nome(g)}\nVídeos novos do tema:\n{linhas}"
