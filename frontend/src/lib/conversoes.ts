@@ -1,12 +1,13 @@
 // Rótulos e tradução de erro da aba "Conversões enviadas" (/trafego).
 export const STAGE_LABEL: Record<string, string> = {
   lead: "Lead", qualified: "Qualificado", opportunity: "Oportunidade", purchase: "Venda",
+  lead_bom: "Lead bom",
 };
 export const STATUS_LABEL: Record<string, string> = {
   pendente: "Pendente", enviado: "Enviado", erro: "Com erro", fora_da_janela: "Fora da janela", ignorado: "Ignorado",
 };
 export const PLATFORM_LABEL: Record<string, string> = { meta: "Meta Ads", google: "Google Ads" };
-export const STAGES = ["lead", "qualified", "opportunity", "purchase"] as const;
+export const STAGES = ["lead", "qualified", "opportunity", "purchase", "lead_bom"] as const;
 export const PLATFORMS = ["meta", "google"] as const;
 
 // O erro bruto vem do backend em inglês/técnico; o admin precisa saber o que fazer, não o stack.
