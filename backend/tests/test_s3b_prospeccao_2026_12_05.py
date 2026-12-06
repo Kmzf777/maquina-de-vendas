@@ -204,3 +204,56 @@ def test_base_fria_tem_padrao_de_14_dias():
 
 def test_base_fria_so_vale_para_prospeccao():
     assert svc.CADENCIAS_COM_BASE_FRIA == frozenset({"novo", "em_conversa", "proposta"})
+
+
+# ── quem respondeu não é rematriculado no tick seguinte ──────────────────────────
+#
+# A matrícula encerrada por resposta conta como "interrompida" e não segura o cooldown de
+# 90 dias (é o certo: se o lead sumir de novo, a régua volta). Mas a Proposta dispara só por
+# tempo de etapa, sem exigir silêncio: sem esta trava, o card voltaria ao toque 1 um minuto
+# depois de o lead responder — o oposto de "o vendedor assume".
+
+def _encerrada_por_resposta(job_type="joao_proposta"):
+    return [{"id": "j1", "job_type": job_type, "status": "cancelled",
+             "cancel_reason": svc.MOTIVO_LEAD_RESPONDEU,
+             "metadata": {"matricula_id": "m1", "matricula_em": (AGORA - timedelta(days=1)).isoformat()}}]
+
+
+def test_resposta_recente_segura_a_rematricula():
+    cadencia = svc.resolver_para_agendar("atacado", "proposta", {})
+    assert svc.motivo_resposta_recente(
+        cadencia, _encerrada_por_resposta(), AGORA - timedelta(hours=3), now=AGORA,
+    ) == svc.MOTIVO_CONVERSA_RECENTE
+
+
+def test_depois_do_silencio_a_regua_volta():
+    cadencia = svc.resolver_para_agendar("atacado", "proposta", {})
+    assert svc.motivo_resposta_recente(
+        cadencia, _encerrada_por_resposta(),
+        AGORA - timedelta(days=svc.DIAS_DE_SILENCIO_APOS_RESPOSTA, hours=1), now=AGORA) is None
+
+
+def test_sem_data_da_ultima_mensagem_falha_fechado():
+    cadencia = svc.resolver_para_agendar("atacado", "proposta", {})
+    assert svc.motivo_resposta_recente(
+        cadencia, _encerrada_por_resposta(), None, now=AGORA) == svc.MOTIVO_CONVERSA_RECENTE
+
+
+def test_quem_nunca_respondeu_nao_e_afetado():
+    cadencia = svc.resolver_para_agendar("atacado", "proposta", {})
+    assert svc.motivo_resposta_recente(cadencia, [], None, now=AGORA) is None
+    cancelado_por_outro_motivo = [{**_encerrada_por_resposta()[0], "cancel_reason": "pausa"}]
+    assert svc.motivo_resposta_recente(cadencia, cancelado_por_outro_motivo, None, now=AGORA) is None
+
+
+def test_regua_por_venda_nao_recomeca_para_a_mesma_venda():
+    """Pós-kit e reposição: o lead respondeu, o João assumiu. A régua só volta com venda nova."""
+    cadencia = svc.resolver_para_agendar("degustacao", "kit", {})
+    jobs = _encerrada_por_resposta("joao_kit")
+    muito_tempo = AGORA - timedelta(days=30)
+    assert svc.motivo_resposta_recente(
+        cadencia, jobs, muito_tempo, now=AGORA,
+        venda_em=AGORA - timedelta(days=20)) == svc.MOTIVO_JA_RESPONDEU_A_ESTA_REGUA
+    # venda DEPOIS daquela matrícula: é outro ciclo
+    assert svc.motivo_resposta_recente(
+        cadencia, jobs, muito_tempo, now=AGORA, venda_em=AGORA - timedelta(hours=2)) is None

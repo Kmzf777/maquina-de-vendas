@@ -51,3 +51,23 @@ def test_put_aceita_zero_so_onde_pode():
     assert [p.codigo for p in problemas] == ["ajuste_invalido"]
     _, problemas = api._ajustes_do_corpo({"abertura_hora_fim": 25})
     assert [p.codigo for p in problemas] == ["ajuste_invalido"]
+
+
+def _payload_da(funil, codigo):
+    from app.follow_up import cadence_joao as cj
+    return api._cadencia_payload(funil, cj.cadencia_do_funil(funil, codigo), {}, {})
+
+
+def test_cadencia_bloqueada_nao_aparece_como_ligavel():
+    """O GET dizia `pode_ligar: true` para a Reposição do Private Label e o PUT recusava."""
+    payload = _payload_da("reposicao_private_label", "reposicao")
+    assert payload["pode_ligar"] is False
+    assert "A4" in payload["bloqueio"]
+    assert _payload_da("reposicao_atacado", "reposicao")["bloqueio"] is None
+    assert _payload_da("reposicao_atacado", "reposicao")["pode_ligar"] is True
+
+
+def test_a_tela_sabe_que_a_resposta_encerra():
+    payload = _payload_da("atacado", "novo")
+    assert payload["resposta_encerra"] is True
+    assert payload["adiamento_resposta_dias"] == 0   # não há mais "esperam 3 dias"
