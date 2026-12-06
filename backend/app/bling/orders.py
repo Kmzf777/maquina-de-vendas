@@ -296,7 +296,7 @@ def _map_bling_items(pedido: dict) -> list[dict]:
 
 
 def pedido_tem_kit(pedido: dict) -> bool:
-    """O pedido do Bling tem ALGUM item de kit degustação (os quatro ids de `follow_up/kit.py`)?
+    """O pedido do Bling tem ALGUM item de kit degustação (os ids de `follow_up/kit.py`)?
 
     Decisões G1 (04/12) e E2 (05/12/2026) do Rafael: "qualquer venda que tenha um kit degustação"
     não fecha o card como Ganho e não abre a Reposição, mesmo com outro produto junto. A venda é
