@@ -1,0 +1,179 @@
+"""Automação do blog — decisões do Rafael de 06/12/2026:
+- sem programação fixa;
+- cada vídeo é AVALIADO antes de servir para guia: vídeo de afiliado, só segurando o produto ou promoção não vira guia;
+- trilha "em alta": notícias e tendências, só o que é do mundo do café;
+- receita entra quando o blog passa 3 dias sem post publicado.
+"""
+from datetime import datetime, timedelta, timezone
+
+from app.blog.avaliacao import MIN_VALOR, aplicar_avaliacoes, precisa_avaliar, serve_para_blog
+from app.blog.em_alta import Candidato, filtrar_em_alta, precisa_em_alta
+from app.blog.fluxo import FluxoBlog
+from app.blog.receitas import RECEITAS_CLASSICAS, escolher_receita, precisa_receita
+from app.blog.repo import RepoMemoria
+from app.blog.selecao import propor_guias
+from app.blog.shopify import entrada_artigo
+from app.blog.tipos import Guia, Proposta, Rascunho, Video
+from app.blog.whatsapp import msg_proposta
+
+AGORA = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+
+
+def video(id_, **kw) -> Video:
+    base = dict(id=id_, rede="instagram", id_rede=id_, url=f"https://www.instagram.com/reel/{id_}/", legenda="café coado",
+                publicado_em="2026-11-01T12:00:00+00:00", views=1000, curtidas=50, comentarios=5, saves=10, shares=5,
+                tema="cafe-coado", tipo_conteudo="educativo", valor_blog=8)
+    base.update(kw)
+    return Video(**base)
+
+
+def guia(**kw) -> Guia:
+    base = dict(id="g1", tema="cafe-coado", tipo="novo", estado="publicado", videos=[], criado_em="2026-11-10T10:00:00+00:00",
+                atualizado_em="2026-11-10T10:00:00+00:00", publicado_em="2026-11-15T10:00:00+00:00")
+    base.update(kw)
+    return Guia(**base)
+
+
+# ── avaliação dos vídeos ──
+
+def test_so_conteudo_de_valor_serve_para_guia():
+    assert serve_para_blog(video("a"))
+    assert serve_para_blog(video("b", tipo_conteudo="fazenda", valor_blog=MIN_VALOR))
+    assert not serve_para_blog(video("c", tipo_conteudo="produto", valor_blog=9))      # só segurando o produto
+    assert not serve_para_blog(video("d", tipo_conteudo="afiliado", valor_blog=9))
+    assert not serve_para_blog(video("e", tipo_conteudo="promocao", valor_blog=9))
+    assert not serve_para_blog(video("f", tipo_conteudo="dica", valor_blog=MIN_VALOR - 1))  # dica fraca
+    assert not serve_para_blog(video("g", tipo_conteudo=None, valor_blog=None))          # ainda não avaliado
+
+
+def test_selecao_ignora_video_sem_valor():
+    bons = [video("a", views=5000), video("b", views=4000), video("c", views=3000)]
+    afiliados = [video(f"x{i}", views=90000, tipo_conteudo="afiliado") for i in range(3)]
+    p = propor_guias([*bons, *afiliados], [], AGORA)
+    assert len(p) == 1 and set(p[0].videos) == {"a", "b", "c"}
+    assert propor_guias([*bons[:2], *afiliados], [], AGORA) == []  # 2 bons + 3 afiliados não fecham um guia
+
+
+def test_avalia_so_quem_ainda_nao_foi_avaliado():
+    vs = [video("a"), video("b", tipo_conteudo=None, valor_blog=None)]
+    assert [v.id for v in precisa_avaliar(vs)] == ["b"]
+    novos = aplicar_avaliacoes(vs, {"b": {"tipo": "produto", "valor": 3, "motivo": "só mostra o pacote"}, "zzz": {"tipo": "dica", "valor": 9}})
+    b = next(v for v in novos if v.id == "b")
+    assert (b.tipo_conteudo, b.valor_blog, b.avaliacao) == ("produto", 3, "só mostra o pacote")
+    assert [v.id for v in novos] == ["b"]  # só devolve o que mudou
+    # Tipo fora da lista vira "outro" (não serve), valor fora de 0-10 é cortado.
+    n = aplicar_avaliacoes([video("c", tipo_conteudo=None, valor_blog=None)], {"c": {"tipo": "meme", "valor": 42}})
+    assert (n[0].tipo_conteudo, n[0].valor_blog) == ("outro", 10)
+
+
+# ── em alta ──
+
+def cand(assunto, **kw) -> Candidato:
+    base = dict(assunto=assunto, resumo="r", categoria="safra-clima", relevancia=8, fontes=["https://g1.globo.com/x"])
+    base.update(kw)
+    return Candidato(**base)
+
+
+def test_filtro_do_mundo_do_cafe():
+    cs = [
+        cand("Geada atinge lavouras do Sul de Minas"),
+        cand("Café faz bem ao coração, diz estudo", categoria="saude"),        # alegação de saúde: fora
+        cand("Eleição municipal", categoria="outro", relevancia=9),             # não é café: fora
+        cand("Nova cafeteria em SP", categoria="cafeterias-tendencias", relevancia=5),  # pouco relevante
+        cand("Preço da saca bate recorde", categoria="mercado", fontes=[]),     # sem fonte: fora
+        cand("Geada atinge lavouras do Sul de Minas"),                          # repetido
+    ]
+    f = filtrar_em_alta(cs, ja_cobertos=["Semana Internacional do Café"])
+    assert [c.assunto for c in f] == ["Geada atinge lavouras do Sul de Minas"]
+    assert filtrar_em_alta([cand("Semana Internacional do Café abre em BH", categoria="eventos-concursos")],
+                           ja_cobertos=["semana internacional do café"]) == []
+
+
+def test_em_alta_no_maximo_uma_proposta_por_semana():
+    assert precisa_em_alta([], AGORA)
+    recente = guia(id="e1", tema="em-alta", tipo="em_alta", estado="descartado", criado_em="2026-12-03T10:00:00+00:00")
+    assert not precisa_em_alta([recente], AGORA)
+    antigo = recente.copiar(criado_em="2026-11-20T10:00:00+00:00")
+    assert precisa_em_alta([antigo], AGORA)
+
+
+# ── receitas ──
+
+def test_receita_quando_o_blog_passa_3_dias_sem_post():
+    pub = lambda dias: guia(publicado_em=(AGORA - timedelta(days=dias)).isoformat())  # noqa: E731
+    assert not precisa_receita([pub(2)], AGORA)
+    assert precisa_receita([pub(4)], AGORA)
+    assert precisa_receita([], AGORA)  # blog vazio também
+    # Algo já a caminho (esboço, revisão, agendado) segura a receita.
+    assert not precisa_receita([pub(5), guia(id="g2", estado="revisao", publicado_em=None)], AGORA)
+    assert not precisa_receita([pub(5), guia(id="g3", estado="agendado", publicado_em=None)], AGORA)
+    # Uma receita proposta há menos de 3 dias (mesmo descartada) não repete.
+    r = guia(id="r1", tema="receitas", tipo="receita", estado="descartado", publicado_em=None, criado_em=(AGORA - timedelta(days=1)).isoformat())
+    assert not precisa_receita([pub(5), r], AGORA)
+
+
+def test_receita_de_video_primeiro_depois_classica():
+    vr = video("rv", tema="receitas", tipo_conteudo="receita", legenda="Affogato com o Canastra Clássico")
+    p = escolher_receita([vr, video("a")], [])
+    assert p.tipo == "receita" and p.videos == ["rv"] and "Affogato" in p.assunto
+    usada = guia(id="r1", tema="receitas", tipo="receita", videos=["rv"], assunto="Affogato")
+    p2 = escolher_receita([vr], [usada])
+    assert p2.videos == [] and p2.assunto in RECEITAS_CLASSICAS
+    feitas = [guia(id=f"r{i}", tema="receitas", tipo="receita", assunto=a) for i, a in enumerate(RECEITAS_CLASSICAS)]
+    assert escolher_receita([], feitas) is None  # acabou o cardápio
+
+
+# ── fluxo e mensagens das trilhas novas ──
+
+class Fakes:
+    def __init__(self):
+        self.criados, self.chamadas = [], []
+
+    async def blog_id(self, handle="blog"): return "gid://shopify/Blog/1"
+    async def produtos_por_handle(self, hs): return []
+    async def criar_artigo(self, inp): self.criados.append(inp); return {"id": "gid://shopify/Article/9", "handle": "geada"}
+    async def atualizar_artigo(self, i, inp): return {"id": i, "handle": "geada"}
+    async def ler_artigo(self, i): return {"id": i, "body": "<p>ok</p>", "isPublished": False, "handle": "geada"}
+    async def transcrever(self, v): self.chamadas.append("transcrever"); return "", []
+    async def pesquisar(self, g, vs): self.chamadas.append(f"pesquisar {g.tipo} {g.assunto}"); return "notas"
+    async def briefing(self, g, vs):
+        from app.blog.tipos import Briefing
+        return Briefing(palavra_chave="geada café", intencao="saber", titulo="Geada no café", perguntas=["?"], esboco="## O que houve")
+    async def rascunho(self, g, vs, aj):
+        return Rascunho(titulo="Geada no café", handle="geada", title_tag="Geada no café", description_tag="d",
+                        resumo_html="<p>r</p>", corpo_html="<p>Segundo o g1, a geada atingiu lavouras.</p>", tags=["em-alta"], produtos=[], alt_imagem="")
+
+
+async def test_em_alta_sem_video_passa_pelo_fluxo_e_vai_no_template_padrao():
+    f = Fakes()
+    repo = RepoMemoria()
+    fl = FluxoBlog(repo=repo, shopify=f, youtube=None, redator=f, transcritor=f, pesquisador=f, loja="x.myshopify.com",
+                   dominio="cafecanastra.com", autor="Rafael", agora=lambda: AGORA)
+    g = await fl.criar_guia(Proposta(tema="em-alta", tipo="em_alta", videos=[], assunto="Geada atinge lavouras do Sul de Minas",
+                                     fontes=["https://g1.globo.com/x"]))
+    assert g.assunto.startswith("Geada") and g.fontes == ["https://g1.globo.com/x"]
+    await fl.aceitar(g.id)
+    await fl.avancar(g.id)
+    await fl.aprovar_esboco(g.id)
+    r = await fl.avancar(g.id)
+    assert r.estado == "revisao"
+    assert "transcrever" not in f.chamadas and f.chamadas[0] == "pesquisar em_alta Geada atinge lavouras do Sul de Minas"
+    inp = f.criados[0]
+    assert inp["templateSuffix"] == "" and not any(m["key"] == "videos" for m in inp["metafields"])
+    assert inp["isPublished"] is False
+
+
+def test_entrada_sem_video_usa_template_padrao():
+    r = Rascunho(titulo="t", handle="h", title_tag="t", description_tag="d", resumo_html="", corpo_html="<p>c</p>", tags=[], produtos=[], alt_imagem="")
+    e = entrada_artigo(blog_id=None, rascunho=r, corpo="c", autor="Rafael", videos=[], produtos_ids=[])
+    assert e["templateSuffix"] == "" and not any(m["key"] == "videos" for m in e["metafields"])
+
+
+def test_mensagens_das_trilhas():
+    e = guia(id="e1", tema="em-alta", tipo="em_alta", estado="proposto", assunto="Geada atinge lavouras", fontes=["https://g1.globo.com/x"])
+    corpo, botoes = msg_proposta(e, [])
+    assert "Em alta" in corpo and "Geada atinge lavouras" in corpo and "https://g1.globo.com/x" in corpo
+    assert len(botoes) == 2
+    r = guia(id="r1", tema="receitas", tipo="receita", estado="proposto", assunto="Affogato")
+    corpo, _ = msg_proposta(r, [])
+    assert "Receita" in corpo and "Affogato" in corpo and "3 dias" in corpo

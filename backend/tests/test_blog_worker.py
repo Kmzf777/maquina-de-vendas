@@ -47,7 +47,7 @@ def test_ler_data():
 async def test_selecao_diaria_manda_proposta_uma_vez_e_so_depois_das_7h(monkeypatch):
     cedo, repo, *_ = montar(datetime(2026, 12, 5, 6, 0, tzinfo=BRT))
     vids = [Video(id=f"instagram:{i}", rede="instagram", id_rede=i, url=f"https://www.instagram.com/reel/{i}/", tema="cafe-coado",
-                  views=1000 * n, curtidas=10, saves=5, shares=2, comentarios=1, publicado_em="2026-11-01T12:00:00+00:00") for n, i in enumerate("abc", 1)]
+                  views=1000 * n, curtidas=10, saves=5, shares=2, comentarios=1, tipo_conteudo="dica", valor_blog=8, publicado_em="2026-11-01T12:00:00+00:00") for n, i in enumerate("abc", 1)]
     await repo.gravar_videos(vids)
     await janela.registrar_entrada(cedo.redis, datetime(2026, 12, 5, 5, 0, tzinfo=BRT))
     await cedo.selecao_diaria()

@@ -107,7 +107,7 @@ def test_classifica():
 def video(id_, **kw) -> Video:
     base = dict(id=id_, rede="instagram", id_rede=id_, url=f"https://www.instagram.com/reel/{id_}/", legenda="",
                 publicado_em="2026-11-01T12:00:00+00:00", views=1000, curtidas=50, comentarios=5, saves=10, shares=5,
-                tema="cafe-coado")
+                tema="cafe-coado", tipo_conteudo="educativo", valor_blog=8)
     base.update(kw)
     return Video(**base)
 
