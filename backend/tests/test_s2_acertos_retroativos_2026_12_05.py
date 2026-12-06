@@ -306,3 +306,30 @@ def test_acerto_acumulado_le_todos_os_itens_antes_de_decidir_se_e_kit(monkeypatc
     monkeypatch.setattr(fechar, "get_supabase", lambda: banco)
     achados = {c["sale_id"] for c in fechar.candidatos()}
     assert "S00059" not in achados and len(achados) == 59
+
+
+# ── 7. deixar vendas de fora do acerto acumulado, por decisão (06/12/2026) ───────────
+#
+# Na conferência à mão do acerto 4, 4 das 28 vendas pediam olho humano: 3 de kit que os quatro
+# ids não reconhecem (2 lançadas à mão sem item, 1 "personalizado") e 1 venda de R$ 0,00.
+
+def test_acerto_acumulado_deixa_de_fora_as_vendas_indicadas(monkeypatch, capsys):
+    banco = _banco_de_vendas([[123], [123], [123]])
+    monkeypatch.setattr(fechar, "get_supabase", lambda: banco)
+    monkeypatch.setattr(fechar.sys, "argv", ["x", "--exceto", "S2, S3"])
+    fechar.main()
+    saida = capsys.readouterr().out
+    assert "cards a fechar como Ganho: 1;" in saida and '"sale_id": "S1"' in saida
+    assert "deixadas de fora por --exceto: 2" in saida
+    assert '"sale_id": "S2"' not in saida
+
+
+def test_exceto_com_venda_que_nao_esta_na_lista_para_tudo(monkeypatch, capsys):
+    banco = _banco_de_vendas([[123]])
+    monkeypatch.setattr(fechar, "get_supabase", lambda: banco)
+    fechados = []
+    monkeypatch.setattr(fechar.cc, "fechar_card_por_venda", lambda sale_id: fechados.append(sale_id) or {})
+    monkeypatch.setattr(fechar.sys, "argv", ["x", "--aplicar", "--exceto", "NAO-EXISTE"])
+    with pytest.raises(SystemExit):
+        fechar.main()
+    assert fechados == [], "id errado em --exceto não pode deixar o lote rodar inteiro"
