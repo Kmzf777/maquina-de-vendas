@@ -1,0 +1,98 @@
+"""Seleção: tema com 3+ vídeos bons e sem guia vira proposta; tema com guia publicado e vídeo bom novo vira
+proposta de ATUALIZAÇÃO (nunca post novo: o Google pune conteúdo em escala e canibalização).
+
+"Bom" é relativo à própria rede: acima da mediana em views OU em engajamento por view. Salvar e compartilhar
+pesam 3, comentário 2, curtida 1.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from statistics import median
+
+from app.blog.tipos import Guia, Proposta, Video
+
+MIN_VIDEOS = 3
+MAX_VIDEOS = 5
+MAX_NOVOS_POR_MES = 4
+QUARENTENA_DESCARTE = timedelta(days=60)
+
+
+def _n(x):
+    return x or 0
+
+
+def _interacoes(v: Video) -> float:
+    return 3 * _n(v.saves) + 3 * _n(v.shares) + 2 * _n(v.comentarios) + _n(v.curtidas)
+
+
+def _taxa(v: Video) -> float | None:
+    return _interacoes(v) / v.views if v.views else None
+
+
+def _pontos(v: Video) -> float:
+    return _interacoes(v) + _n(v.views) / 100
+
+
+def _dt(s: str | None) -> datetime | None:
+    return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+
+
+def videos_bons(videos: list[Video]) -> set[str]:
+    bons: set[str] = set()
+    por_rede: dict[str, list[Video]] = {}
+    for v in videos:
+        por_rede.setdefault(v.rede, []).append(v)
+    for vs in por_rede.values():
+        medidos = [v for v in vs if v.views is not None]
+        if len(medidos) < 3:  # poucos para comparar: ninguém fica de fora por falta de régua
+            bons |= {v.id for v in vs}
+            continue
+        m_views = median(v.views for v in medidos)
+        taxas = [t for t in (_taxa(v) for v in medidos) if t is not None]
+        m_taxa = median(taxas) if taxas else float("inf")
+        for v in medidos:
+            t = _taxa(v)
+            if v.views >= m_views or (t is not None and t >= m_taxa):
+                bons.add(v.id)
+    return bons
+
+
+def propor_guias(videos: list[Video], guias: list[Guia], agora: datetime, *, min_videos: int = MIN_VIDEOS,
+                 max_videos: int = MAX_VIDEOS, max_por_mes: int = MAX_NOVOS_POR_MES) -> list[Proposta]:
+    bons = videos_bons(videos)
+    por_tema: dict[str, list[Video]] = {}
+    for v in videos:
+        if v.tema and v.id in bons:
+            por_tema.setdefault(v.tema, []).append(v)
+    mes = agora.strftime("%Y-%m")
+    novos_no_mes = sum(1 for g in guias if g.tipo == "novo" and g.estado != "descartado" and g.criado_em[:7] == mes)
+
+    novos: list[tuple[float, Proposta]] = []
+    atualizacoes: list[Proposta] = []
+    for tema, vs in por_tema.items():
+        do_tema = [g for g in guias if g.tema == tema]
+        if any(g.estado not in ("descartado", "publicado") for g in do_tema):
+            continue
+        ordenados = sorted(vs, key=_pontos, reverse=True)
+        publicados = sorted((g for g in do_tema if g.estado == "publicado"), key=lambda g: g.publicado_em or "", reverse=True)
+        if publicados:
+            pub = publicados[0]
+            ja = {v for g in do_tema for v in g.videos}
+            desde = _dt(pub.publicado_em or pub.criado_em)
+            frescos = [v for v in ordenados if v.id not in ja and _dt(v.publicado_em) and _dt(v.publicado_em) > desde]
+            if frescos:
+                atualizacoes.append(Proposta(tema, "atualizacao", [v.id for v in frescos[:max_videos]], pub.id))
+            continue
+        quarentena = any(g.estado == "descartado" and agora - _dt(g.atualizado_em) < QUARENTENA_DESCARTE for g in do_tema)
+        if quarentena or len(ordenados) < min_videos:
+            continue
+        esc = ordenados[:max_videos]
+        novos.append((sum(_pontos(v) for v in esc), Proposta(tema, "novo", [v.id for v in esc])))
+
+    r = list(atualizacoes)
+    for _, p in sorted(novos, key=lambda x: x[0], reverse=True):
+        if novos_no_mes >= max_por_mes:
+            break
+        novos_no_mes += 1
+        r.append(p)
+    return r

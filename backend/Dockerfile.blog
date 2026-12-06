@@ -1,0 +1,23 @@
+# Imagem do serviço `blog` (robô do blog: app/blog/worker.py). Separada da canastra-api para a API e o worker da
+# ValerIA não carregarem Chromium nem Whisper. Limite de memória no docker-compose (1,5 GB).
+FROM python:3.12-slim
+
+# ffmpeg: o yt-dlp e o faster-whisper leem o áudio por ele.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt requirements-blog.txt ./
+RUN pip install --no-cache-dir -r requirements-blog.txt \
+    && PLAYWRIGHT_BROWSERS_PATH=/ms-playwright python -m playwright install --with-deps chromium
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    HF_HOME=/app/.cache/huggingface
+
+COPY . .
+
+RUN useradd --uid 1000 --create-home appuser && mkdir -p /app/.cache && chown -R appuser /app/.cache
+USER appuser
+
+CMD ["python", "-m", "app.blog.worker"]

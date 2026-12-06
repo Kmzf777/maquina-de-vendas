@@ -39,6 +39,28 @@ services:
     networks:
       - canastrainteligencia
 
+  # Robô do blog (app/blog/worker.py): Chromium + Whisper numa imagem própria, com teto de memória para nunca
+  # disputar a VPS com a API e o banco. Fica parado enquanto BLOG_ATIVO não for "true" no .env.
+  blog:
+    build:
+      context: .
+      dockerfile: Dockerfile.blog
+    image: canastra-blog:latest
+    command: python -m app.blog.worker
+    env_file: .env
+    depends_on:
+      - redis
+    restart: unless-stopped
+    volumes:
+      - blog_modelos:/app/.cache
+    networks:
+      - canastrainteligencia
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+          cpus: "1.5"
+
   redis:
     image: redis:7-alpine
     command: redis-server /etc/redis/redis.conf
@@ -62,3 +84,4 @@ networks:
 
 volumes:
   redis_data:
+  blog_modelos:
