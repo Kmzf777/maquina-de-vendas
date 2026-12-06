@@ -64,6 +64,10 @@ class Mensageiro:
         if self.medidor:
             await self.medidor.whatsapp(None, "template")
         await self.redis.set(CHAVE_TEMPLATE, self._agora().isoformat())
+        # A resposta do Rafael ao modelo é do robô, não da ValerIA (1º teste real: ela reagiu com ❤️ ao 👍 dele).
+        from app.blog import roteador
+        if not await roteador.aguardando(self.redis):
+            await roteador.aguardar(self.redis, "pulso", None)
 
     async def _enviar(self, item: dict) -> None:
         if self.medidor:

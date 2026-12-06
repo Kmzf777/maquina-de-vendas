@@ -37,6 +37,23 @@ def _nome(g: Guia) -> str:
     return f'*{t.nome}* (busca: "{t.palavra_chave}")' if t else f"*{g.tema}*"
 
 
+def nome_do_post(g: Guia) -> str:
+    """Toda mensagem diz de qual post fala (1º teste real, 06/12/2026: com dois posts andando, ficou confuso)."""
+    if g.tipo == "em_alta":
+        return f"o post em alta “{g.assunto}”"
+    if g.tipo == "receita":
+        return f"a receita “{g.assunto}”"
+    t = tema_por_id(g.tema)
+    nome = t.nome if t else g.tema
+    return f"a atualização do guia “{nome}”" if g.tipo == "atualizacao" else f"o guia “{nome}”"
+
+
+def msg_aceito(g: Guia) -> str:
+    passo = (f"vou transcrever os {len(g.videos)} vídeos, pesquisar o tema e te mando o esboço."
+             if g.videos else "vou pesquisar o assunto e te mando o esboço.")
+    return f"✅ Fechado: {nome_do_post(g)}. {passo[0].upper() + passo[1:]}"
+
+
 def msg_proposta(g: Guia, videos: list[tuple[str, str, int | None]]) -> tuple[str, list[tuple[str, str]]]:
     if g.tipo == "em_alta":
         fontes = "\n".join(f"• {u}" for u in g.fontes[:2])
@@ -58,7 +75,7 @@ def msg_proposta(g: Guia, videos: list[tuple[str, str, int | None]]) -> tuple[st
 
 def msg_esboco(g: Guia) -> tuple[str, list[tuple[str, str]]]:
     b = g.briefing
-    cabeca = f"🧭 Esboço para aprovar: *{b.titulo}*\nBusca: \"{b.palavra_chave}\"\n\n"
+    cabeca = f"🧭 Esboço para aprovar ({nome_do_post(g)}): *{b.titulo}*\nBusca: \"{b.palavra_chave}\"\n\n"
     rodape = "\n\nAprovar → escrevo o guia e salvo na loja, sem publicar. Para mudar, escreva o que quer."
     corpo = cabeca + _corta(b.esboco, LIMITE_CORPO - len(cabeca) - len(rodape)) + rodape
     return corpo, [(botao_id("esboco", g.id), "Aprovar esboço"), (botao_id("descartar", g.id), "Descartar")]
@@ -87,6 +104,5 @@ def msg_revisao(g: Guia, verificar: int | None = None, custo: str | None = None)
 
 
 def msg_erro(g: Guia) -> tuple[str, list[tuple[str, str]]]:
-    t = tema_por_id(g.tema)
-    return _corta(f"❌ O guia {t.nome if t else g.tema} parou: {g.erro}"), [
+    return _corta(f"❌ Parou: {nome_do_post(g)}. Motivo: {g.erro}"), [
         (botao_id("denovo", g.id), "Tentar de novo"), (botao_id("descartar", g.id), "Descartar")]

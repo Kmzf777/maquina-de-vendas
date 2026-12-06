@@ -33,7 +33,7 @@ from app.blog.regras import montar_corpo
 from app.blog.selecao import propor_guias
 from app.blog.temas import tema_por_id
 from app.blog.tipos import AUTOMATICOS, Guia, Proposta
-from app.blog.whatsapp import msg_erro, msg_esboco, msg_proposta, msg_revisao
+from app.blog.whatsapp import msg_aceito, msg_erro, msg_esboco, msg_proposta, msg_revisao, nome_do_post
 
 logger = logging.getLogger(__name__)
 BRT = timezone(timedelta(hours=-3))
@@ -153,7 +153,11 @@ class Robo:
             return
         if op in acoes:
             r = await acoes[op](gid)
-            await self.m.texto(("✅ " if r.ok else "⚠️ ") + r.texto)
+            g = await f.guia(gid)
+            if r.ok and op == "fazer" and g:
+                await self.m.texto(msg_aceito(g))
+            else:
+                await self.m.texto(("✅ " if r.ok else "⚠️ ") + r.texto + (f" ({nome_do_post(g)})" if g else ""))
             if not r.ok and op == "publicar":
                 await roteador.aguardar(self.redis, "ajuste", gid)
 
