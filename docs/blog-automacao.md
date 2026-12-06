@@ -18,8 +18,8 @@ Testes: `backend/tests/test_blog_*.py`.
 | 3 | Transcrição | Whisper `small` no serviço `blog`, um vídeo por vez (IG pelo `media_url`; YouTube/TikTok pelo yt-dlp). |
 | 4 | Pesquisa | Agente Gemini com duas ferramentas: busca do Google e o Chromium (`abrir_pagina`). Sai com palavra-chave, perguntas reais, o que os concorrentes fazem, a lacuna e fatos com fonte. |
 | 5 | Esboço | Gemini → mensagem com o esboço e **Aprovar esboço / Descartar**. Para mudar, o Rafael só escreve. |
-| 6 | Guia | Gemini escreve o HTML no modelo de guia. O código barra Medeiros, saúde, preço, CMV, selo de origem e HTML ativo (refaz 1 vez; se insistir, para com erro). Fato fora da ficha e dos vídeos sai `[VERIFICAR]`. |
-| 7 | Shopify | `articleCreate` **oculto**, template `article.video`, SEO, `custom.videos`, `custom.produtos_relacionados`, `custom.autor`, capa do vídeo, linha de transparência sobre IA. |
+| 6 | Guia | Gemini escreve o HTML no modelo de guia. O código barra Medeiros, saúde, preço, CMV, selo de origem, menção a IA e HTML ativo (refaz 1 vez; se insistir, para com erro). Fato fora da ficha e dos vídeos sai `[VERIFICAR]`. |
+| 7 | Shopify | `articleCreate` **oculto**, template `article.video`, SEO, `custom.videos`, `custom.produtos_relacionados`, `custom.autor`, capa do vídeo. **Nada no texto diz que foi feito por IA** (proibido pelo Rafael em 05/12/2026; o código bloqueia). |
 | 8 | Prévia | Foto do guia (Chromium, com `[VERIFICAR]` em amarelo) + link do admin + **Publicar / Agendar / Descartar**. Escrever = ajuste. |
 | 9 | Publicação | Confere o texto **que está na loja** (sem `[VERIFICAR]` nem palavra proibida), publica ou agenda, e põe "Guia completo: <link>" na descrição do vídeo do YouTube. |
 
@@ -67,8 +67,8 @@ loja na mesma organização, senão `shop_not_permitted`.
 5. Escrever "foque mais em X" depois do esboço → chega um esboço novo que segue o pedido. A ValerIA NÃO responde essa mensagem.
 6. "Aprovar esboço" → chega a foto da prévia (com [VERIFICAR] em amarelo) e a mensagem com o link do admin e
    **Publicar / Agendar / Descartar**. No admin, o artigo está **oculto**, no template `article.video`, com vídeos,
-   produtos relacionados, autor, título e descrição de SEO e a linha de transparência.
-7. O texto não tem Medeiros, preço, CMV nem alegação de saúde.
+   produtos relacionados, autor, título e descrição de SEO, e nenhuma menção a IA.
+7. O texto não tem Medeiros, preço, CMV, alegação de saúde nem menção a IA.
 8. "Publicar" com [VERIFICAR] no texto da loja → o robô recusa e diz quantos faltam. Depois de apagar no admin, publica.
 9. Publicado: a descrição do vídeo do YouTube do guia termina com "Guia completo: <link>".
 10. "Agendar" → o robô pede a data; "10/12 09:00" agenda; na hora, chega "Publicado como agendado".

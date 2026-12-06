@@ -2,7 +2,8 @@
 (no texto que está NA LOJA, porque o Rafael pode ter editado no admin).
 
 Bloqueio: Medeiros (a fazenda é em Pratinha/MG), alegação de saúde, preço, custo interno (CMV), selo de origem
-(Pratinha fica fora da DO Canastra do INPI) e HTML ativo. `[VERIFICAR]` é aviso no rascunho e bloqueio na publicação.
+(Pratinha fica fora da DO Canastra do INPI), HTML ativo e qualquer menção a que o texto foi feito por IA (proibido pelo
+Rafael em 05/12/2026: o blog nunca diz isso). `[VERIFICAR]` é aviso no rascunho e bloqueio na publicação.
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ DESCRICAO = {
     "custo": "tem custo interno (CMV)",
     "origem": "trata a Serra da Canastra como selo (DO/IG)",
     "html": "tem HTML ativo (script, iframe, style ou evento)",
+    "ia": "diz que o texto foi feito por IA (proibido no blog)",
 }
 
 _I = re.IGNORECASE
@@ -44,6 +46,9 @@ REGRAS: list[tuple[str, re.Pattern]] = [
         r"denomina[çc][ãa]o\s+de\s+origem|indica[çc][ãa]o\s+geogr[áa]fica|\b(?:DO|IG)\s+(?:da\s+)?(?:Serra\s+da\s+)?Canastra\b|"
         r"selo\s+(?:de\s+origem\s+)?(?:da\s+)?(?:Serra\s+da\s+)?Canastra", _I)),
     ("html", re.compile(r"<\s*(?:script|iframe|style|object|embed|form|link|meta)\b|\son[a-z]+\s*=|javascript:", _I)),
+    # "IA" só em maiúsculas e como palavra inteira (não pega dia, via, Bahia nem IAC, a variedade de café).
+    ("ia", re.compile(r"\bIA\b|(?i:intelig[êe]ncia\s+artificial|\bchatgpt\b|\bgemini\b|\bgpt\b|\bllm\b|"
+                      r"(?:gerad|escrit|produzid|criad)[oa]s?\s+automaticamente|conte[úu]do\s+gerado)")),
 ]
 
 
@@ -96,17 +101,6 @@ def validar_rascunho(r: Rascunho) -> tuple[list[str], list[str]]:
     return bloqueios, avisos
 
 
-_REDE = {"youtube": "YouTube", "instagram": "Instagram", "tiktok": "TikTok"}
-
-
-def linha_transparencia(autor: str, videos: list[tuple[str, str]], data_iso: str) -> str:
-    """A linha fixa de transparência (o Google pede dizer ao leitor como a automação foi usada)."""
-    links = ", ".join(f'<a href="{_html.escape(u)}">{_REDE.get(rede, rede)} {i}</a>' for i, (u, rede) in enumerate(videos, 1))
-    data = "/".join(reversed(data_iso[:10].split("-")))
-    return (f"<p data-transparencia><em>Este guia foi escrito a partir dos vídeos do Café Canastra ({links}), "
-            f"com ajuda de IA na pesquisa e na organização do texto, e revisado por {_html.escape(autor)} em {data}.</em></p>")
-
-
-def montar_corpo(corpo_html: str, autor: str, videos: list[tuple[str, str]], data_iso: str) -> str:
-    limpo = re.sub(r"\s*<p data-transparencia>[\s\S]*?</p>\s*$", "", corpo_html)
-    return f"{limpo}\n{linha_transparencia(autor, videos, data_iso)}"
+def montar_corpo(corpo_html: str, autor: str = "", videos: list[tuple[str, str]] | None = None, data_iso: str = "") -> str:
+    """O corpo que vai para a loja. Nenhuma linha sobre IA (proibido pelo Rafael, 05/12/2026); a de versões antigas sai."""
+    return re.sub(r"\s*<p data-transparencia>[\s\S]*?</p>\s*$", "", corpo_html)

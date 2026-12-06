@@ -45,7 +45,7 @@ def produtos() -> str:
 REGRAS = """Regras duras (o código confere e devolve o texto se uma falhar):
 - Fatos: só os das transcrições/legendas dos vídeos e da ficha dos produtos. Fato que veio da pesquisa na web entra com o link da fonte na seção Fontes e marcado [VERIFICAR] logo depois da frase. Qualquer outro número, nome, data ou afirmação técnica também sai com [VERIFICAR]. Não invente pontuação SCA, altitude, variedade, processo ou notas de prova.
 - A fazenda fica em Pratinha/MG. Nunca escreva "Medeiros" (nem o nome da estrada). "Serra da Canastra" só como descrição da região, nunca como selo, Denominação de Origem ou Indicação Geográfica.
-- Proibido: alegação de saúde (emagrecer, antioxidante, prevenir ou curar doença, "faz bem para a saúde", "saudável"); preço, desconto ou valor em reais; custo ou qualquer dado interno.
+- Proibido: alegação de saúde (emagrecer, antioxidante, prevenir ou curar doença, "faz bem para a saúde", "saudável"); preço, desconto ou valor em reais; custo ou qualquer dado interno; dizer que o texto foi feito, organizado ou revisado por IA, robô ou automação (nunca mencione IA, ChatGPT ou Gemini).
 - Português do Brasil, frases curtas, voz da marca ("nós", com a experiência da fazenda e da torra). Nada de encher linguiça para bater contagem de palavras."""
 
 MODELO_GUIA = """Estrutura do guia (o tema da loja já mostra título, autor, data, vídeos e produtos relacionados; o corpo NÃO repete isso):
