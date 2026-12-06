@@ -21,6 +21,10 @@ vi.mock("@/components/sla-reminder-popup", () => ({
   SlaReminderPopup: () => <div data-testid="sla-popup">Lead sem resposta há</div>,
 }));
 
+vi.mock("@/components/repasse-popup", () => ({
+  RepassePopup: () => <div data-testid="repasse-popup" />,
+}));
+
 import { AuthenticatedShell } from "./authenticated-shell";
 
 afterEach(() => cleanup());
@@ -30,5 +34,11 @@ describe("AuthenticatedShell", () => {
     render(<AuthenticatedShell><p>conteúdo</p></AuthenticatedShell>);
     expect(screen.getByText("conteúdo")).toBeTruthy();
     expect(screen.queryByTestId("sla-popup")).toBeNull();
+  });
+
+  // E24/E27 (05/12/2026): o pop-up de repasse fica montado em toda tela logada.
+  it("monta o pop-up de repasse", () => {
+    render(<AuthenticatedShell><p>conteúdo</p></AuthenticatedShell>);
+    expect(screen.getByTestId("repasse-popup")).toBeTruthy();
   });
 });
