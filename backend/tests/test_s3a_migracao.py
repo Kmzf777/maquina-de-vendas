@@ -74,7 +74,7 @@ def test_os_quatro_ids_do_kit_sao_os_do_codigo(sql):
 def test_descricao_nao_decide_mais(sql):
     assert "kit degust" not in sql.lower()
     assert "descricao ilike" not in sql.lower()
-    assert sql.count("fn_bling_produto_e_kit(i.bling_product_id)") >= 3
+    assert sql.count("fn_bling_produto_e_kit(i.bling_product_id)") == 2   # evento e gatilho
 
 
 def test_gatilho_dos_itens_reage_ao_id_do_produto(sql):
