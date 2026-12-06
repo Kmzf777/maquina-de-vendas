@@ -161,7 +161,11 @@ def _linha_rpc(n=1, deal=None, lead=None):
         "deal_id": deal or f"deal-{n}",
         "stage_id": "stage-novo",
         "last_speaker": "nos",
-        "last_message_at": "2026-08-01T12:00:00+00:00",
+        # RECENTE desde 05/12/2026: a prospecção ganhou a trava de base fria
+        # (`service.motivo_base_fria`, 14 dias). Era 01/08 (44 dias antes do NOW), e
+        # nenhum card de Novo/Em conversa/Proposta entraria. 3 dias respeita o silêncio
+        # de 2 dias do gatilho e fica dentro do limite.
+        "last_message_at": "2026-09-11T13:00:00+00:00",
     }
 
 
@@ -187,12 +191,10 @@ def _overrides(**por_codigo):
 def _toques_com_template(codigo: str) -> dict[int, dict]:
     """Sobreposição que preenche um template em CADA toque da cadência `codigo`.
 
-    Desde 23/09/2026 as TRÊS cadências de prospecção (`novo`, `em_conversa`,
-    `proposta`) nascem sem template em toque nenhum — decisão explícita do dono do
-    funil (spec 2026-09-23 §2), a mesma trava que "Em atenção" já tinha. Com isso, o
-    agendador RECUSA criar job (`test_cadencia_ligada_sem_template_nao_cria_job` prova
-    a recusa), e todo teste do AGENDAMENTO precisa simular a tela já preenchida — que é
-    exatamente o que a Task J5 vai permitir, sem deploy.
+    De 23/09 a 04/12/2026 as três cadências de prospecção nasciam sem template e todo
+    teste do agendamento precisava disto. A régua de 05/12/2026 (A3 + P4) revogou a
+    regra: os toques nascem com o nome do template. O helper segue servindo a "Em
+    atenção" (a única ainda sem template no código) e ao teste da trava de ativação.
     """
     quantos = max(
         (len(c.touches) for f in C.FUNIS for c in f.cadencias if c.codigo == codigo),
@@ -202,16 +204,41 @@ def _toques_com_template(codigo: str) -> dict[int, dict]:
 
 
 def _ligada(codigo: str, **extras) -> dict:
-    """`_overrides` com os templates preenchidos — a cadência LIGA de verdade.
+    """`_overrides` com a cadência LIGADA de verdade.
 
-    `toques` passado em `extras` é mesclado toque a toque (e não substituído): gravar
-    `{2: {"dias": 30}}` apagaria o template do toque 2 e a cadência voltaria a ser
-    recusada, que é o jeito mais silencioso possível de um teste passar por engano.
+    RÉGUA DE 05/12/2026 (A3 + P4): os toques da prospecção voltaram a NASCER com o nome
+    do template (`joao_novo_atacado_1`, …), então ligar não exige mais preencher nada —
+    até 04/12 este helper inventava `joao_<codigo>_t<n>` em cada toque, porque a regra
+    era "todos nascem sem template". Usar os templates REAIS é o que faz a varredura
+    passar pelas travas novas (foto do toque 2, número do orçamento na Proposta), que o
+    `_rodar` alimenta.
+
+    A exceção é "Em atenção", que segue sem template no código (e hoje é BLOQUEADA pela
+    A4): para ela a sobreposição ainda preenche, como antes.
     """
-    toques = _toques_com_template(codigo)
-    for sequence, valores in (extras.pop("toques", None) or {}).items():
-        toques[sequence] = {**toques.get(sequence, {}), **valores}
-    return _overrides(**{codigo: {"ativa": True, "toques": toques, **extras}})
+    valores = {"ativa": True, **extras}
+    if codigo == "em_atencao":
+        toques = _toques_com_template(codigo)
+        for sequence, do_teste in (valores.pop("toques", None) or {}).items():
+            toques[sequence] = {**toques.get(sequence, {}), **do_teste}
+        valores["toques"] = toques
+    return _overrides(**{codigo: valores})
+
+
+def _midias_dos_templates_com_foto() -> dict[str, str]:
+    """`{template: url https}` de todo template do catálogo com cabeçalho de imagem —
+    o que `carregar_midias_joao` devolve com a tabela `followup_joao_template_midia`
+    preenchida (R2, 05/12/2026). Sem a URL o toque com foto não nasce."""
+    from app.follow_up.templates_joao import CABECALHO_IMAGEM, CATALOGO
+    return {nome: f"https://exemplo.invalid/{nome}.jpg"
+            for nome, t in CATALOGO.items() if t.cabecalho == CABECALHO_IMAGEM}
+
+
+def _com_terceiro_toque(fake):
+    """Liga a chave `terceiro_toque` na tabela de ajustes do dublê (P4, 05/12/2026)."""
+    fake.rows.setdefault("followup_joao_ajustes", []).append(
+        {"chave": "terceiro_toque", "valor": 1})
+    return fake
 
 
 def _so_toques(jobs: list[dict]) -> list[dict]:
@@ -228,9 +255,44 @@ def _do_funil(fake, funil: str) -> list[dict]:
 
 
 def _rodar(fake, overrides, *, teto=None, now=NOW, canal=JOAO_CHANNEL,
-           blacklisted=False):
-    """Executa uma passagem do agendador com todo o I/O dublado."""
+           blacklisted=False, dias_do_pedido=50, midias=None):
+    """Executa uma passagem do agendador com todo o I/O dublado.
+
+    O que a varredura passou a ler em 05/12/2026, e que o dublê de tabela (que não
+    filtra) não sabe responder por lead:
+
+      · as FOTOS dos templates com cabeçalho de imagem (`carregar_midias_joao`);
+      · o ORÇAMENTO de cada lead da Proposta (`_orcamentos_dos_leads`): todo lead tem
+        um, criado ANTES da última mensagem (senão "que eu te enviei" seria falso);
+      · as VENDAS: a Reposição do Atacado entra pela regra de venda (A4) — todo lead
+        tem UM pedido, sem kit, há `dias_do_pedido` dias. A prospecção lê as vendas
+        sem kit e ninguém comprou (`com_kit=False` -> `{}`).
+
+    As duas rotinas penduradas no fim da passagem (`_tick_em_atencao`, `_tick_cobrancas`)
+    têm suíte própria (`test_s3b_teto_e_perdido`, `test_s3b_medicao`) e ficam de fora:
+    elas leem o banco por conta própria e sujariam a contagem de consultas daqui.
+    """
+    def _vendas(_sb, lead_ids, *, com_kit):
+        if not com_kit:
+            return {}
+        return {lead: [{"id": f"venda-{lead}", "lead_id": lead, "status": None,
+                        "kit": False,
+                        "sold_at": (now - timedelta(days=dias_do_pedido)).isoformat()}]
+                for lead in lead_ids}
+
+    def _orcamentos(_sb, lead_ids):
+        return {lead: {"numero": "4321",
+                       "criado_em": (now - timedelta(days=10)).isoformat()}
+                for lead in lead_ids}
+
     with (
+        patch("app.follow_up.service.carregar_midias_joao",
+              return_value=(_midias_dos_templates_com_foto()
+                            if midias is None else midias)),
+        patch("app.follow_up.service._orcamentos_dos_leads", side_effect=_orcamentos),
+        patch("app.follow_up.service._vendas_dos_leads", side_effect=_vendas),
+        patch("app.follow_up.service._tick_em_atencao"),
+        patch("app.follow_up.service._tick_cobrancas"),
         patch("app.follow_up.service.get_supabase", return_value=fake),
         patch("app.follow_up.service.carregar_overrides_joao", return_value=overrides),
         patch("app.follow_up.service.get_channel_by_provider_config", return_value=canal),
@@ -363,8 +425,9 @@ def test_parametros_da_rpc_saem_da_cadencia_resolvida():
     ("novo", 2),          # "2 dias sem conversar" — o dono, 23/09
     ("em_conversa", 2),   # idem
     ("proposta", 0),      # "24h DEPOIS da proposta": o relógio é o da ETAPA
-    ("reposicao", 0),     # "45 dias em Cliente Ativo": idem
-    ("em_atencao", 0),    # "90 dias sem comprar": idem
+    ("reposicao", 0),     # relógio da VENDA desde 05/12/2026 (A4); silêncio segue 0
+    # ("em_atencao", 0) saiu: a cadência é BLOQUEADA pela A4 (04/12/2026) e não varre
+    # mais — ver `test_em_atencao_ligada_no_banco_nao_varre_mais`, logo abaixo.
 ])
 def test_p_silence_days_vem_da_cadencia_e_nao_e_mais_fixo_em_zero(codigo, silencio):
     """Era `"p_silence_days": 0` hardcoded, com a justificativa de que "o relógio da
@@ -386,12 +449,47 @@ def test_p_silence_days_vem_da_cadencia_e_nao_e_mais_fixo_em_zero(codigo, silenc
     assert {a["p_last_speaker"] for _, a in fake.rpcs} == {"qualquer"}
 
 
-def test_gatilho_dias_do_banco_sobrepoe_o_do_codigo():
-    """Ata 33:28 — "45 dias, mas opção do João editar o número de dias"."""
-    fake = _FakeSupabase(rpc_rows=[])
-    _rodar(fake, _overrides(reposicao={"ativa": True, "gatilho_dias": 60}))
+def test_em_atencao_ligada_no_banco_nao_varre_mais():
+    """Decisão A4 (04/12/2026): "uma mensagem a cada 3 dias até ele dizer que não" foi
+    revogada. As duas "Em atenção" têm `bloqueio`, e o agendador as ignora mesmo com
+    `ativa = true` e template gravados no banco — nem pergunta à RPC. (Substitui o
+    parâmetro `em_atencao` do teste acima; a mesma regra, para a Reposição do Private
+    Label, está em `test_s3b_reposicao_2026_12_05.py`.)"""
+    fake = _FakeSupabase(
+        rpc_rows=[_linha_rpc()],
+        rows={"follow_up_jobs": list(_REPOSICAO_CONCLUIDA_ONTEM)},
+    )
+    assert _rodar(fake, _ligada("em_atencao")) == 0
+    assert fake.rpcs == []
+    assert fake.inserts == []
 
-    assert {a["p_stage_days"] for _, a in fake.rpcs} == {60}
+
+def test_gatilho_dias_do_banco_sobrepoe_o_do_codigo():
+    """Ata 33:28 — "45 dias, mas opção do João editar o número de dias".
+
+    Régua de 05/12/2026 (A4): na Reposição o número editado continua valendo, mas o
+    relógio dele passou a ser o da VENDA. A RPC é chamada sem prazo de etapa
+    (`p_stage_days = 0`) e quem aplica os 60 dias é a regra de venda: pedido de 50 dias
+    atrás ainda não entra, o de 65 entra. Na prospecção nada mudou — o número editado
+    segue indo direto para o `p_stage_days`.
+    """
+    fake = _FakeSupabase(rpc_rows=[])
+    _rodar(fake, _overrides(novo={"ativa": True, "gatilho_dias": 5}))
+    assert {a["p_stage_days"] for _, a in fake.rpcs} == {5}
+
+    editada = _overrides(reposicao={"ativa": True, "gatilho_dias": 60})
+    cedo = _FakeSupabase(rpc_rows=[_linha_rpc()])
+    assert _rodar(cedo, editada, dias_do_pedido=50) == 0
+    assert {a["p_stage_days"] for _, a in cedo.rpcs} == {0}
+
+    na_hora = _FakeSupabase(rpc_rows=[_linha_rpc()])
+    assert _rodar(na_hora, editada, dias_do_pedido=65) > 0
+    assert {a["p_stage_days"] for _, a in na_hora.rpcs} == {0}
+
+    # e com o número de CÓDIGO (45) o pedido de 50 dias entra: quem segurou acima
+    # foram os 60 do banco, e não outra regra.
+    de_codigo = _FakeSupabase(rpc_rows=[_linha_rpc()])
+    assert _rodar(de_codigo, _overrides(reposicao={"ativa": True}), dias_do_pedido=50) > 0
 
 
 def test_sem_canal_do_joao_nao_cria_job():
@@ -415,12 +513,16 @@ def test_cria_um_job_por_toque_de_uma_vez():
     fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
     _rodar(fake, _ligada("em_conversa"))
 
-    # 4 toques (eram 7 até 22/09; spec 2026-09-23 §1) × 2 funis-irmãos — mas o mesmo
-    # card volta em cada varredura de funil porque o dublê devolve a mesma linha de RPC
-    # para os dois.
+    # Régua de 05/12/2026 (A3 + P4): 2 toques LIGADOS (eram 4 até 04/12, 7 até 22/09).
+    # O 3º, a despedida, só existe com a chave `terceiro_toque` ligada.
     toques = _so_toques(_do_funil(fake, "atacado"))
-    assert len(toques) == 4
-    assert [j["metadata"]["toque"] for j in toques] == [1, 2, 3, 4]
+    assert len(toques) == 2
+    assert [j["metadata"]["toque"] for j in toques] == [1, 2]
+
+    com_chave = _com_terceiro_toque(_FakeSupabase(rpc_rows=[_linha_rpc()]))
+    _rodar(com_chave, _ligada("em_conversa"))
+    toques = _so_toques(_do_funil(com_chave, "atacado"))
+    assert [j["metadata"]["toque"] for j in toques] == [1, 2, 3]
 
 
 def test_metadata_do_job_cumpre_o_contrato_do_handler():
@@ -440,7 +542,11 @@ def test_metadata_do_job_cumpre_o_contrato_do_handler():
     # "reposicao_atacado" é o primeiro funil-irmão em `cj.FUNIS` a ter a cadência
     # "reposicao" — é dele que sai o job[0] desta passagem.
     assert md["funil"] == "reposicao_atacado"
-    assert md["template_name"] == "joao_reposicao_atacado_t1"
+    # Régua de 05/12/2026 (A4): 45/75/105 dias do último pedido.
+    assert md["template_name"] == "joao_reposicao_45"
+    # A marca da régua nova e os parâmetros do template já vão prontos no job.
+    assert md["regua"] == C.VERSAO_REGUA == 2
+    assert md["template_variables"]["1"] == "{{primeiro_nome}}"
     assert md["deal_id"] == "deal-1"
     assert md["phone_number_id"] == S.JOAO_PHONE_NUMBER_ID
     assert md["matricula_id"] and md["matricula_em"]
@@ -463,7 +569,8 @@ def test_ultimo_toque_e_marcado_e_so_ele():
 
     do_funil = _do_funil(fake, "reposicao_atacado")
     toques = _so_toques(do_funil)
-    assert [j["metadata"]["ultimo_toque"] for j in toques] == [False, False, False, True]
+    # 3 toques desde 05/12/2026 (A4: 45, 75 e 105 dias do último pedido); eram 4.
+    assert [j["metadata"]["ultimo_toque"] for j in toques] == [False, False, True]
 
     moves = _so_moves(do_funil)
     assert len(moves) == 1
@@ -478,22 +585,27 @@ def test_fire_at_sai_dos_offsets_e_respeita_a_janela_comercial():
     fire = [datetime.fromisoformat(j["fire_at"]) for j in toques]
     offsets = C._EM_CONVERSA_OFFSETS
 
+    # Régua de 05/12/2026: dias 0 e 3 (eram 0, 2, 4 e 9); o do dia 7 fica atrás da chave.
+    assert len(fire) == 2
     assert fire[0] == NOW                       # offset 0, já dentro da janela
-    assert fire[1] == NOW + timedelta(days=2)   # quarta-feira, 10h BRT
+    assert fire[1] == NOW + timedelta(days=3)   # quinta-feira, 10h BRT
     for alvo, dias in zip(fire, offsets):
         assert alvo >= NOW + timedelta(days=dias)   # o clamp só empurra p/ frente
         assert S.is_within_business_window(alvo)
 
 
 def test_dias_do_banco_sobrepoem_os_offsets_do_codigo():
+    # 35 e não mais 30: desde 05/12/2026 (A4) o toque 2 da Reposição JÁ é no dia 30 no
+    # código, e o teste passaria sem sobreposição nenhuma. 35 dias a partir do NOW cai
+    # numa segunda-feira, então o clamp da janela não mexe no alvo.
     fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
     _rodar(fake, _overrides(reposicao={
-        "ativa": True, "toques": {2: {"dias": 30}},
+        "ativa": True, "toques": {2: {"dias": 35}},
     }))
 
     do_funil = [j for j in _jobs_criados(fake)
                 if j["metadata"]["funil"] == "reposicao_atacado"]
-    assert datetime.fromisoformat(do_funil[1]["fire_at"]) == NOW + timedelta(days=30)
+    assert datetime.fromisoformat(do_funil[1]["fire_at"]) == NOW + timedelta(days=35)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -505,23 +617,37 @@ def test_dias_do_banco_sobrepoem_os_offsets_do_codigo():
 #
 #     metadata["acao"] == "mover_etapa"
 #
-# Nada de inferir pelo template nulo — job de TOQUE sem template também existe, e hoje
-# é o estado das três cadências de prospecção inteiras.
-@pytest.mark.parametrize("codigo,offsets", [
+# Nada de inferir pelo template nulo — job de TOQUE sem template também pode existir
+# (cadência editada à mão no banco).
+_TRES_DE_PROSPECCAO = [
     ("novo", C._NOVO_OFFSETS),
     ("em_conversa", C._EM_CONVERSA_OFFSETS),
     ("proposta", C._PROPOSTA_OFFSETS),
-])
-def test_o_job_de_mover_fecha_a_matricula_das_tres_cadencias(codigo, offsets):
-    """Um job a mais, no fim, com a marca — nos dois funis e nas três cadências."""
+]
+
+
+@pytest.mark.parametrize("terceiro_toque", [False, True])
+@pytest.mark.parametrize("codigo,offsets", _TRES_DE_PROSPECCAO)
+def test_o_job_de_mover_fecha_a_matricula_das_tres_cadencias(codigo, offsets,
+                                                             terceiro_toque):
+    """Um job a mais, no fim, com a marca — nos dois funis e nas três cadências.
+
+    Régua de 05/12/2026 (P4): o último toque declarado só existe com a chave
+    `terceiro_toque` ligada. O move fecha a matrícula dos toques LIGADOS — 2 por
+    padrão, 3 com a chave —, e a `sequence` dele acompanha.
+    """
     fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
+    if terceiro_toque:
+        _com_terceiro_toque(fake)
     _rodar(fake, _ligada(codigo))
+    ligados = len(offsets) if terceiro_toque else len(offsets) - 1
+    assert ligados == (3 if terceiro_toque else 2)
 
     for funil, pipeline in (("atacado", C.PIPELINE_ATACADO),
                             ("private_label", C.PIPELINE_PRIVATE_LABEL)):
         do_funil = _do_funil(fake, funil)
         toques, moves = _so_toques(do_funil), _so_moves(do_funil)
-        assert len(toques) == len(offsets)
+        assert len(toques) == ligados
         assert len(moves) == 1, "um move por matrícula, nem zero nem dois"
 
         mover, ultimo = moves[0], toques[-1]
@@ -530,7 +656,7 @@ def test_o_job_de_mover_fecha_a_matricula_das_tres_cadencias(codigo, offsets):
         assert mover["status"] == "pending"
         # `sequence` é NOT NULL na tabela, e reusar a do último toque daria dois jobs
         # com a mesma sequence dentro da mesma matrícula.
-        assert mover["sequence"] == ultimo["sequence"] + 1 == len(offsets) + 1
+        assert mover["sequence"] == ultimo["sequence"] + 1 == ligados + 1
         assert md["acao"] == "mover_etapa"
         assert md["etapa_final_key"] == "em_atencao"
         assert md["template_name"] is None
@@ -542,24 +668,26 @@ def test_o_job_de_mover_fecha_a_matricula_das_tres_cadencias(codigo, offsets):
         assert md["matricula_id"] == ultimo["metadata"]["matricula_id"]
 
 
-@pytest.mark.parametrize("codigo,offsets", [
-    ("novo", C._NOVO_OFFSETS),
-    ("em_conversa", C._EM_CONVERSA_OFFSETS),
-    ("proposta", C._PROPOSTA_OFFSETS),
-])
-def test_o_move_e_agendado_um_dia_depois_do_ultimo_toque(codigo, offsets):
-    """`dias_ate_mover=1` — 24h depois do último toque, e dentro da janela comercial.
+@pytest.mark.parametrize("terceiro_toque", [False, True])
+@pytest.mark.parametrize("codigo,offsets", _TRES_DE_PROSPECCAO)
+def test_o_move_e_agendado_um_dia_depois_do_ultimo_toque(codigo, offsets, terceiro_toque):
+    """`dias_ate_mover=1` — 24h depois do último toque LIGADO, e dentro da janela comercial.
 
     O clamp é o MESMO dos toques (spec §3): um move empurrado das 2h para as 8h é
-    invisível para o lead, e a alternativa seria um ramo a mais no laço. Em `novo` o
-    alvo cai num SÁBADO (dia 5 a partir de uma segunda) — é justamente o caso que
-    prova que o move não escapa da janela.
+    invisível para o lead, e a alternativa seria um ramo a mais no laço. Em `novo` com o
+    3º toque ligado o alvo cai num SÁBADO (dia 5 a partir de uma segunda) — é justamente
+    o caso que prova que o move não escapa da janela. Com a chave desligada (o padrão de
+    05/12/2026, P4) o último toque é o 2º, e o move conta a partir DELE.
     """
     fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
+    if terceiro_toque:
+        _com_terceiro_toque(fake)
     _rodar(fake, _ligada(codigo))
 
     do_funil = _do_funil(fake, "atacado")
-    ultimo = datetime.fromisoformat(_so_toques(do_funil)[-1]["fire_at"])
+    toques = _so_toques(do_funil)
+    assert len(toques) == (len(offsets) if terceiro_toque else len(offsets) - 1)
+    ultimo = datetime.fromisoformat(toques[-1]["fire_at"])
     quando = datetime.fromisoformat(_so_moves(do_funil)[0]["fire_at"])
 
     assert quando >= ultimo + timedelta(days=1)   # o clamp só empurra para a frente
@@ -567,26 +695,42 @@ def test_o_move_e_agendado_um_dia_depois_do_ultimo_toque(codigo, offsets):
     assert S.is_within_business_window(quando)
 
 
-def test_o_move_da_proposta_cai_no_dia_9_da_matricula():
-    """O número da reunião, sem o clamp no meio: toques em 0/1/4/8, move no dia 9."""
+def test_o_move_da_proposta_cai_no_dia_4_e_no_dia_8_com_o_terceiro_toque():
+    """O número da régua de 05/12/2026, sem o clamp no meio: toques em 0/3, move no dia
+    4. Com a chave `terceiro_toque` ligada, 0/3/7 e move no dia 8. (Até 04/12 eram
+    0/1/4/8 e move no dia 9, e o teste se chamava `..._cai_no_dia_9_da_matricula`.)"""
     fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
     _rodar(fake, _ligada("proposta"))
 
     mover = _so_moves(_do_funil(fake, "atacado"))[0]
-    assert datetime.fromisoformat(mover["fire_at"]) == NOW + timedelta(days=9)
+    assert datetime.fromisoformat(mover["fire_at"]) == NOW + timedelta(days=4)
+
+    com_chave = _com_terceiro_toque(_FakeSupabase(rpc_rows=[_linha_rpc()]))
+    _rodar(com_chave, _ligada("proposta"))
+    mover = _so_moves(_do_funil(com_chave, "atacado"))[0]
+    assert datetime.fromisoformat(mover["fire_at"]) == NOW + timedelta(days=8)
+
+
+def _em_atencao_com_template():
+    """"Em atenção" resolvida com o template preenchido — o que a tela gravaria.
+
+    Desde a A4 (04/12/2026) a cadência é BLOQUEADA e o agendador não a varre, então os
+    dois testes da cadência que se repete passaram a montar a matrícula direto: a regra
+    que eles protegem mora em `_montar_jobs_da_matricula`, e continua lá.
+    """
+    return S.resolver_para_agendar("reposicao_atacado", "em_atencao", {
+        "ativa": True, "toques": {1: {"template_name": "joao_em_atencao_atacado_t1"}},
+    })
 
 
 def test_a_cadencia_que_se_repete_nunca_ganha_job_de_mover():
     """"Em atenção" é `repete_ultimo`: "uma mensagem a cada três dias ATÉ ele falar que
-    não quer" (ata 38:08) — uma cadência SEM FIM declarado."""
-    fake = _FakeSupabase(
-        rpc_rows=[_linha_rpc()],
-        rows={"follow_up_jobs": list(_REPOSICAO_CONCLUIDA_ONTEM)},
-    )
-    _rodar(fake, _ligada("em_atencao"))
+    não quer" (ata 38:08) — uma cadência SEM FIM declarado, logo sem job de mover."""
+    jobs = S._montar_jobs_da_matricula(
+        _em_atencao_com_template(), _linha_rpc(), canal=JOAO_CHANNEL,
+        conversation_id="conv-1", now=NOW, jobs_do_card=list(_REPOSICAO_CONCLUIDA_ONTEM))
 
-    jobs = _jobs_criados(fake)
-    assert jobs, "a cadência ligada tem de matricular"
+    assert jobs, "a matrícula da cadência que se repete tem de nascer"
     assert _so_moves(jobs) == []
 
 
@@ -622,25 +766,30 @@ def test_a_reposicao_passou_a_fechar_a_matricula_movendo_o_card():
     Até 25/09 ele se chamava `test_as_cadencias_de_reposicao_continuam_sem_mover_card`
     e fixava `etapa_final_key is None` nas duas: "o card de Reposição não tem para onde
     ir — o funil dele é de cliente ativo" (spec 2026-09-23 §7). O spec de 26/09 deu um
-    destino a ele: passados os quatro toques sem o lead responder, o card vai para "Em
-    atenção" (§1). Então a matrícula ganhou um quinto job, e a contagem subiu de 8
-    para 10.
+    destino a ele: passados os toques sem o lead responder, o card vai para "Em
+    atenção" (§1).
+
+    A contagem mudou de novo em 05/12/2026 (decisão A4): a régua do Atacado tem 3
+    toques (45, 75 e 105 dias do último pedido) e a do Private Label é BLOQUEADA — não
+    manda mensagem automática. Eram (4 toques + 1 move) × 2 funis = 10 jobs; são
+    3 toques + 1 move, só no Atacado.
 
     O que o teste protegia continua protegido, e é o "e nada além": a contagem segue
-    EXATA (um job a mais por funil, nem dois), e o move segue sendo UM por matrícula,
-    apontando para a etapa declarada na cadência. Um segundo move por passagem seria o
-    defeito que `repete_ultimo` barra em "Em atenção".
+    EXATA, e o move segue sendo UM por matrícula, apontando para a etapa declarada na
+    cadência. Um segundo move por passagem seria o defeito que `repete_ultimo` barra em
+    "Em atenção".
     """
     fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
     _rodar(fake, _overrides(reposicao={"ativa": True}))
 
     jobs = _jobs_criados(fake)
-    assert len(jobs) == 10         # (4 toques + 1 move) × 2 funis-irmãos, e nada além
-    assert len(_so_toques(jobs)) == 8
+    assert len(jobs) == 4          # 3 toques + 1 move, só no Atacado, e nada além
+    assert len(_so_toques(jobs)) == 3
     moves = _so_moves(jobs)
-    assert len(moves) == 2         # um por funil-irmão
-    assert {j["metadata"]["funil"] for j in moves} == {
-        "reposicao_atacado", "reposicao_private_label"}
+    assert len(moves) == 1
+    # O Private Label está ligado no banco deste teste e mesmo assim não cria nada.
+    assert {j["metadata"]["funil"] for j in jobs} == {"reposicao_atacado"}
+    assert {a["p_pipeline_id"] for _, a in fake.rpcs} == {C.PIPELINE_REPOSICAO_ATACADO}
     for move in moves:
         assert move["metadata"]["etapa_final_key"] == C.ETAPA_FINAL_KEY
         assert move["metadata"]["template_name"] is None
@@ -839,7 +988,8 @@ def test_reentrada_depois_da_resposta_cria_jobs_de_verdade():
     assert _rodar(fake, _ligada("novo")) > 0
 
     do_atacado = _do_funil(fake, "atacado")
-    assert len(_so_toques(do_atacado)) == 3
+    # 2 toques ligados + o move (régua de 05/12/2026, P4; eram 3 toques).
+    assert len(_so_toques(do_atacado)) == 2
     assert len(_so_moves(do_atacado)) == 1
 
 
@@ -962,9 +1112,35 @@ def test_em_atencao_pega_o_card_que_esgotou_a_reposicao():
 
 
 def test_reposicao_nao_volta_ao_card_que_ja_a_esgotou():
-    rep = S.resolver_para_agendar("reposicao_atacado", "reposicao", {"ativa": True})
-    assert (S.motivo_para_pular_joao(rep, _REPOSICAO_CONCLUIDA_HA_MUITO, NOW)
+    """A regra "reposição concluída não volta" mudou de dono em 05/12/2026 (A4).
+
+    Na régua pelo relógio da ETAPA (a do Private Label, hoje bloqueada) ela continua
+    sendo a partição: card que esgotou a Reposição nunca mais entra nela.
+
+    Na régua pelo relógio da VENDA (Atacado) quem decide é o último PEDIDO: o mesmo
+    pedido não repete a régua (o cooldown por matrícula segura), mas quem esgotou a
+    régua há muito tempo e voltou a comprar recomeça o ciclo. E sem ler as vendas
+    ninguém entra — fail-closed.
+    """
+    por_etapa = S.resolver_para_agendar(
+        "reposicao_private_label", "reposicao", {"ativa": True})
+    assert por_etapa.gatilho_por_venda is False
+    assert (S.motivo_para_pular_joao(por_etapa, _REPOSICAO_CONCLUIDA_HA_MUITO, NOW)
             == "reposicao_ja_concluida")
+
+    rep = S.resolver_para_agendar("reposicao_atacado", "reposicao", {"ativa": True})
+    assert rep.gatilho_por_venda is True
+    pedido = [{"id": "s1", "status": None, "kit": False,
+               "sold_at": (NOW - timedelta(days=50)).isoformat()}]
+    # régua concluída ontem: o cooldown segura — a régua não se repete para o mesmo pedido
+    assert S.motivo_para_pular_joao(
+        rep, _REPOSICAO_CONCLUIDA_ONTEM, NOW, vendas=pedido) == "cooldown"
+    # régua concluída há 200 dias + pedido novo há 50: ciclo novo
+    assert S.motivo_para_pular_joao(
+        rep, _REPOSICAO_CONCLUIDA_HA_MUITO, NOW, vendas=pedido) is None
+    # sem ler as vendas, ninguém entra
+    assert (S.motivo_para_pular_joao(rep, _REPOSICAO_CONCLUIDA_HA_MUITO, NOW)
+            == "vendas_desconhecidas")
 
 
 def test_em_atencao_repete_respeitando_o_intervalo():
@@ -985,21 +1161,20 @@ def test_em_atencao_repete_respeitando_o_intervalo():
 
 def test_em_atencao_cria_um_job_por_vez():
     """A cadência que se repete não tem fim declarado — "todos os toques de uma vez"
-    é literalmente impossível nela."""
-    fake = _FakeSupabase(
-        rpc_rows=[_linha_rpc()],
-        rows={"follow_up_jobs": list(_REPOSICAO_CONCLUIDA_ONTEM)},
-    )
-    # `em_atencao` nasce SEM template (os 24 aprovados não a cobrem); para exercitar o
-    # agendamento, a sobreposição preenche o template — que é exatamente o que a tela
-    # da Task J5 vai permitir, e o cenário que torna a exclusão mútua urgente.
-    _rodar(fake, _overrides(em_atencao={
-        "ativa": True, "toques": {1: {"template_name": "joao_em_atencao_atacado_t1"}},
-    }))
-    do_funil = [j for j in _jobs_criados(fake)
-                if j["metadata"]["funil"] == "reposicao_atacado"]
-    assert len(do_funil) == 1
-    assert do_funil[0]["metadata"]["ultimo_toque"] is False  # nunca termina
+    é literalmente impossível nela.
+
+    Montada direto desde a A4 (04/12/2026): a cadência é bloqueada e o agendador não a
+    varre mais (`test_em_atencao_ligada_no_banco_nao_varre_mais`); a regra do "um job
+    por vez" segue em `_montar_jobs_da_matricula`.
+    """
+    jobs = S._montar_jobs_da_matricula(
+        _em_atencao_com_template(), _linha_rpc(), canal=JOAO_CHANNEL,
+        conversation_id="conv-1", now=NOW, jobs_do_card=list(_REPOSICAO_CONCLUIDA_ONTEM))
+
+    assert len(jobs) == 1
+    assert jobs[0]["metadata"]["funil"] == "reposicao_atacado"
+    assert jobs[0]["metadata"]["template_name"] == "joao_em_atencao_atacado_t1"
+    assert jobs[0]["metadata"]["ultimo_toque"] is False  # nunca termina
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1144,43 +1319,39 @@ def test_botao_de_saida_reusa_handle_optout_reply():
     assert cancelados and cancelados[0]["cancel_reason"] == C.RESPOSTA_OPTOUT
 
 
-def test_texto_comum_adia_3_dias_em_vez_de_60():
-    """O TERCEIRO ramo (spec 2026-09-25 §3.3). Este teste AFIRMAVA o contrário.
+def test_texto_comum_encerra_a_matricula_em_vez_de_adiar():
+    """O TERCEIRO ramo — e é a TERCEIRA vez que este teste muda de lado.
 
-    Até 24/09 ele se chamava `test_texto_comum_nao_mexe_em_nada` e exigia
-    `resultado is None` com zero updates — e estava certo para o desenho de então, em
-    que quem reagia à resposta comum era o `cancel_followups_by_phone` do webhook,
-    MATANDO a esteira. Com a morte fora do caminho, "não fazer nada aqui" viraria "não
-    fazer nada em lugar nenhum": o toque seguinte sairia por cima da conversa em
-    andamento. Por isso a asserção virou do avesso.
+    Até 24/09 (`test_texto_comum_nao_mexe_em_nada`) exigia `resultado is None`. De 25/09
+    a 04/12 (`test_texto_comum_adia_3_dias_em_vez_de_60`) exigia o adiamento de 3 dias.
+    A régua de 05/12/2026 (A3/D5) decidiu: resposta comum do lead ENCERRA a matrícula
+    (`RESPOSTA_ENCERRAR`, `cancel_reason="lead_respondeu"`) — o vendedor assume a
+    conversa, e a esteira não volta por cima dela.
 
-    A IGUALDADE normalizada que o teste antigo protegia continua valendo, e é o que
-    este aqui prova de forma mais forte: "ainda tenho estoque mas me manda a tabela" é
-    um lead QUENTE, então ele leva os 3 dias da resposta comum e NÃO os 60 do botão.
-    Se a comparação virasse substring um dia, este lead sumiria por 60 dias — e a
-    asserção de distância abaixo fica vermelha.
+    A IGUALDADE normalizada que as versões anteriores protegiam continua valendo:
+    "ainda tenho estoque mas me manda a tabela" NÃO é o botão "Ainda tenho estoque". Se
+    a comparação virasse substring um dia, este lead quente seria adiado 30 dias em vez
+    de encerrado — e a asserção de que nenhum `fire_at` foi empurrado fica vermelha.
     """
     jobs = _pendentes_e_enviados()
     jobs[1]["fire_at"] = (NOW + timedelta(days=1)).isoformat()
     jobs[2]["fire_at"] = (NOW + timedelta(days=16)).isoformat()
-    antigos = {j["id"]: datetime.fromisoformat(j["fire_at"]) for j in jobs}
 
     resultado, fake, optout = _responder(
         "ainda tenho estoque mas me manda a tabela", jobs)
 
-    assert resultado == C.RESPOSTA_ADIAR
+    assert resultado == S.RESPOSTA_ENCERRAR
+    assert S.MOTIVO_LEAD_RESPONDEU == "lead_respondeu"
     optout.assert_not_called()  # texto comum NUNCA vira blacklist
-    assert not fake.inserts, "adiar nunca cria toque novo"
+    assert not fake.inserts, "encerrar nunca cria toque novo"
 
-    atualizados = {filtros[0][2]: payload for _, payload, filtros in fake.updates}
-    assert set(atualizados) == {"job-reposicao-2-pending", "job-reposicao-3-pending"},         "só os toques que AINDA NÃO saíram deslizam — o toque 1 já foi lido"
-    for job_id, payload in atualizados.items():
-        novo = datetime.fromisoformat(payload["fire_at"])
-        assert novo >= antigos[job_id] + C.ADIAMENTO_RESPOSTA
-        # a distância do BOTÃO não pode ser aplicada aqui: sobra a folga da janela
-        # comercial (fim de semana), nunca 57 dias a mais.
-        assert novo < antigos[job_id] + C.ADIAMENTO_ESTOQUE
-        assert S.is_within_business_window(novo)
+    por_motivo = _cancelados(fake)
+    assert set(por_motivo) == {S.MOTIVO_LEAD_RESPONDEU}
+    assert set(por_motivo[S.MOTIVO_LEAD_RESPONDEU]) == {
+        "job-reposicao-2-pending", "job-reposicao-3-pending"}, \
+        "só os toques que AINDA NÃO saíram são encerrados — o toque 1 já foi lido"
+    assert all("fire_at" not in payload for _t, payload, _f in fake.updates), \
+        "resposta comum não adia mais — nem os 3 dias antigos, nem os 30 do botão"
 
 
 def test_lead_sem_matricula_aberta_e_noop():
@@ -1539,57 +1710,53 @@ def test_sem_motivo_declarado_o_joao_NAO_e_preservado():
     assert not (C.JOB_TYPES & set(S._preserved_job_types(False)))
 
 
-# ── Continuidade: a esteira CONTINUA, não recomeça ────────────────────────────
-def test_lead_que_responde_no_toque_2_mantem_os_toques_3_e_4_da_MESMA_matricula():
-    """O defeito B, medido de ponta a ponta: continuar de onde parou é o que dá TETO.
+# ── Resposta no meio: a esteira SAI DA FRENTE (régua de 05/12/2026) ───────────
+def test_lead_que_responde_no_toque_2_encerra_o_resto_da_MESMA_matricula():
+    """Substitui `test_lead_que_responde_no_toque_2_mantem_os_toques_3_e_4_da_MESMA_
+    matricula`, cuja premissa foi revogada em 05/12/2026 (A3/D5).
 
-    O desenho antigo cancelava tudo, e o cooldown por matrícula de 23/09 liberava a
-    reentrada ~2 dias depois — DO TOQUE 1. O lead relia as mesmas mensagens e cada volta
-    reiniciava a contagem, então não havia teto: quem responde a cada 3 dias ficava em
-    laço permanente e nunca chegava a "Em Atenção".
+    De 25/09 a 04/12 a resposta comum ADIAVA 3 dias e a matrícula continuava de onde
+    parou. A decisão nova é que a resposta ENCERRA: os toques que ainda não saíram e o
+    job de mover são cancelados com `lead_respondeu` (quem respondeu não vai a "Em
+    atenção"), e o vendedor assume.
 
-    A asserção que carrega esse peso é a do `matricula_id`: o toque 3 e o toque 4 têm de
-    ser OS MESMOS jobs, da MESMA matrícula. Uma implementação que cancelasse e
-    rematriculasse também deixaria dois `pending` na tabela — e seria o laço de volta.
+    O que o teste antigo protegia e continua valendo: os DOIS caminhos rodam na ordem
+    real da produção (o `client_replied` da ingestão primeiro, sem esvaziar a esteira),
+    nenhuma matrícula NOVA nasce da resposta, e os toques já enviados não são
+    reescritos.
     """
-    fire_3 = NOW + timedelta(days=30)
-    fire_4 = NOW + timedelta(days=45)
-    nasceu = NOW - timedelta(days=45)
+    nasceu = NOW - timedelta(days=30)
+    mover = _job_de_mover_existente("reposicao", 4, "pending", matricula="m-unica",
+                                    created_at=nasceu)
+    mover["conversation_id"] = _Banco.CONVERSA
     jobs = [
         _job_na_conversa("reposicao", 1, "sent", matricula="m-unica", created_at=nasceu,
                          sent_at=(NOW - timedelta(days=30)).isoformat()),
         _job_na_conversa("reposicao", 2, "sent", matricula="m-unica", created_at=nasceu,
                          sent_at=NOW.isoformat()),
         _job_na_conversa("reposicao", 3, "pending", matricula="m-unica",
-                         created_at=nasceu),
-        _job_na_conversa("reposicao", 4, "pending", matricula="m-unica",
                          created_at=nasceu, ultimo=True),
+        mover,
     ]
-    jobs[2]["fire_at"] = fire_3.isoformat()
-    jobs[3]["fire_at"] = fire_4.isoformat()
+    jobs[2]["fire_at"] = (NOW + timedelta(days=30)).isoformat()
+    jobs[3]["fire_at"] = (NOW + timedelta(days=31)).isoformat()
     banco = _Banco(jobs)
 
     _cancelar_por_telefone(banco, "client_replied")
+    assert len(banco.pendentes_do_joao()) == 2, "a ingestão não decide pelo João"
     resultado = _processar_resposta(banco, "opa, me manda a tabela de preços")
 
-    assert resultado == C.RESPOSTA_ADIAR
-    assert not banco.inserts, "matrícula NOVA é o laço de volta — esta CONTINUA"
+    assert resultado == S.RESPOSTA_ENCERRAR
+    assert not banco.inserts, "responder não cria matrícula nova"
+    assert banco.pendentes_do_joao() == []
 
-    sobreviventes = {j["id"]: j for j in banco.pendentes_do_joao()}
-    assert set(sobreviventes) == {"job-reposicao-3-pending", "job-reposicao-4-pending"}
-    assert {j["metadata"]["matricula_id"] for j in sobreviventes.values()} == {"m-unica"}
+    for job_id in ("job-reposicao-3-pending", "job-reposicao-mover-pending"):
+        encerrado = banco.por_id(job_id)
+        assert encerrado["status"] == "cancelled"
+        assert encerrado["cancel_reason"] == S.MOTIVO_LEAD_RESPONDEU
+        assert encerrado["metadata"]["matricula_id"] == "m-unica"
 
-    for job_id, antes in (("job-reposicao-3-pending", fire_3),
-                          ("job-reposicao-4-pending", fire_4)):
-        novo = datetime.fromisoformat(sobreviventes[job_id]["fire_at"])
-        assert novo >= antes + C.ADIAMENTO_RESPOSTA, f"{job_id} não esperou os 3 dias"
-        assert novo < antes + C.ADIAMENTO_ESTOQUE, (
-            f"{job_id} levou o adiamento do BOTÃO — texto comum não some por 60 dias")
-
-    # e a ordem entre eles — o bloco DESLIZA, ele não é reescrito
-    assert (datetime.fromisoformat(sobreviventes["job-reposicao-4-pending"]["fire_at"])
-            > datetime.fromisoformat(sobreviventes["job-reposicao-3-pending"]["fire_at"]))
-    # e os dois que já saíram não voltam: o lead não relê o que já leu
+    # e os dois que já saíram não são tocados: cancelar um `sent` reescreveria a história
     assert banco.por_id("job-reposicao-1-sent")["status"] == "sent"
     assert banco.por_id("job-reposicao-2-sent")["status"] == "sent"
 
@@ -1791,7 +1958,8 @@ def test_o_botao_positivo_nao_adia_nem_cria_nada():
     ("Quero os números", C.RESPOSTA_INTERESSE),      # Private Label t3
     ("Quero programar", C.RESPOSTA_INTERESSE),       # Private Label t4
     ("Ainda tenho estoque", C.RESPOSTA_ADIAR),
-    ("bom dia, tudo bem?", C.RESPOSTA_ADIAR),
+    # Resposta comum ENCERRA desde 05/12/2026 (A3/D5); de 25/09 a 04/12 adiava 3 dias.
+    ("bom dia, tudo bem?", S.RESPOSTA_ENCERRAR),
 ])
 def test_a_precedencia_dos_quatro_ramos(texto, esperado):
     """O ramo escolhido é observável no RETORNO, e é o retorno que o webhook lê.
@@ -1852,9 +2020,32 @@ def test_matricula_encerrada_por_interesse_NAO_libera_rematricula():
 # ═══════════════════════════════════════════════════════════════════════════════
 # 11. OS AJUSTES GLOBAIS — dois números do MOTOR, não da cadência
 # ═══════════════════════════════════════════════════════════════════════════════
+_CHAVES_DOS_AJUSTES = {
+    # as duas de 26/09/2026
+    "teto_diario_disparos", "adiamento_estoque_dias",
+    # as nove da régua de 05/12/2026 (P4, base fria, N37/E19, E15, N9)
+    "terceiro_toque", "base_fria_dias", "abertura_automatica",
+    "abertura_piloto_por_dia", "abertura_hora_inicio", "abertura_hora_fim",
+    "teto_diario_ligado", "em_atencao_para_perdido", "em_atencao_dias",
+}
+
+
 def test_os_defaults_de_codigo_sao_os_da_spec():
+    """Os dois números de 26/09 não mudaram; a régua de 05/12/2026 acrescentou nove
+    chaves, e TODA chave liga/desliga de comportamento novo nasce DESLIGADA (0) — só o
+    teto diário, que já existia, nasce ligado."""
     assert S.AJUSTES_PADRAO == {
-        "teto_diario_disparos": 100, "adiamento_estoque_dias": 30}
+        "teto_diario_disparos": 100, "adiamento_estoque_dias": 30,
+        "terceiro_toque": 0,
+        "base_fria_dias": 14,
+        "abertura_automatica": 0,
+        "abertura_piloto_por_dia": 5,
+        "abertura_hora_inicio": 8,
+        "abertura_hora_fim": 21,
+        "teto_diario_ligado": 1,
+        "em_atencao_para_perdido": 0,
+        "em_atencao_dias": 30,
+    }
 
 
 def test_o_default_do_adiamento_e_o_MESMO_dos_dois_lados():
@@ -1875,10 +2066,12 @@ def test_leitura_fail_closed_devolve_os_defaults_sem_a_tabela():
     """
     fake = _FakeSupabase(tabelas_quebradas={"followup_joao_ajustes"})
     with patch("app.follow_up.service.get_supabase", return_value=fake):
-        assert S.carregar_ajustes_joao() == S.AJUSTES_PADRAO
-    # o motor segue de pé: a exceção é engolida, e as DUAS chaves voltam preenchidas
-    # (quem chama indexa direto, sem `.get` com default espalhado por três arquivos)
-    assert set(S.AJUSTES_PADRAO) == {"teto_diario_disparos", "adiamento_estoque_dias"}
+        lidos = S.carregar_ajustes_joao()
+    assert lidos == S.AJUSTES_PADRAO
+    # o motor segue de pé: a exceção é engolida, e TODAS as chaves voltam preenchidas
+    # (quem chama indexa direto, sem `.get` com default espalhado por três arquivos).
+    # Eram duas até 04/12; a régua de 05/12/2026 acrescentou nove.
+    assert set(lidos) == _CHAVES_DOS_AJUSTES
 
 
 def test_o_aviso_da_tabela_ausente_sai_uma_vez_por_processo(caplog):
@@ -1932,13 +2125,26 @@ def test_linha_invalida_e_descartada_em_vez_de_derrubar_o_motor(linha):
 
 def test_as_chaves_sao_as_MESMAS_do_check_da_migration():
     """Uma chave que exista só de um lado é configuração que a tela grava e o motor
-    nunca lê — ou o contrário. O CHECK está em
-    `supabase/migrations/20260926_followup_joao_ajustes.sql`."""
+    nunca lê — ou o contrário. O CHECK `followup_joao_ajustes_chave_valida` foi
+    REDEFINIDO por `supabase/migrations/20261205_s3b_cadencia.sql` (antes morava na
+    20260926 e na 20261006c), e é a redefinição que vale no banco."""
+    import re
     from pathlib import Path
     sql = (Path(__file__).resolve().parents[2] / "supabase" / "migrations"
-           / "20260926_followup_joao_ajustes.sql").read_text(encoding="utf-8")
+           / "20261205_s3b_cadencia.sql").read_text(encoding="utf-8")
+    sem_comentarios = "\n".join(
+        linha for linha in sql.splitlines() if not linha.lstrip().startswith("--"))
+    bloco = re.search(
+        r"ADD CONSTRAINT followup_joao_ajustes_chave_valida CHECK \((.*?)\);",
+        sem_comentarios, re.S)
+    assert bloco, "a 20261205 deixou de redefinir o CHECK das chaves"
+    no_check = set(re.findall(r"'([a-z_]+)'", bloco.group(1)))
+
     for chave in S.AJUSTES_PADRAO:
-        assert f"'{chave}'" in sql, chave
+        assert chave in no_check, chave
+    # e o outro lado: o CHECK só aceita o que o motor lê. A única chave fora de
+    # `AJUSTES_PADRAO` é a do P6.1, lida por `carregar_dias_sem_prospeccao_apos_venda`.
+    assert no_check - set(S.AJUSTES_PADRAO) == {"dias_sem_prospeccao_apos_venda"}
 
 
 def test_o_adiamento_do_botao_vem_do_banco_e_nao_da_constante():
@@ -2019,16 +2225,30 @@ def test_o_job_de_mover_nao_gasta_orcamento_de_disparo():
 def test_a_contagem_pergunta_so_pelos_job_types_do_joao():
     """O caminho `standard` da ValerIA fica FORA do teto, de propósito: lá é texto
     livre do LLM dentro de uma janela de 24h que o lead abriu, e é o único follow-up
-    que roda de verdade em produção (8.140 jobs)."""
+    que roda de verdade em produção (8.140 jobs).
+
+    Desde 05/12/2026 (N37/E19) a consulta também traz `handoff_rescue`, porque a
+    ABERTURA NOVA do repasse é um template do João que viaja nesse job_type. O resgate
+    ANTIGO continua fora da conta, como sempre esteve: quem separa os dois é
+    `job_consome_o_teto`, pela marca `metadata.abertura`.
+    """
     fake = _FakeSupabase(rows={"follow_up_jobs": []})
     S.disparos_de_hoje(fake, now=NOW)
 
     filtros = _filtros_do_select(fake)[0]
     tipos = next(valor for op, coluna, valor in filtros
                  if op == "in" and coluna == "job_type")
-    assert set(tipos) == set(C.JOB_TYPES_TODOS)  # o kit (P6) também conta no teto
+    # o kit (P6) também conta no teto
+    assert set(tipos) == set(C.JOB_TYPES_TODOS) | {"handoff_rescue"}
     assert "standard" not in tipos
-    assert "handoff_rescue" not in tipos
+
+    resgate_antigo = _job_disparado("handoff_rescue", hora_utc=NOW, lead="resgate")
+    abertura_nova = _job_disparado("handoff_rescue", hora_utc=NOW, lead="abertura")
+    abertura_nova["metadata"] = {"abertura": S.ABERTURA_NOVA}
+    com_repasse = _FakeSupabase(rows={"follow_up_jobs": [
+        _job_disparado(hora_utc=NOW, lead="toque"), resgate_antigo, abertura_nova]})
+    assert S.disparos_de_hoje(com_repasse, now=NOW) == 2, \
+        "conta o toque e a abertura nova; o resgate antigo NUNCA contou"
 
 
 def test_a_contagem_e_UMA_consulta_so():

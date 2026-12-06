@@ -37,7 +37,8 @@ from app.follow_up import service as S
 from tests.test_agendador_joao_2026_09_18 import (
     JOAO_CHANNEL,
     _ligada,
-    _linha_rpc,
+    _linha_rpc as _linha_rpc_do_agendador,
+    _midias_dos_templates_com_foto,
 )
 
 
@@ -48,6 +49,19 @@ TETO_POSTGREST = 1000
 SABADO_MEIA_NOITE = datetime(2026, 10, 3, 3, 0, tzinfo=timezone.utc)
 # A janela em que o toque 1 de uma matrícula de sábado realmente sai.
 SEGUNDA_09H = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)
+
+
+def _linha_rpc(**kw):
+    """A linha da RPC do agendador, com a última mensagem 3 dias antes do incidente.
+
+    Régua de 05/12/2026: a prospecção ganhou a trava de base fria
+    (`service.motivo_base_fria`, 14 dias pela última mensagem ou pela criação do card).
+    A data do helper original é de setembro; com ela, em outubro, nenhum card entraria e
+    os testes de "não matricula de novo" daqui passariam por vacuidade.
+    """
+    linha = _linha_rpc_do_agendador(**kw)
+    linha["last_message_at"] = (SABADO_MEIA_NOITE - timedelta(days=3)).isoformat()
+    return linha
 
 
 class _TabelaComTeto:
@@ -155,11 +169,19 @@ def _job_aberto(lead, deal, *, job_type="joao_em_conversa", toque=1, fire_at=SEG
 
 
 def _rodar(banco, overrides, *, now, teto=None):
+    """Uma passagem do agendador. Régua de 05/12/2026: os ajustes levam TODAS as chaves
+    do motor (as de código, com o teto em 50), as fotos dos templates com imagem estão
+    configuradas (R2 — sem a URL o toque 2 não nasce e ninguém é matriculado) e as duas
+    rotinas penduradas no fim da passagem ficam de fora (têm testes próprios)."""
     with (
         patch("app.follow_up.service.get_supabase", return_value=banco),
         patch("app.follow_up.service.carregar_overrides_joao", return_value=overrides),
         patch("app.follow_up.service.carregar_ajustes_joao",
-              return_value={"teto_diario_disparos": 50, "adiamento_estoque_dias": 30}),
+              return_value={**S.AJUSTES_PADRAO, "teto_diario_disparos": 50}),
+        patch("app.follow_up.service.carregar_midias_joao",
+              return_value=_midias_dos_templates_com_foto()),
+        patch("app.follow_up.service._tick_em_atencao"),
+        patch("app.follow_up.service._tick_cobrancas"),
         patch("app.follow_up.service.get_channel_by_provider_config",
               return_value=JOAO_CHANNEL),
         patch("app.follow_up.service.get_or_create_conversation",

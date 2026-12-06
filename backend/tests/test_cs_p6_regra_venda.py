@@ -1,4 +1,9 @@
-"""P6 / Task 6.1 e 6.4 — quem comprou não recebe prospecção; o kit só pega kit."""
+"""P6 / Task 6.1 e 6.4 — quem comprou não recebe prospecção; o kit só pega kit.
+
+Régua de 05/12/2026 (N43, K1, A4): o kit roda no funil `degustacao` com gatilho de 14
+dias da venda (eram 20, na Reposição) e não pega kit vendido há mais de 26 dias; e a
+Reposição do Atacado ganhou regra de venda própria (o relógio é o do último pedido).
+"""
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -7,7 +12,7 @@ from app.follow_up import service as S
 
 NOW = datetime(2026, 10, 6, 15, 0, tzinfo=timezone.utc)
 PROPOSTA = S.resolver_para_agendar("atacado", "proposta", {})
-KIT = S.resolver_para_agendar("reposicao_atacado", "kit", {"ativa": True})
+KIT = S.resolver_para_agendar("degustacao", "kit", {"ativa": True})
 
 
 def _venda(dias_atras, *, id="s1", status="registrada", kit=None, **extra):
@@ -66,9 +71,21 @@ def test_sem_vendas_informadas_a_funcao_pura_nao_aplica_a_regra():
     assert S.motivo_para_pular_joao(PROPOSTA, [], NOW) is None
 
 
-def test_reposicao_ignora_a_regra_de_venda():
+def test_reposicao_nao_usa_a_regra_da_prospeccao_tem_a_sua():
+    """Substitui "a reposição ignora a regra de venda" (revogada pela A4, 04/12/2026).
+
+    Cliente que comprou NÃO é pulado com `lead_comprou` — comprar é a condição de
+    entrada da Reposição. Mas a do Atacado passou a ter regra de venda PRÓPRIA: entra
+    com o último pedido entre 45 e 105 dias. A do Private Label segue pelo relógio de
+    etapa (e é bloqueada no agendador), então para ela a venda continua sem efeito aqui.
+    """
     rep = S.resolver_para_agendar("reposicao_atacado", "reposicao", {})
-    assert _pular(rep, [_venda(1)], deal_dias=1) is None
+    assert _pular(rep, [_venda(1, kit=False)], deal_dias=1) == "pedido_recente"
+    assert _pular(rep, [_venda(50, kit=False)], deal_dias=1) is None
+    assert _pular(rep, None, deal_dias=1) == "vendas_desconhecidas"
+
+    rep_pl = S.resolver_para_agendar("reposicao_private_label", "reposicao", {})
+    assert _pular(rep_pl, [_venda(1)], deal_dias=1) is None
 
 
 def test_cadencia_em_andamento_continua_vindo_primeiro():
@@ -79,12 +96,13 @@ def test_cadencia_em_andamento_continua_vindo_primeiro():
 
 
 # ── kit ───────────────────────────────────────────────────────────────────────
-def test_kit_ha_20_dias_entra():
-    assert _pular(KIT, [_venda(20, kit=True)]) is None
+def test_kit_ha_14_dias_entra():
+    """N43 (05/12/2026): o primeiro toque é no dia 14 da venda do kit (eram 20)."""
+    assert _pular(KIT, [_venda(14, kit=True)]) is None
 
 
-def test_kit_ha_19_dias_nao_entra():
-    assert _pular(KIT, [_venda(19, kit=True)]) == "venda_kit_recente"
+def test_kit_ha_13_dias_nao_entra():
+    assert _pular(KIT, [_venda(13, kit=True)]) == "venda_kit_recente"
 
 
 def test_ultima_venda_nao_kit_nao_entra():
@@ -112,16 +130,25 @@ def test_venda_sem_marca_de_kit_na_duvida_nao_e_kit():
 
 
 def test_kit_respeita_o_gatilho_sobreposto():
-    kit30 = S.resolver_para_agendar("reposicao_atacado", "kit",
+    kit30 = S.resolver_para_agendar("degustacao", "kit",
                                     {"ativa": True, "gatilho_dias": 30})
     assert _pular(kit30, [_venda(25, kit=True)]) == "venda_kit_recente"
 
 
 def test_kit_que_ja_rodou_respeita_o_cooldown():
+    """Kit vendido há 24 dias, matriculado no dia 14 (há 10 dias): ainda dentro da régua
+    (até o dia 26), e quem segura a rematrícula é o cooldown. Eram 30 dias de venda, que
+    na régua de 05/12/2026 já cairiam antes em `kit_antigo` e o cooldown não seria
+    exercitado."""
     enviado = {"id": "j1", "status": "sent", "job_type": "joao_kit",
                "created_at": (NOW - timedelta(days=10)).isoformat(),
                "metadata": {"matricula_id": "m1"}}
-    assert _pular(KIT, [_venda(30, kit=True)], jobs=[enviado]) == "cooldown"
+    assert _pular(KIT, [_venda(24, kit=True)], jobs=[enviado]) == "cooldown"
+
+
+def test_kit_vendido_ha_mais_de_26_dias_nao_entra():
+    """O teto novo da régua (05/12/2026): depois do dia do último toque, é kit antigo."""
+    assert _pular(KIT, [_venda(27, kit=True)]) == S.MOTIVO_KIT_ANTIGO
 
 
 # ── envio do kit ───────────────────────────────────────────────────────────────

@@ -51,6 +51,10 @@ from app.follow_up import scheduler as S
 
 
 NOW = datetime(2026, 9, 18, 9, 0, tzinfo=timezone.utc)
+# A data da matrícula que o agendador grava em todo job (`metadata.matricula_em`). Desde
+# a régua de 05/12/2026 a Reposição e o pós-kit a releem no envio: venda nova DEPOIS dela
+# encerra a esteira, e job sem ela é cancelado (`kit_sem_matricula`).
+MATRICULA_EM = "2026-09-18T08:00:00+00:00"
 
 JOAO_CHANNEL = {
     "id": "ch-joao",
@@ -283,9 +287,13 @@ def test_funil_por_pipeline_e_1_para_1_sem_colisao():
     """Bug fix da spec 2026-09-21 §1/§6: o dicionário antigo (`_LINHA_POR_PIPELINE`)
     mapeava o Atacado normal E a Reposição Atacado para a MESMA string "atacado" (e o
     mesmo para Private Label x Reposição Private Label) — os quatro pipelines do João
-    colapsavam em só duas linhas. `_FUNIL_POR_PIPELINE` é 1:1, quatro valores distintos."""
+    colapsavam em só duas linhas. `_FUNIL_POR_PIPELINE` é 1:1.
+
+    Régua de 05/12/2026 (K1): são CINCO valores distintos — entrou o funil "João -
+    Degustação", onde o pós-kit passou a rodar."""
     valores = list(S._FUNIL_POR_PIPELINE.values())
-    assert len(valores) == len(set(valores)) == 4
+    assert len(valores) == len(set(valores)) == 5
+    assert S._FUNIL_POR_PIPELINE[S.PIPELINE_JOAO_DEGUSTACAO] == "degustacao"
     assert S._FUNIL_POR_PIPELINE[S.PIPELINE_JOAO_ATACADO] == "atacado"
     assert S._FUNIL_POR_PIPELINE[S.PIPELINE_JOAO_PRIVATE_LABEL] == "private_label"
     assert S._FUNIL_POR_PIPELINE[S.PIPELINE_JOAO_REPOSICAO_ATACADO] == "reposicao_atacado"
@@ -783,9 +791,13 @@ def test_a_etapa_vigiada_e_a_da_CADENCIA_declarada_no_job():
 
 
 def test_a_esteira_de_reposicao_vigia_a_coluna_cliente_ativo():
-    """A única cadência que pode ser ligada hoje (é a única com template em todo toque).
-    Ela vive nos funis de Reposição e vigia a key `novo` — a coluna "Cliente Ativo"
-    (decisão 2 de `cadence_joao`). O rótulo muda, a key não."""
+    """A Reposição vive nos funis de Reposição e vigia a key `novo` — a coluna "Cliente
+    Ativo" (decisão 2 de `cadence_joao`). O rótulo muda, a key não.
+
+    Régua de 05/12/2026 (A4): o template do 1º toque é `joao_reposicao_45`, e o job leva
+    `matricula_em` como o agendador grava — a Reposição passou a reler as vendas no
+    envio (venda nova depois da matrícula encerra a régua), e sem a data da matrícula o
+    toque é cancelado fail-closed."""
     db = _FakeSupabase(
         deals={"deal-1": {"id": "deal-1",
                           "pipeline_id": S.PIPELINE_JOAO_REPOSICAO_ATACADO,
@@ -794,10 +806,11 @@ def test_a_esteira_de_reposicao_vigia_a_coluna_cliente_ativo():
                  "pipeline_id": S.PIPELINE_JOAO_REPOSICAO_ATACADO}],
     )
     job = _joao_job(metadata={"funil": "reposicao_atacado", "cadencia": "reposicao",
-                              "template_name": "joao_reposicao_atacado_t1"})
+                              "template_name": "joao_reposicao_45",
+                              "matricula_em": MATRICULA_EM})
     calls = _run_handler(job, sb=db)
 
-    assert calls["meta"].send_template.await_args.args[1] == "joao_reposicao_atacado_t1"
+    assert calls["meta"].send_template.await_args.args[1] == "joao_reposicao_45"
     calls["sent"].assert_called_once_with("job-joao-1")
 
 
@@ -1071,18 +1084,25 @@ def _db_reposicao(stage_id=ETAPA_CLIENTE_ATIVO_REPOSICAO):
     )
 
 
+_TEMPLATES_DA_REPOSICAO = ("joao_reposicao_45", "joao_reposicao_75", "joao_reposicao_105")
+
+
 def _reposicao_job(toque=1, **over):
     """Um toque da esteira de Reposição Atacado, no formato do agendador.
 
     `move_para` NÃO está no metadata de propósito: quem sabe que o toque 1 move o card
     é `cadence_joao`, a mesma fonte de onde sai a etapa vigiada. Gravá-lo no job criaria
     a segunda fonte que a guarda de etapa existe para evitar.
+
+    Régua de 05/12/2026 (A4): três toques — `joao_reposicao_45/_75/_105` — e
+    `matricula_em` no metadata, que a regra de venda do envio exige.
     """
     metadata = {
         "cadencia": "reposicao",
         "funil": "reposicao_atacado",
         "toque": toque,
-        "template_name": "joao_reposicao_atacado_t%d" % toque,
+        "template_name": _TEMPLATES_DA_REPOSICAO[toque - 1],
+        "matricula_em": MATRICULA_EM,
     }
     metadata.update(over.pop("metadata", {}))
     over.setdefault("job_type", "joao_reposicao")
@@ -1093,8 +1113,8 @@ def _reposicao_job(toque=1, **over):
 # ─── §3.1 a guarda testa PERTENCIMENTO, não igualdade ────────────────────────
 
 def test_o_toque_da_reposicao_sobrevive_ao_card_em_ja_chamado():
-    """O CORAÇÃO DA ENTREGA. O toque 1 move o card para "Já chamado" — e os toques 2, 3
-    e 4 têm de sair de lá mesmo.
+    """O CORAÇÃO DA ENTREGA. O toque 1 move o card para "Já chamado" — e os toques 2 e 3
+    (régua de 05/12/2026, A4: são três) têm de sair de lá mesmo.
 
     MUTAÇÃO: com a guarda de 25/09 comparando IGUALDADE com `gatilho_stage_key` (`novo`),
     este teste fica vermelho e a esteira inteira se mata no primeiro toque. É a mesma
@@ -1102,7 +1122,7 @@ def test_o_toque_da_reposicao_sobrevive_ao_card_em_ja_chamado():
     db = _db_reposicao(stage_id=ETAPA_JA_CHAMADO_REPOSICAO)
     calls = _run_handler(_reposicao_job(toque=2), sb=db)
 
-    assert calls["meta"].send_template.await_args.args[1] == "joao_reposicao_atacado_t2"
+    assert calls["meta"].send_template.await_args.args[1] == "joao_reposicao_75"
     calls["sent"].assert_called_once_with("job-joao-1")
     calls["cancel"].assert_not_called()
 
@@ -1245,9 +1265,10 @@ def test_o_toque_que_falha_no_envio_nao_move_o_card():
     calls["cancel"].assert_called_once_with("job-joao-1", "meta_permanent_error_400")
 
 
-@pytest.mark.parametrize("toque", [2, 3, 4])
-def test_os_toques_2_3_e_4_da_reposicao_nao_mexem_no_card(toque):
-    """Só o toque 1 declara `move_para`. Os outros mandam o template e param aí."""
+@pytest.mark.parametrize("toque", [2, 3])
+def test_os_toques_2_e_3_da_reposicao_nao_mexem_no_card(toque):
+    """Só o toque 1 declara `move_para`. Os outros mandam o template e param aí.
+    Régua de 05/12/2026 (A4): a Reposição do Atacado tem três toques, não quatro."""
     db = _db_reposicao(stage_id=ETAPA_JA_CHAMADO_REPOSICAO)
     calls = _run_handler(_reposicao_job(toque=toque), sb=db)
 
