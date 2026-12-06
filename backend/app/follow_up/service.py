@@ -1978,6 +1978,45 @@ def motivo_base_fria(
     return MOTIVO_BASE_FRIA if max(datas) < now - timedelta(days=int(dias)) else None
 
 
+# ── Quem respondeu não é rematriculado em seguida (05/12/2026) ───────────────────
+#
+# A matrícula encerrada por resposta é "interrompida" e não segura o cooldown de 90 dias
+# — é o certo: se o lead sumir de novo, a régua volta. Mas sem uma segunda trava o card
+# voltava ao toque 1 no tick seguinte onde o gatilho não exige silêncio (Proposta) e nas
+# réguas por venda (pós-kit, reposição).
+MOTIVO_CONVERSA_RECENTE = "conversa_recente"
+MOTIVO_JA_RESPONDEU_A_ESTA_REGUA = "ja_respondeu_a_esta_regua"
+DIAS_DE_SILENCIO_APOS_RESPOSTA = 2
+
+
+def motivo_resposta_recente(
+    cadencia: CadenciaResolvida, jobs_do_card: list[dict], ultima_mensagem_em: Any, *,
+    now: datetime, venda_em: datetime | None = None,
+) -> str | None:
+    """O card teve matrícula encerrada por RESPOSTA e ainda não é hora de voltar? PURA.
+
+      · régua por etapa (prospecção): só volta depois de `DIAS_DE_SILENCIO_APOS_RESPOSTA`
+        dias sem mensagem nenhuma no número do vendedor; sem a data, falha fechada;
+      · régua por venda (pós-kit, reposição): não volta para a MESMA venda — só quando
+        houver uma venda posterior àquela matrícula.
+    """
+    encerradas = [
+        _parse_ts(_job_metadata(j).get("matricula_em")) for j in jobs_do_card
+        if j.get("status") == "cancelled" and j.get("cancel_reason") == MOTIVO_LEAD_RESPONDEU
+    ]
+    if not encerradas:
+        return None
+    if cadencia.gatilho_por_venda:
+        datas = [d for d in encerradas if d]
+        if venda_em is not None and datas and venda_em > max(datas):
+            return None
+        return MOTIVO_JA_RESPONDEU_A_ESTA_REGUA
+    ultima = _parse_ts(ultima_mensagem_em)
+    if ultima is None or ultima > now - timedelta(days=DIAS_DE_SILENCIO_APOS_RESPOSTA):
+        return MOTIVO_CONVERSA_RECENTE
+    return None
+
+
 def aplicar_chaves(
     cadencia: CadenciaResolvida, ajustes: Mapping[str, Any] | None,
 ) -> CadenciaResolvida:
@@ -2607,6 +2646,12 @@ def _varrer_cadencia_joao(
             motivo = motivo_base_fria(
                 linha_rpc.get("last_message_at"), criado_em_por_deal.get(str(deal_id)),
                 now=now, dias=base_fria_dias)
+        if not motivo:
+            motivo = motivo_resposta_recente(
+                cadencia, do_card, linha_rpc.get("last_message_at"), now=now,
+                venda_em=venda_de_referencia(
+                    cadencia, None if vendas_por_lead is None
+                    else vendas_por_lead.get(lead_id, [])))
         if not motivo and usa_numero:
             motivo = motivo_orcamento(
                 orcamento_por_lead.get(lead_id),

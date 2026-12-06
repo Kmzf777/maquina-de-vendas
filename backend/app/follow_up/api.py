@@ -384,13 +384,19 @@ def _cadencia_payload(funil_codigo: str, cadencia: cj.Cadencia, por_cadencia: di
         # O botão "ainda tenho estoque" continua deslizando 60 dias
         # (`ADIAMENTO_ESTOQUE`) e NÃO entra aqui: a tela não mostra o adiamento do
         # botão, e um segundo número no mesmo lugar só confundiria quem lê a frase.
-        "adiamento_resposta_dias": cj.ADIAMENTO_RESPOSTA.days,
+        # RÉGUA DE 05/12/2026: a resposta comum do lead ENCERRA a sequência (não adia
+        # mais 3 dias). O campo antigo vai zerado para a tela não escrever "esperam 3
+        # dias", e `resposta_encerra` diz o que acontece de verdade.
+        "adiamento_resposta_dias": 0,
+        "resposta_encerra": True,
+        # Texto da decisão que impede esta cadência de ser ligada (A4), ou None.
+        "bloqueio": cadencia.bloqueio,
         "ativa": cadencia.ativa if ativa is None else bool(ativa),
         "repete_ultimo": cadencia.repete_ultimo,
         # Só a metade que NÃO depende da Meta: "todo toque tem NOME de template". O
         # status APPROVED é conferido na hora de LIGAR, que é quando há uma ação
         # humana esperando a resposta.
-        "pode_ligar": not faltando,
+        "pode_ligar": not faltando and not cadencia.bloqueio,
         "toques": [
             {
                 "sequence": efetivo.sequence,

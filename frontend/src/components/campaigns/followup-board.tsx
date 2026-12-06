@@ -170,6 +170,11 @@ type JoaoCadenciaDoFunil = {
    * tela escreveria "esperam undefined dias". É o mesmo motivo de `joao?` ser
    * opcional em `CadenceDefinition`. */
   adiamento_resposta_dias?: number;
+  /** S3b (05/12/2026): qualquer resposta do lead ENCERRA a sequência. Backend antigo
+   * não manda o campo e a frase segue a de `adiamento_resposta_dias`. */
+  resposta_encerra?: boolean;
+  /** A decisão que impede esta cadência de ser ligada (A4), ou null. */
+  bloqueio?: string | null;
   /** As etapas em que a esteira SEGUE VIVA, em rótulo (spec 2026-09-26 §2.1). Uma só
    * nas quatro de prospecção e em "Em atenção"; DUAS nas de Reposição, que entram por
    * "Cliente Ativo" e continuam vivas depois do move para "Já chamado" — sem isso o
@@ -520,6 +525,9 @@ function fraseDasEtapasVivas(c: JoaoCadenciaDoFunil): string {
  * dias". Mesma leitura de `fraseDoSilencio` para o silêncio 0.
  */
 function fraseDaResposta(c: JoaoCadenciaDoFunil): string {
+  if (c.resposta_encerra) {
+    return "Se o lead responder, a sequência para e o vendedor assume.";
+  }
   const dias = c.adiamento_resposta_dias;
   if (!dias) return "";
   return `Se o lead responder, os toques restantes esperam ${

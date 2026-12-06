@@ -675,94 +675,52 @@ class TestTerceiraCadenciaEOsCamposNovos:
 class TestAdiamentoRespostaNoPayload:
     """O que a RESPOSTA do lead faz com os toques restantes, dito para a tela.
 
-    Desde 25/09/2026 responder não mata mais a esteira: os toques que faltam deslizam
-    `cadence_joao.ADIAMENTO_RESPOSTA` e continuam de onde pararam. Isso é invisível na
-    tela sem este campo — e um toque chegando 3 dias depois de uma conversa, sem
-    explicação no cabeçalho, é lido como atraso do motor.
-
-    NENHUMA asserção desta classe escreve o número à mão. O contrato é
-    "`ADIAMENTO_RESPOSTA.days`, seja ele qual for": é exatamente a propriedade que
-    permite ao frontend não ter o número, e um `== 3` aqui reintroduziria a segunda
-    fonte de verdade no lugar onde ela é mais difícil de ver.
+    RÉGUA DE 05/12/2026: qualquer resposta ENCERRA a sequência e o vendedor assume (antes,
+    desde 25/09, os toques deslizavam `cadence_joao.ADIAMENTO_RESPOSTA`). A tela precisa
+    dizer o que acontece de verdade: `resposta_encerra` é True em toda cadência, e o
+    campo antigo `adiamento_resposta_dias` vai ZERADO — com 3 ali, a tela escreveria
+    "os toques restantes esperam 3 dias", que deixou de ser verdade.
     """
 
-    def test_todas_as_cadencias_dos_seis_funis_trazem_o_campo(self):
-        """Uma varredura, não uma parametrização: a garantia que a tela precisa é
-        "não existe cadência sem este campo", e um `parametrize` só cobre a lista que
-        alguém lembrou de atualizar. Uma cadência nova (como "Proposta Enviada" foi em
-        23/09) entra neste teste sozinha.
-
+    def test_todas_as_cadencias_dos_seis_funis_trazem_os_dois_campos(self):
+        """Uma varredura, não uma parametrização: cadência nova entra sozinha.
         São 11 desde 05/12/2026: as 10 de antes e o `kit` do funil de Degustação (K1)."""
         with _banco():
             payload = client.get(GET_URL).json()
         vistas = [(f["codigo"], c["codigo"])
                   for f in _joao(payload)["funis"] for c in f["cadencias"]]
-        # Trava contra o verde vazio: "Recuperação" tem zero cadências DE PROPÓSITO,
-        # e um payload que viesse com todos os funis vazios passaria no laço abaixo
-        # sem executar nenhuma asserção.
+        # Trava contra o verde vazio: "Recuperação" tem zero cadências DE PROPÓSITO.
         assert len(vistas) == 11, vistas
         for f in _joao(payload)["funis"]:
             for c in f["cadencias"]:
-                assert c["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days, (
-                    f'{f["codigo"]}/{c["codigo"]}')
+                onde = f'{f["codigo"]}/{c["codigo"]}'
+                assert c["resposta_encerra"] is True, onde
+                assert c["adiamento_resposta_dias"] == 0, onde
 
-    def test_e_o_mesmo_numero_em_todas_elas(self):
-        """Hoje o adiamento é UMA constante do motor, não um campo por cadência. Se
-        um dia virar por-cadência, a FORMA do payload não muda — mas até lá um valor
-        diferente entre duas cadências só pode ser bug de montagem."""
-        with _banco():
-            payload = client.get(GET_URL).json()
-        valores = {c["adiamento_resposta_dias"]
-                   for f in _joao(payload)["funis"] for c in f["cadencias"]}
-        assert valores == {cj.ADIAMENTO_RESPOSTA.days}
-
-    def test_e_um_int_de_dias_nunca_o_timedelta(self):
-        """`timedelta` não é serializável por JSON, e `.seconds`/`.total_seconds()`
-        dariam 0 e 259200 — dois números que a tela escreveria como "dias"."""
+    def test_o_campo_antigo_segue_sendo_int_para_o_frontend_antigo(self):
+        """Frontend de antes do deploy lê `adiamento_resposta_dias`: tem de continuar um
+        inteiro (0 = a frase some), nunca ausente nem `timedelta`."""
         with _banco():
             payload = client.get(GET_URL).json()
         v = _cadencia(_funil(payload, ATACADO), "novo")["adiamento_resposta_dias"]
         assert isinstance(v, int) and not isinstance(v, bool)
-        assert v > 0
+        assert v == 0
 
-    def test_as_duas_de_reposicao_tambem_adiam(self):
-        """As de Reposição são as que mais mudaram nas últimas duas semanas, e por
-        isso o lugar natural para alguém "otimizar" o campo para fora. Passaram a
-        adiar em vez de morrer (spec 2026-09-25 §4), então a frase vale para elas."""
-        with _banco():
-            payload = client.get(GET_URL).json()
-        for funil_codigo in (REPOSICAO_ATACADO, REPOSICAO_PRIVATE_LABEL):
-            for codigo in ("reposicao", "em_atencao"):
-                c = _cadencia(_funil(payload, funil_codigo), codigo)
-                assert c["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days
-
-    def test_o_banco_NAO_sobrepoe_o_adiamento(self):
-        """Ele não tem coluna de sobreposição — nem poderia, já que nem é campo da
-        `Cadencia`. Uma linha gravada com esse nome (de um PUT ingênuo, ou de alguém
-        editando o banco à mão) não pode vazar para o payload."""
+    def test_o_banco_NAO_sobrepoe_os_campos_de_resposta(self):
+        """Não têm coluna de sobreposição. Uma linha gravada com esses nomes (de um PUT
+        ingênuo, ou de alguém editando o banco à mão) não pode vazar para o payload."""
         tabelas = {"followup_joao_cadencia": [
-            {**_cad(ATACADO, "novo", gatilho_dias=9), "adiamento_resposta_dias": 99},
+            {**_cad(ATACADO, "novo", gatilho_dias=9), "adiamento_resposta_dias": 99,
+             "resposta_encerra": False},
         ]}
         with _banco(tabelas):
             payload = client.get(GET_URL).json()
         c = _cadencia(_funil(payload, ATACADO), "novo")
         assert c["gatilho_dias"] == 9          # esse SIM é sobreposto
-        assert c["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days
-
-    def test_o_adiamento_do_BOTAO_nao_entra_no_payload(self):
-        """`ADIAMENTO_ESTOQUE` (60 dias, "ainda tenho estoque") continua só no motor.
-        A tela mostra UMA frase, sobre a resposta comum; dois números de adiamento no
-        mesmo cabeçalho é o tipo de detalhe que faz o operador ler o errado."""
-        with _banco():
-            payload = client.get(GET_URL).json()
-        c = _cadencia(_funil(payload, ATACADO), "novo")
-        assert "adiamento_estoque_dias" not in c
-        assert c["adiamento_resposta_dias"] != cj.ADIAMENTO_ESTOQUE.days
+        assert c["adiamento_resposta_dias"] == 0
+        assert c["resposta_encerra"] is True
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# 3. PUT: grava a sobreposição de UM (funil, cadência) — merge, nunca replace
-# ═══════════════════════════════════════════════════════════════════════════════
 class TestPutGravacao:
 
     def test_grava_os_dias_de_um_toque_so_no_funil_pedido(self):
@@ -1520,7 +1478,8 @@ class TestPutIgnoraOsCamposSoLeitura:
         assert resolvida["gatilho_silencio_dias"] == 0
         assert resolvida["etapa_final_rotulo"] == "Em atenção"
         assert resolvida["dias_ate_mover"] == 1
-        assert resolvida["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days
+        assert resolvida["adiamento_resposta_dias"] == 0   # 05/12/2026: a resposta encerra
+        assert resolvida["resposta_encerra"] is True
 
     def test_a_resposta_do_PUT_traz_os_quatro_campos(self):
         """O GET e o PUT devolvem a MESMA forma de cadência — a tela consome os dois
@@ -1534,7 +1493,8 @@ class TestPutIgnoraOsCamposSoLeitura:
         assert corpo["gatilho_silencio_dias"] == 2
         assert corpo["etapa_final_rotulo"] == "Em atenção"
         assert corpo["dias_ate_mover"] == 1
-        assert corpo["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days
+        assert corpo["adiamento_resposta_dias"] == 0   # 05/12/2026: a resposta encerra
+        assert corpo["resposta_encerra"] is True
 
     def test_gravar_dias_e_template_de_proposta_funciona_normalmente(self):
         """A cadência nova não é um caso especial do PUT: o par (funil, cadência) é
