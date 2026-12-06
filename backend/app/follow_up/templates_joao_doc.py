@@ -167,7 +167,9 @@ def render_md() -> str:
                           + (f"existe: `{t.imagem}`" if t.imagem else "**falta produzir**") + " |")
     linhas += [
         "",
-        "Cada foto precisa de uma URL pública `https://` gravada em `followup_joao_template_midia`. Sem ela, o toque com foto não sai e a tela não deixa ligar a cadência. Nenhuma imagem foi gerada nem hospedada.",
+        "Cada foto precisa de uma URL pública `https://` gravada em `followup_joao_template_midia`. Sem ela, o toque com foto não sai e a tela não deixa ligar a cadência. Nenhuma imagem foi hospedada nem teve URL gravada: as duas coisas dependem de ok.",
+        "",
+        "Pós-kit: enquanto `joao_kit_serviu` não tiver foto, a cadência do pós-kit inteira não liga (uma régua sem o 2º toque seria meia régua). Se a foto real demorar, a alternativa é esse toque sair sem foto: é mudar o template para texto com botões, o que foge do combinado \"toque 2 com foto\" (R2) e pede a sua decisão.",
         "",
         "## 4. Do rascunho de 04/12 que não tem código nesta entrega (não criar agora)",
         "",
@@ -185,6 +187,7 @@ def render_md() -> str:
         "- `joao_novo_pl_1`: \"100 pacotes\" virou \"100 pacotes por item\".",
         "- `joao_novo_atacado_2`: \"ajuda quem revende\" virou \"ajuda na hora de vender ou de servir\".",
         "- `joao_kit_serviu`: pedido como marketing. `joao_kit_primeiro_pedido`: sem foto (a do kit de 3 × 250 g era de outro produto, e o último toque é só texto).",
+        "- Fotos de `joao_novo_pl_2`, `joao_conversa_pl_2` e `joao_reposicao_75`: escolhidas pelo Rafael em 06/12 entre as geradas no padrão do catálogo.",
         "- `joao_reposicao_105` novo, no lugar do `joao_reposicao_atacado_t4` (\"Oi\", 2 botões).",
         "- As 13 respostas automáticas depois do clique saíram: não havia código. Quem responde é o João.",
         "- \"Fecha como Perdido\" agora é verdade: quem toca em \"Não tenho interesse\" ou \"Parar mensagens\" e nunca comprou vai a Perdido no próprio funil; cliente fica onde está.",

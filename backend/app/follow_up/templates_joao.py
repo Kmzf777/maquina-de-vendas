@@ -80,6 +80,9 @@ def _b(*textos: str) -> tuple[Botao, ...]:
 
 _SAI = "Qualquer resposta encerra a régua e o João assume."
 _GRID = "saida-teste/catalogo-estudio/_grid-ml-2026-11/suave-500-graos"
+# Fotos geradas pela sessão de fotos em 06/12/2026 (ChatGPT, padrão do catálogo, 1200 x 628)
+# e escolhidas pelo Rafael ("1 A 2 A 3 B").
+_NOVAS = "relatorios/crm-investigacao-2026-11-30/previa-templates-joao/fotos-novas"
 
 _LISTA: tuple[TemplateJoao, ...] = (
     # ── Abertura (N37, E19): utilidade, pergunta neutra, UMA variável ───────────────
@@ -143,8 +146,8 @@ _LISTA: tuple[TemplateJoao, ...] = (
         "primeiro lote de 100 pacotes?",
         quando="Private label, etapa Novo: 2 dias depois do 1º toque.",
         botoes=_b("Quero ver os valores", "Tenho uma dúvida", "Não tenho interesse"),
-        cabecalho=CABECALHO_IMAGEM, imagem=None,
-        imagem_descricao="FALTA: pacote de private label com uma logo de exemplo, no padrão do catálogo.",
+        cabecalho=CABECALHO_IMAGEM, imagem=f"{_NOVAS}/novo_pl_2-a.jpg",
+        imagem_descricao="Pacote preto liso ao lado de um com \"Sua marca\" (escolha do Rafael, 06/12).",
         o_que_o_codigo_faz=_SAI + ' "Não tenho interesse" fecha o card como Perdido.',
     ),
     # ── Em conversa ─────────────────────────────────────────────────────────────────
@@ -174,8 +177,8 @@ _LISTA: tuple[TemplateJoao, ...] = (
         "cerca de 15 dias úteis.\n\nQuer que eu te mande o que eu preciso para começar a arte?",
         quando="Private label, etapa Em conversa: 3 dias depois do 1º toque.",
         botoes=_b("Quero começar", "Ainda estou vendo", "Não tenho interesse"),
-        cabecalho=CABECALHO_IMAGEM, imagem=None,
-        imagem_descricao="FALTA: arte de embalagem sendo aprovada (mockup de rótulo), no padrão do catálogo.",
+        cabecalho=CABECALHO_IMAGEM, imagem=f"{_NOVAS}/conversa_pl_2-a.jpg",
+        imagem_descricao="Mesa de criação da embalagem, vista de cima (escolha do Rafael, 06/12).",
         o_que_o_codigo_faz=_SAI,
     ),
     # ── Proposta ────────────────────────────────────────────────────────────────────
@@ -231,8 +234,8 @@ _LISTA: tuple[TemplateJoao, ...] = (
         quando="75 dias depois do último pedido.",
         botoes=(Botao("Preciso repor"), Botao("Ainda tenho estoque"), Botao("Parar mensagens"),
                 Botao("Ver a tabela", BOTAO_LINK, "https://tabela.cafecanastra.com")),
-        cabecalho=CABECALHO_IMAGEM, imagem=f"{_GRID}/01-capa.jpg",
-        imagem_descricao="Pacote do Suave 500 g em grãos, capa do catálogo (existe).",
+        cabecalho=CABECALHO_IMAGEM, imagem=f"{_NOVAS}/reposicao_75-b.jpg",
+        imagem_descricao="Estante de empório com os cafés (escolha do Rafael, 06/12; no lugar da capa do Suave 500 g).",
         o_que_o_codigo_faz='"Ainda tenho estoque" adia 30 dias (editável). ' + _SAI,
     ),
     TemplateJoao(
@@ -260,8 +263,9 @@ _LISTA: tuple[TemplateJoao, ...] = (
         quando="Dia 18 da venda do kit.",
         botoes=_b("Serviu", "Mais ou menos", "Não serviu"),
         cabecalho=CABECALHO_IMAGEM, imagem=None,
-        imagem_descricao="FALTA: o Kit Degustação de verdade (pacotes de 40 g e 100 g e os drips). "
-                         "A foto do kit de 3 × 250 g NÃO serve: é outro produto.",
+        imagem_descricao="FALTA: espera a foto REAL do Kit Degustação (pacotes de 40 g e 100 g e os "
+                         "drips). A do kit de 3 × 250 g NÃO serve: é outro produto. Sem a foto "
+                         "o pós-kit não liga.",
         o_que_o_codigo_faz=_SAI + " Pedido como marketing: a Meta trocaria (pergunta de venda).",
     ),
     TemplateJoao(
