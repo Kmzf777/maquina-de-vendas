@@ -2,7 +2,7 @@
 
 Cada template que o código envia está aqui, com corpo, categoria pedida à Meta, botões,
 cabeçalho e variáveis. Os documentos para o Rafael e o arquivo de textos para criar na Meta
-(`TEMPLATES-JOAO.md` / `.txt`) são GERADOS deste módulo (`scripts/gerar_templates_joao.py`),
+(`TEMPLATES-JOAO.md` / `.txt`) são GERADOS deste módulo (`python -m app.follow_up.templates_joao_doc`),
 e a suíte cruza o catálogo com `cadence_joao`: template nomeado na cadência e ausente aqui,
 ou presente aqui e não enviado por ninguém, quebra o teste. É o que impede o texto de
 prometer o que o código não faz — o defeito que a validação de 04/12 achou em 36 de 38
