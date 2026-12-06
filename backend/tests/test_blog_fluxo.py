@@ -175,3 +175,26 @@ async def test_id_curto_e_unico():
     a = await fl.criar_guia(Proposta(tema="cafe-coado", tipo="novo", videos=[]))
     b = await fl.criar_guia(Proposta(tema="cafe-coado", tipo="novo", videos=[]))
     assert a.id != b.id and len(f"blog:descartar:{a.id}") <= 256 and len(a.id) <= 40
+
+
+async def test_endereco_ocupado_na_loja_ganha_sufixo():
+    # 1º teste real (06/12/2026): "articleCreate: article.handle Handle has already been taken".
+    from app.blog.shopify import ErroShopify
+
+    class Ocupado(Fakes):
+        def __init__(self):
+            super().__init__()
+            self.tentativas = []
+
+        async def criar_artigo(self, inp):
+            self.tentativas.append(inp["handle"])
+            if len(self.tentativas) < 3:
+                raise ErroShopify("articleCreate: article.handle Handle has already been taken")
+            return await super().criar_artigo(inp)
+
+    f = Ocupado()
+    repo, fl = montar(f)
+    gid = await ate_revisao(repo, fl)
+    assert f.tentativas == ["como-fazer-cafe-coado", "como-fazer-cafe-coado-2", "como-fazer-cafe-coado-3"]
+    g = await fl.guia(gid)
+    assert g.estado == "revisao" and g.rascunho.handle == "como-fazer-cafe-coado-3"
