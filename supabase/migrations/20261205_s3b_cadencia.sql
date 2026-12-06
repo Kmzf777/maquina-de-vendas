@@ -83,6 +83,10 @@ END $$;
 -- ── 4 (primeiro, porque o CHECK novo de toques é mais estreito): cópia e limpeza ────────
 CREATE TABLE IF NOT EXISTS followup_joao_toque_copia_20261205 AS
   SELECT * FROM followup_joao_toque;
+-- Tabela criada em `public` nasce com permissão para `anon`/`authenticated`: sem RLS ficaria
+-- legível e alterável pela API pública. RLS ligado e sem política = só dono e service_role.
+ALTER TABLE followup_joao_toque_copia_20261205 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON followup_joao_toque_copia_20261205 FROM anon, authenticated;
 
 DELETE FROM followup_joao_toque
  WHERE cadencia IN ('novo', 'em_conversa', 'proposta');
