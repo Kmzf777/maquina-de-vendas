@@ -110,11 +110,30 @@ def candidatos() -> list[dict]:
     return saida
 
 
+def _exceto(argv: list[str]) -> set[str]:
+    """Ids de venda de `--exceto a,b,c` (ou `--exceto=a,b,c`)."""
+    for n, arg in enumerate(argv):
+        if arg == "--exceto" and n + 1 < len(argv):
+            return {x.strip() for x in argv[n + 1].split(",") if x.strip()}
+        if arg.startswith("--exceto="):
+            return {x.strip() for x in arg.split("=", 1)[1].split(",") if x.strip()}
+    return set()
+
+
 def main() -> None:
     aplicar = "--aplicar" in sys.argv[1:]
-    lote = candidatos()
+    exceto = _exceto(sys.argv[1:])
+    todos = candidatos()
+    # `--exceto <ids de venda>`: vendas que ficam para olho humano (kit que os quatro ids não
+    # reconhecem, venda de R$ 0). Id que não está na lista é erro de digitação: para tudo.
+    desconhecidos = exceto - {x["sale_id"] for x in todos}
+    if desconhecidos:
+        raise SystemExit(f"--exceto com venda fora da lista: {sorted(desconhecidos)}. Nada foi feito.")
+    lote = [x for x in todos if x["sale_id"] not in exceto]
     print("APLICANDO" if aplicar else "SIMULACAO (nada foi gravado)")
     print(f"cards a fechar como Ganho: {len(lote)}; valor somado: R$ {sum(x['valor'] for x in lote):.2f}")
+    if exceto:
+        print(f"deixadas de fora por --exceto: {len(exceto)}")
     resultados = []
     for item in lote:
         if aplicar:
