@@ -1978,6 +1978,68 @@ def motivo_base_fria(
     return MOTIVO_BASE_FRIA if max(datas) < now - timedelta(days=int(dias)) else None
 
 
+# ── "O João escreveu nas últimas 48 h: o toque automático espera" (E38, 06/12/2026) ──
+#
+# O toque NÃO é cancelado: o `fire_at` vai para 48 h depois da última mensagem que o
+# vendedor mandou pela tela (`messages.sent_by = 'seller'`), dentro da janela do perfil
+# dele. Toque automático e abertura (`sent_by = 'followup'`) não contam — senão o 1º
+# toque adiaria o 2º para sempre. Vale também para o job de mover: com o João falando
+# com o lead, o card não vai a "Em atenção" por cima da conversa. Roda no ENVIO, antes
+# do teto, e por isso quem espera não gasta o saldo do dia.
+ESPERA_DO_VENDEDOR = timedelta(hours=48)
+_SENT_BY_VENDEDOR = "seller"
+
+
+def fim_da_espera_do_vendedor(ultima_em: Any, *, now: datetime) -> datetime | None:
+    """Até quando o toque espera, ou None se pode sair agora. PURA."""
+    ultima = _parse_ts(ultima_em)
+    if ultima is None:
+        return None
+    fim = ultima + ESPERA_DO_VENDEDOR
+    return fim if now < fim else None
+
+
+def ultima_mensagem_do_vendedor(sb, lead_id: str) -> datetime | None:
+    """Quando o vendedor mandou a última mensagem a este lead pela tela. LEVANTA em erro:
+    quem chama decide (e decide segurar o toque)."""
+    linhas = sb.table("messages").select("created_at").eq("lead_id", lead_id).eq(
+        "sent_by", _SENT_BY_VENDEDOR).order("created_at", desc=True).limit(1).execute().data or []
+    return _parse_ts(linhas[0].get("created_at")) if linhas else None
+
+
+def esperar_pelo_vendedor(job: Mapping[str, Any], now: datetime) -> bool:
+    """True = este job NÃO sai agora (foi adiado, ou não deu para saber).
+
+    Sem conseguir ler as mensagens o job fica como está e volta no próximo tick: mandar
+    template por cima de uma conversa do vendedor é o erro que esta regra existe para
+    impedir, e o custo do outro lado é só um toque alguns segundos mais tarde.
+    """
+    lead_id = job.get("lead_id")
+    if not lead_id:
+        return False
+    try:
+        sb = get_supabase()
+        fim = fim_da_espera_do_vendedor(ultima_mensagem_do_vendedor(sb, lead_id), now=now)
+    except Exception as exc:
+        logger.warning(
+            "[JOAO_CADENCIA] não li as mensagens do vendedor para o lead %s (%s) — job %s "
+            "segurado neste tick", lead_id, exc, job.get("id"))
+        return True
+    if fim is None:
+        return False
+    alvo = _clamp_janela_joao(fim)
+    try:
+        sb.table("follow_up_jobs").update({"fire_at": alvo.isoformat()}).eq(
+            "id", job["id"]).execute()
+    except Exception as exc:
+        logger.error("[JOAO_CADENCIA] falha ao adiar o job %s: %s", job.get("id"), exc)
+        return True
+    logger.info(
+        "[JOAO_CADENCIA] vendedor escreveu ao lead %s há menos de 48 h — job %s adiado para %s",
+        lead_id, job.get("id"), alvo.isoformat())
+    return True
+
+
 # ── Quem respondeu não é rematriculado em seguida (05/12/2026) ───────────────────
 #
 # A matrícula encerrada por resposta é "interrompida" e não segura o cooldown de 90 dias

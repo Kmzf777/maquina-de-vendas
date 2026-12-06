@@ -47,6 +47,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _vendedor_nao_escreveu_ha_pouco():
+    """E38 (06/12/2026): o laço de envio pergunta, antes de cada job do João, se o vendedor
+    escreveu ao lead nas últimas 48 h (`service.esperar_pelo_vendedor`) — uma leitura de
+    banco. Os testes deste arquivo são sobre despacho, teto e template; aqui o vendedor
+    não escreveu. A regra em si está coberta em `test_s3b_espera_vendedor_2026_12_06.py`.
+    """
+    with patch("app.follow_up.scheduler.esperar_pelo_vendedor", return_value=False):
+        yield
+
+
 from app.follow_up import scheduler as S
 
 

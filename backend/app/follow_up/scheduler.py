@@ -21,6 +21,7 @@ from app.follow_up.service import (
     SEM_TETO,
     marcar_cobranca_pendente,
     tick_cobrancas_se_pendente,
+    esperar_pelo_vendedor,
     templates_do_joao_hoje,
     # Quem comprou não recebe prospecção (spec 2026-10-06, P6) — a MESMA regra da
     # matrícula, relida na hora do envio.
@@ -759,6 +760,10 @@ async def process_due_followups(now: datetime | None = None) -> None:
         # caminho `standard`: o canal do João é `mode='human'`, e lá embaixo o guard de
         # canal humano cancelaria o toque em silêncio.
         if _is_joao_job_type(job.get("job_type")):
+            # "O João escreveu nas últimas 48 h: o toque espera" (E38, 06/12/2026). Antes
+            # do teto, para quem espera não gastar o saldo do dia.
+            if await asyncio.to_thread(esperar_pelo_vendedor, job, now):
+                continue
             # O TETO DIÁRIO, no ENVIO (spec 2026-09-26 §4). O teto por passagem (20)
             # continua existindo e resolve outro problema ("varrer a base inteira numa
             # consulta"); este limita VOLUME DO DIA, que o outro nunca limitou — o
