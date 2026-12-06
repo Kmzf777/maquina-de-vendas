@@ -18,6 +18,7 @@ from app.follow_up.service import (
     adiar_job_para_amanha,
     carregar_ajustes_joao,
     disparos_de_hoje,
+    SEM_TETO,
     templates_do_joao_hoje,
     # Quem comprou não recebe prospecção (spec 2026-10-06, P6) — a MESMA regra da
     # matrícula, relida na hora do envio.
@@ -2519,8 +2520,11 @@ def _orcamento_joao_do_tick(now: datetime) -> int:
     mandar mais — o outro lado é o incidente de 16/09 (888 mensagens em 6 minutos).
     """
     try:
-        teto = carregar_ajustes_joao()["teto_diario_disparos"]
-        return teto - disparos_de_hoje(get_supabase(), now=now)
+        ajustes = carregar_ajustes_joao()
+        if not ajustes.get("teto_diario_ligado", 1):
+            # Teto REMOVIDO pela tela (E15, 05/12/2026): ninguém é adiado.
+            return SEM_TETO * 10
+        return ajustes["teto_diario_disparos"] - disparos_de_hoje(get_supabase(), now=now)
     except Exception as exc:
         logger.error(
             "[JOAO_TETO] não consegui apurar o orçamento do dia (%s) — tratando como "

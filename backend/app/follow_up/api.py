@@ -123,6 +123,7 @@ from app.follow_up import cadence_joao as cj
 from app.follow_up.cadence import CADENCE, MIN_GAP, OUTBOUND_NUDGE, Touch
 from app.follow_up.service import (
     AJUSTES_BOOLEANOS, AJUSTES_MAXIMO, AJUSTES_MINIMO, AJUSTES_PADRAO, carregar_ajustes_joao,
+    carregar_midias_joao,
 )
 
 logger = logging.getLogger(__name__)
@@ -585,10 +586,25 @@ def _problemas_de_ativacao(funil_codigo: str, codigo: str, por_cadencia: dict,
     # Só os toques LIGADOS precisam de template aprovado (05/12/2026, P4): o 3º toque
     # da prospecção fica atrás da chave `terceiro_toque`, e exigir a despedida aprovada
     # para ligar os dois primeiros travaria a cadência por um toque que não sai.
+    from app.follow_up.templates_joao import CABECALHO_IMAGEM, CATALOGO
+    midias = carregar_midias_joao()
     for toque in cj.toques_ligados(
             cj.resolver_cadencia(funil_codigo, codigo, ov), carregar_ajustes_joao()):
         if toque.template_name:
             onde.setdefault(toque.template_name, []).append(toque.sequence)
+            do_catalogo = CATALOGO.get(toque.template_name)
+            if (do_catalogo and do_catalogo.cabecalho == CABECALHO_IMAGEM
+                    and not str(midias.get(toque.template_name) or "").lower().startswith("https://")):
+                # R2: template com foto precisa da URL pública em cada envio. Sem ela a
+                # Meta recusa, então a cadência não liga.
+                problemas.append(Problema(
+                    "toque_sem_imagem",
+                    f"O toque {toque.sequence} usa o template `{toque.template_name}`, que "
+                    f"tem foto no cabeçalho, e a foto ainda não foi configurada "
+                    f"(tabela followup_joao_template_midia). Sem ela o envio é recusado "
+                    f"pela Meta.",
+                    cadencia=codigo, funil=funil_codigo, sequence=toque.sequence,
+                ))
 
     if not onde:
         return problemas
