@@ -363,25 +363,14 @@ async def test_duvida_do_consumo_passa_como_pediu_humano(v1):
     assert v1.chamadas[-1]["ramo"] == "consumo"
 
 
-# ── Texto do repasse pelo horário (decisões 15 e 27) ────────────────────────
-@pytest.mark.parametrize("agora,esperado", [
-    (_brt(30, 11), "em alguns minutos"),           # segunda, dentro de 10h–16h
-    (_brt(30, 8), "hoje a partir das 10h"),        # segunda cedo
-    (_brt(30, 19), "amanhã a partir das 10h"),     # segunda à noite
-    (_brt(27, 17), "na segunda a partir das 10h"),  # sexta depois das 16h
-    (_brt(28, 11), "na segunda a partir das 10h"),  # sábado
-])
-def test_quando_o_vendedor_chama_diz_a_verdade(agora, esperado):
-    assert esperado in politica.quando_o_vendedor_chama(agora)
-
-
+# ── Texto do repasse pelo horário (decisão 15) ──────────────────────────────
+# O horário passou a vir de `sla_seller_config` (J2): os casos estão em
+# tests/test_crm_s4_horario_2026_12_05.py.
 def test_terminal_de_repasse_usa_o_horario_so_com_a_chave(monkeypatch):
     assert "em instantes" in arvore.terminais()["T_HANDOFF"].corpo
     monkeypatch.setenv(arvore.CHAVE_TEXTO_HORARIO, "on")
     corpo = arvore.terminais()["T_HANDOFF"].corpo
-    assert "em instantes" not in corpo
-    texto = runner._resolver(corpo, politica.contexto(_brt(28, 11)))
-    assert texto.endswith("ele te chama na segunda a partir das 10h")
+    assert "em instantes" not in corpo and "{quando}" in corpo
 
 
 # ── Pular o menu pelo anúncio (decisão 18) ──────────────────────────────────
