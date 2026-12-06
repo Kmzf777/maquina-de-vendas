@@ -38,6 +38,7 @@ PIPELINE_JOAO_REPOSICAO_ATACADO = "79e35e6b-01d1-482a-bdf0-64c733ff1ca4"
 PIPELINE_JOAO_REPOSICAO_PL = "9c027143-72f6-42d6-861f-a494ba5bbb4f"
 PIPELINE_VALERIA_ATACADO = "bda5a3c1-d12b-4df8-bf94-f0e1b9bb0bdb"
 PIPELINE_VALERIA_PL = "4b70553e-a111-4679-8fa1-e79c12b3c17b"
+PIPELINE_DEGUSTACAO = "28512569-84d4-4319-ac3d-d4eef6843027"   # o mesmo de leads/reposicao.py
 
 # Ordem = prioridade. O card do João vence o da Valéria: é nele que o vendedor trabalha.
 FUNIS_PROSPECCAO: tuple[str, ...] = (
@@ -45,7 +46,10 @@ FUNIS_PROSPECCAO: tuple[str, ...] = (
     PIPELINE_VALERIA_ATACADO, PIPELINE_VALERIA_PL,
 )
 # Orçamento também é feito para cliente de recompra: o card de Reposição conta.
+# S3a (K1): quem está na Degustação recebe o orçamento no card da Degustação (vai para
+# "Proposta enviada" ali); sem isto nasceria um segundo card em João - Atacado.
 FUNIS_ORCAMENTO: tuple[str, ...] = (
+    PIPELINE_DEGUSTACAO,
     PIPELINE_JOAO_ATACADO, PIPELINE_JOAO_PL,
     PIPELINE_JOAO_REPOSICAO_ATACADO, PIPELINE_JOAO_REPOSICAO_PL,
 )

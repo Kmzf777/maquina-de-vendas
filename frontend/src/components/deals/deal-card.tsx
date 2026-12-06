@@ -1,5 +1,6 @@
 import type { Deal } from "@/lib/types";
 import { DEAL_CATEGORIES } from "@/lib/constants";
+import { PIPELINE_DEGUSTACAO, ROTULO_SEGMENTO_A_DEFINIR } from "@/lib/degustacao";
 import { nomeDoVendedor, useVendedores } from "@/components/vendedor-select";
 
 function formatCurrency(value: number): string {
@@ -24,6 +25,9 @@ export function DealCard({ deal, onClick, selectable = false, selected = false }
   const displayName = lead?.name || lead?.company || lead?.nome_fantasia || lead?.phone || "—";
   const initial = displayName[0]?.toUpperCase() || "?";
   const categoryInfo = DEAL_CATEGORIES.find((c) => c.key === deal.category);
+  // S3a (K8, E17): na Degustação o segmento do card é quem diz para qual Reposição ele vai;
+  // sem segmento, o card avisa que falta definir (o João escolhe em /conversas).
+  const segmentoADefinir = !deal.category && deal.pipeline_id === PIPELINE_DEGUSTACAO;
   const days = daysInStage(deal.updated_at);
   // assigned_to é o id de `vendedores` (b67f1c6b): a inicial vem do nome cadastrado.
   const assignedName = nomeDoVendedor(useVendedores(), deal.assigned_to);
@@ -73,6 +77,11 @@ export function DealCard({ deal, onClick, selectable = false, selected = false }
             style={{ backgroundColor: categoryInfo.color + "22", color: categoryInfo.color }}
           >
             {categoryInfo.label}
+          </span>
+        )}
+        {segmentoADefinir && (
+          <span className="text-[9px] px-2 py-0.5 rounded-[4px] uppercase tracking-[0.4px] bg-[#faf9f6] text-[#7b7b78] border border-dashed border-[#7b7b78]">
+            {ROTULO_SEGMENTO_A_DEFINIR}
           </span>
         )}
         {days > 0 && (

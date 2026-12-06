@@ -1402,7 +1402,8 @@ def stage_id_by_key(
 # para 'respondeu'. Cobre o funil frio ('disparo_feito'/'frio') E os funis de segmento
 # pós-migration 20260626 ('entrada'/'novo'). Stages posteriores (respondeu/qualificado/
 # fechado_ganho/perdido/encerrado) NÃO estão aqui → o reflexo nunca regride o que já avançou.
-_REPLY_ADVANCE_FROM_KEYS: tuple[str, ...] = ("disparo_feito", "frio", "entrada", "novo")
+# 'kit_enviado' (S3a): no funil "João - Degustação", a resposta do lead leva o card a "Em conversa".
+_REPLY_ADVANCE_FROM_KEYS: tuple[str, ...] = ("disparo_feito", "frio", "entrada", "novo", "kit_enviado")
 
 
 def advance_deal_on_reply(lead_id: str) -> bool:
