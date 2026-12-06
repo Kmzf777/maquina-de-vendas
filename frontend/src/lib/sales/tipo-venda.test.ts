@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { resolverTipoDaVendaManual, rotuloTipoVenda, tipoDoProduto, tipoValido } from "./tipo-venda";
 
 describe("tipoDoProduto", () => {
-  it.each([16637692216, 16658150270, 16697411791, 16701798396])("%d é kit", (id) => {
+  // E49 (06/12/2026): o "Kit degustação personalizado" (16719862354) também é kit. São cinco.
+  it.each([16637692216, 16658150270, 16697411791, 16701798396, 16719862354])("%d é kit", (id) => {
     expect(tipoDoProduto(id)).toBe("kit");
   });
   it("qualquer outro id é pedido", () => {

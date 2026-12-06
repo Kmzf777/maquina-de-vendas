@@ -66,9 +66,13 @@ def test_colunas_do_tipo_da_venda(sql):
     assert re.search(r"tipo_fonte in \('itens', 'vendedor'\)", sql, re.I)
 
 
-def test_os_quatro_ids_do_kit_sao_os_do_codigo(sql):
+def test_a_migracao_original_nasceu_com_quatro_ids_que_seguem_sendo_kit(sql):
+    # Arquivo já aplicado em produção (06/12/2026): não se edita. O quinto id (E49) entra pela
+    # migração seguinte, 20261206_s3a_kit_quinto_id.sql (ver test_s3a_migracao_kit5.py).
     corpo = sql.split("function public.fn_bling_produto_e_kit")[1].split("$$;")[0]
-    assert {int(n) for n in re.findall(r"\b\d{9,}\b", corpo)} == set(K.SKUS_KIT_TODOS)
+    originais = {int(n) for n in re.findall(r"\b\d{9,}\b", corpo)}
+    assert originais == {16637692216, 16658150270, 16697411791, 16701798396}
+    assert originais <= set(K.SKUS_KIT_TODOS)
 
 
 def test_descricao_nao_decide_mais(sql):
