@@ -1001,12 +1001,24 @@ def test_matricula_completa_recente_nao_reentra_pelo_agendador():
 
 
 def test_jobs_de_outro_card_do_mesmo_lead_nao_barram():
-    """A cadência é do CARD, não do lead: o mesmo lead tem card em Atacado e card em
-    Reposição, e eles caminham em paralelo."""
+    """Na régua por ETAPA a cadência é do CARD, não do lead: o mesmo lead tem card em
+    Atacado e card em Private Label, e eles caminham em paralelo.
+
+    Era escrito com a Reposição até 06/12/2026. Ela passou a ser régua por VENDA, que é
+    uma por PESSOA (há gente com dois e três cards no funil de Reposição): ali o job de
+    outro card BARRA — ver o teste logo abaixo e `test_s3b_reposicao_2026_12_05.py`."""
+    de_outro_card = _job_existente("novo", 1, "pending", deal="deal-OUTRO")
+    fake = _FakeSupabase(
+        rpc_rows=[_linha_rpc()], rows={"follow_up_jobs": [de_outro_card]})
+    assert _rodar(fake, _ligada("novo")) > 0
+
+
+def test_na_reposicao_o_job_de_outro_card_da_mesma_pessoa_barra():
+    """Régua por venda = uma por pessoa (06/12/2026)."""
     de_outro_card = _job_existente("reposicao", 1, "pending", deal="deal-OUTRO")
     fake = _FakeSupabase(
         rpc_rows=[_linha_rpc()], rows={"follow_up_jobs": [de_outro_card]})
-    assert _rodar(fake, _overrides(reposicao={"ativa": True})) > 0
+    assert _rodar(fake, _overrides(reposicao={"ativa": True})) == 0
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

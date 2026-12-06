@@ -1818,6 +1818,26 @@ def _jobs_do_card(jobs: list[dict], lead_id: str, deal_id: str | None) -> list[d
     return do_card
 
 
+def jobs_para_decidir(
+    cadencia: CadenciaResolvida, jobs: list[dict], lead_id: str, deal_id: str | None,
+) -> list[dict]:
+    """Os jobs que decidem se ESTE card entra: os do card e, na régua por venda, também
+    os da mesma cadência nos OUTROS cards da pessoa (06/12/2026). PURA.
+
+    A régua por venda (reposição, pós-kit) fala do pedido da PESSOA. Há gente com dois e
+    três cards no mesmo funil (35 repetidos só em "Já chamado"), e um job por card
+    mandaria a mesma pergunta duas vezes. A régua por etapa continua por card: o mesmo
+    lead pode ter card em Atacado e em Private Label caminhando em paralelo.
+    """
+    do_card = _jobs_do_card(jobs, lead_id, deal_id)
+    if not cadencia.gatilho_por_venda:
+        return do_card
+    ids = {id(j) for j in do_card}
+    da_pessoa = [j for j in jobs if j.get("lead_id") == lead_id
+                 and j.get("job_type") == cadencia.job_type and id(j) not in ids]
+    return do_card + da_pessoa
+
+
 def _lotes(ids: list[str]):
     for i in range(0, len(ids), _LOTE_DE_LEADS):
         yield ids[i:i + _LOTE_DE_LEADS]
@@ -2675,6 +2695,7 @@ def _varrer_cadencia_joao(
 
     rows: list[dict] = []
     matriculados = 0
+    pessoas_desta_passagem: set[str] = set()
     for linha_rpc in linhas:
         # TETO POR PASSAGEM. O `p_limit` já foi para a RPC, mas o corte é refeito AQUI:
         # a defesa não pode depender de o banco honrar o LIMIT — e não dependeu, no
@@ -2694,7 +2715,11 @@ def _varrer_cadencia_joao(
         lead_id, deal_id = linha_rpc.get("lead_id"), linha_rpc.get("deal_id")
         if not lead_id:
             continue
-        do_card = _jobs_do_card(jobs, lead_id, deal_id)
+        if cadencia.gatilho_por_venda and lead_id in pessoas_desta_passagem:
+            # Outro card da MESMA pessoa já entrou nesta passagem (a lista de jobs foi
+            # lida antes e ainda não o enxerga).
+            continue
+        do_card = jobs_para_decidir(cadencia, jobs, lead_id, deal_id)
         motivo = motivo_para_pular_joao(
             cadencia, do_card, now,
             vendas=(None if vendas_por_lead is None
@@ -2748,6 +2773,7 @@ def _varrer_cadencia_joao(
         if not novos:
             continue
         rows.extend(novos)
+        pessoas_desta_passagem.add(lead_id)
         matriculados += 1
 
     if not rows:
