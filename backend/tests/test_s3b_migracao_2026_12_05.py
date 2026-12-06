@@ -113,5 +113,5 @@ def test_troca_para_o_papel_dono_das_tabelas(sql, executavel):
     sozinhas, dentro da transação."""
     corpo = executavel.lower()
     assert corpo.index("begin;") < corpo.index("set local role postgres;") < corpo.index("alter table")
-    assert "set local role postgres;" in sql[sql.index("-- DESFAZER"):sql.index("
-BEGIN;")].lower()
+    desfazer = sql[sql.index("-- DESFAZER"):sql.index("-- ── Travas")]
+    assert "set local role postgres;" in desfazer.lower()
