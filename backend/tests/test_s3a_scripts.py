@@ -211,3 +211,48 @@ def test_desfazer_recria_a_sobra_apagada_so_se_ela_nao_existe():
     linha = {"id": "R1", "lead_id": "L1", "title": "Reposição"}
     assert levar.passo_de_desfazer_sobra(linha, existe=False) == {"acao": "recriar", "linha": linha}
     assert levar.passo_de_desfazer_sobra(linha, existe=True) == {"acao": "manter", "linha": None}
+
+
+# ── teto de 1.000 linhas do PostgREST (achado da S2 no acerto 4, 06/12/2026) ───────────────
+class _TabelaComTeto:
+    """Imita o PostgREST: devolve no máximo 1.000 linhas por pedido, respeitando `range`."""
+    TETO = 1000
+
+    def __init__(self, linhas):
+        self._linhas, self._ini, self._fim, self._filtro = linhas, 0, None, None
+
+    def select(self, *_a, **_k): return self
+    def gte(self, *_a): return self
+    def order(self, *_a, **_k): return self
+    def limit(self, _n): return self
+
+    def in_(self, coluna, valores):
+        self._filtro = (coluna, set(valores)); return self
+
+    def range(self, ini, fim):
+        self._ini, self._fim = ini, fim; return self
+
+    def execute(self):
+        linhas = self._linhas
+        if self._filtro:
+            linhas = [l for l in linhas if l[self._filtro[0]] in self._filtro[1]]
+        fim = len(linhas) if self._fim is None else self._fim + 1
+        dados = linhas[self._ini:min(fim, self._ini + self.TETO)]
+        return type("R", (), {"data": dados})()
+
+
+class _BancoComTeto:
+    def __init__(self, tabelas): self._t = tabelas
+    def table(self, nome): return _TabelaComTeto(self._t[nome])
+
+
+def test_itens_sao_lidos_inteiros_mesmo_passando_de_mil_linhas():
+    ids = [f"S{i}" for i in range(100)]
+    itens = [{"sale_id": s, "bling_product_id": n} for s in ids for n in range(25)]   # 2.500 linhas
+    lidos = tipos._itens(_BancoComTeto({"sale_items": itens}), ids)
+    assert sum(len(v) for v in lidos.values()) == 2500
+
+
+def test_vendas_recentes_sao_lidas_inteiras_mesmo_passando_de_mil():
+    vendas = [{"id": f"S{i}", "lead_id": f"L{i}", "sold_at": "2026-08-01"} for i in range(2300)]
+    assert len(levar._leads_com_venda_recente(_BancoComTeto({"sales": vendas}))) == 2300
