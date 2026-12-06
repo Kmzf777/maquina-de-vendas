@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import type { Lead } from "@/lib/types";
 import { rotuloDoLead } from "@/lib/segmento";
+import { rotuloCanal } from "@/lib/canal";
 import { createClient } from "@/lib/supabase/client";
 import { LeadBroadcastHistory } from "./leads/lead-broadcast-history";
 
@@ -41,7 +42,7 @@ export function LeadDetailSidebar({ lead, onClose }: LeadDetailSidebarProps) {
     { label: "TELEFONE", value: lead.phone },
     { label: "EMPRESA", value: lead.company || "\u2014" },
     { label: "SEGMENTO", value: rotuloDoLead(lead) },
-    { label: "CANAL", value: lead.channel },
+    { label: "CANAL", value: rotuloCanal(lead.channel) },
     {
       label: "CRIADO EM",
       value: new Date(lead.created_at).toLocaleDateString("pt-BR"),

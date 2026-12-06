@@ -13,6 +13,7 @@ import { LeadImportModal } from "@/components/leads/lead-import-modal";
 import type { Lead, Pipeline, Tag } from "@/lib/types";
 import { createClient } from "@/lib/supabase/client";
 import { leadMatchesSearch } from "@/lib/search";
+import { rotuloCanal } from "@/lib/canal";
 import { buildDealTitle } from "@/lib/lead-funnel-actions";
 
 const LEADS_PER_PAGE = 30;
@@ -522,7 +523,7 @@ function LeadsPageInner() {
               {mobileSelectedLead.channel && (
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] uppercase tracking-[0.6px] text-[#7b7b78]">Canal</span>
-                  <span className="text-[13px] text-[#111111]">{mobileSelectedLead.channel}</span>
+                  <span className="text-[13px] text-[#111111]">{rotuloCanal(mobileSelectedLead.channel)}</span>
                 </div>
               )}
               <div className="flex items-center justify-between">
