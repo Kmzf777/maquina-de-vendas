@@ -25,6 +25,7 @@
 --
 -- DESFAZER (rodar inteiro, numa transação; só é seguro com as cadências desligadas):
 --   BEGIN;
+--   SET LOCAL ROLE postgres;
 --   DELETE FROM followup_joao_toque WHERE cadencia IN ('novo', 'em_conversa', 'proposta');
 --   DELETE FROM followup_joao_cadencia WHERE funil = 'degustacao';
 --   DELETE FROM followup_joao_toque WHERE funil = 'degustacao' OR (cadencia = 'kit' AND toque > 2);
@@ -59,6 +60,9 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+-- As tabelas são do papel `postgres` (achado em produção, 06/12): pode aplicar como
+-- `supabase_admin`, a migração troca de papel sozinha e só dentro desta transação.
+SET LOCAL ROLE postgres;
 
 -- ── Travas ────────────────────────────────────────────────────────────────────────
 DO $$
