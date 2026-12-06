@@ -22,7 +22,8 @@ import app.bling.webhook_processor as wp
 
 KIT_DEFAULT_1, KIT_DEFAULT_2 = 16637692216, 16658150270
 KIT_SECUNDARIA_1, KIT_SECUNDARIA_2 = 16697411791, 16701798396
-OS_QUATRO = (KIT_DEFAULT_1, KIT_DEFAULT_2, KIT_SECUNDARIA_1, KIT_SECUNDARIA_2)
+KIT_PERSONALIZADO = 16719862354   # entrou na lista em 06/12/2026, por decisão do Rafael
+OS_QUATRO = (KIT_DEFAULT_1, KIT_DEFAULT_2, KIT_SECUNDARIA_1, KIT_SECUNDARIA_2, KIT_PERSONALIZADO)
 CAFE = {"produto": {"id": 123}, "codigo": "CAN-250", "descricao": "Café Clássico 250g",
         "quantidade": 10, "valor": 26.7, "desconto": 0}
 
@@ -193,9 +194,9 @@ def test_kit_junto_com_outro_produto_tambem_nao_fecha_card(monkeypatch, caminho,
 
 
 @CAMINHOS
-@pytest.mark.parametrize("produto_id", [16536419853, 9256328993, 16719862354, None])
+@pytest.mark.parametrize("produto_id", [16536419853, 9256328993, None])
 def test_descricao_de_kit_nao_decide(monkeypatch, caminho, produto_id):
-    # KIT: só os quatro ids. Os três ids antigos e o item sem id, mesmo com "Kit Degustação"
+    # KIT: só os ids da lista. Os dois ids antigos e o item sem id, mesmo com "Kit Degustação"
     # na descrição, são venda comum.
     reg = caminho(monkeypatch, _pedido([_kit(produto_id, "Kit Degustação personalizado")]))
     assert reg.fechar == ["SALE-1"] and reg.reposicao == [("L1", "D-GANHO")]
