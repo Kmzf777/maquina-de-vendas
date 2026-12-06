@@ -124,9 +124,9 @@ const HINT_TAXA_REPASSE =
 const HINT_QUALIFICADOS =
   "leads que cumpriram a regra da política: tipo de negócio, intenção de pedir R$ 500 ou mais, viu preço e mínimo e disse que serve, prazo, e CNPJ ou MEI se for revender. Quem só pediu humano não entra.";
 const HINT_SLA_CORRIDO =
-  "mediana do tempo entre o repasse e a primeira mensagem digitada pelo vendedor, no relógio de parede (noite e fim de semana contam). É o que o lead espera. O tempo útil conta só seg–sex, 10h–16h.";
+  "mediana do tempo entre o repasse e a primeira mensagem digitada pelo vendedor, no relógio de parede (noite e fim de semana contam). É o que o lead espera. O tempo útil conta só o horário de atendimento configurado para o vendedor.";
 const HINT_SLA_UTIL =
-  "Conta apenas horário comercial: seg–sex, 10h–16h (BRT). Feriados não são descontados.";
+  "Conta apenas o horário de atendimento configurado para o vendedor em Configurações (dias e horas, horário de Brasília). Feriados não são descontados.";
 const HINT_TODOS_CONTATOS =
   "todos os leads criados no CRM no período, inclusive importados e quem já era cliente";
 
