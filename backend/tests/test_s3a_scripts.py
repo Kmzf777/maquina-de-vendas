@@ -1,0 +1,157 @@
+"""S3a: acertos retroativos (K5 e K7). Fica sob teste a DECISÃO de cada script: o que entra no
+lote, o que fica de fora e o que o desfazer devolve. Nenhum deles foi executado em produção.
+"""
+import pytest
+
+import app.leads.degustacao as dg
+from scripts import s3a_levar_compradores_de_kit as levar
+from scripts import s3a_lista_manuais_kit as manuais
+from scripts import s3a_tipo_das_vendas as tipos
+
+KIT = 16637692216
+JA = dg.PIPELINE_JOAO_ATACADO
+JP = dg.PIPELINE_JOAO_PL
+RA = dg.PIPELINE_JOAO_REPOSICAO_ATACADO
+DEG = dg.PIPELINE_DEGUSTACAO
+
+
+def v(id_, lead="L1", tipo=None, status="registrada", quando="2026-08-01T12:00:00+00:00",
+      fonte=None, **over):
+    return {"id": id_, "lead_id": lead, "tipo": tipo, "tipo_fonte": fonte, "status": status,
+            "sold_at": quando, "origin": "bling", **over}
+
+
+# ── acerto 1: tipo das vendas com item ───────────────────────────────────────────────
+def test_tipo_sai_dos_itens():
+    itens = {"A": [{"bling_product_id": KIT}, {"bling_product_id": 5}],
+             "B": [{"bling_product_id": 5}]}
+    lote = tipos.classificar([v("A"), v("B"), v("C")], itens)
+    assert lote == [{"id": "A", "tipo": "kit"}, {"id": "B", "tipo": "pedido"}]   # C não tem item
+
+
+def test_venda_ja_classificada_ou_corrigida_pelo_vendedor_fica_de_fora():
+    itens = {"A": [{"bling_product_id": 5}], "B": [{"bling_product_id": 5}]}
+    lote = tipos.classificar([v("A", tipo="pedido", fonte="itens"),
+                              v("B", tipo="kit", fonte="vendedor")], itens)
+    assert lote == []
+
+
+def test_cancelada_tambem_recebe_tipo():
+    # O tipo descreve a venda; quem decide se ela conta é o status.
+    assert tipos.classificar([v("A", status="cancelada")], {"A": [{"bling_product_id": KIT}]}) \
+        == [{"id": "A", "tipo": "kit"}]
+
+
+def test_desfazer_do_tipo_so_volta_o_que_o_lote_gravou():
+    registro = [{"id": "A", "tipo": "kit"}, {"id": "B", "tipo": "pedido"}, {"id": "C", "tipo": "kit"}]
+    agora = {"A": {"tipo": "kit", "tipo_fonte": "itens"},
+             "B": {"tipo": "kit", "tipo_fonte": "vendedor"},     # o João corrigiu depois
+             "C": {"tipo": "pedido", "tipo_fonte": "itens"}}     # os itens mudaram depois
+    assert tipos.a_desfazer(registro, agora) == ["A"]
+
+
+# ── acerto 2: lista das manuais com "kit" no texto (só leitura) ──────────────────────
+@pytest.mark.parametrize("produto, obs, esperado", [
+    ("Kit degustação", None, True), ("KIT", None, True), ("Café 5kg", "mandei o kit junto", True),
+    ("Café 5kg", None, False), ("Marketing", "", False),
+])
+def test_kit_no_texto(produto, obs, esperado):
+    assert manuais.tem_kit_no_texto({"product": produto, "notes": obs}) is esperado
+
+
+def test_linha_da_lista_nao_expoe_dado_do_cliente():
+    linha = manuais.linha({"id": "0f3c9a1e-aaaa-bbbb-cccc-000000000000", "lead_id": "7d2e4b6a-1111",
+                           "product": "kit degustação", "notes": None, "value": 59.9,
+                           "sold_at": "2026-09-10T15:00:00+00:00", "sold_by": "joao@x"},
+                          {"name": "Maria Aparecida Souza", "phone": "5534999990000"})
+    assert linha["venda"] == "0f3c9a1e" and linha["lead"] == "7d2e4b6a"
+    assert linha["primeiro_nome"] == "Maria"
+    assert "5534999990000" not in str(linha) and "Souza" not in str(linha)
+
+
+# ── acerto 3: os compradores só de kit vão ao funil novo (K7, E17) ───────────────────
+def test_so_entra_quem_comprou_apenas_kit_desde_julho():
+    vendas = [
+        v("K1", "SO_KIT", tipo="kit"),
+        v("K2", "COMPROU_DEPOIS", tipo="kit"), v("P2", "COMPROU_DEPOIS", tipo="pedido"),
+        v("K3", "TEM_MANUAL", tipo="kit"), v("M3", "TEM_MANUAL", tipo=None, origin="manual"),
+        v("K4", "KIT_CANCELADO", tipo="kit", status="cancelada"),
+        v("K5", "KIT_ANTIGO", tipo="kit", quando="2026-05-01T12:00:00+00:00"),
+        v("K6", "PEDIDO_CANCELADO", tipo="kit"),
+        v("P6", "PEDIDO_CANCELADO", tipo="pedido", status="cancelada"),
+    ]
+    escolhidos = levar.selecionar(vendas)
+    assert {e["lead_id"]: e["sale_id"] for e in escolhidos} == {"SO_KIT": "K1", "PEDIDO_CANCELADO": "K6"}
+
+
+def test_com_dois_kits_vale_o_mais_recente():
+    vendas = [v("K1", tipo="kit", quando="2026-08-01T12:00:00+00:00"),
+              v("K2", tipo="kit", quando="2026-10-01T12:00:00+00:00")]
+    assert levar.selecionar(vendas) == [{"lead_id": "L1", "sale_id": "K2",
+                                         "sold_at": "2026-10-01T12:00:00+00:00"}]
+
+
+def card(id_, funil, etapa="respondeu", fechado=None, categoria=None):
+    return {"id": id_, "pipeline_id": funil, "stage_id": f"s-{etapa}", "etapa_key": etapa,
+            "category": categoria, "closed_at": fechado, "created_at": "2026-09-01",
+            "entered_stage_at": "2026-09-02T00:00:00+00:00"}
+
+
+def test_plano_move_o_mesmo_card_e_guarda_de_onde_veio():
+    p = levar.plano({"id": "L1", "name": "Carla Dias", "segmento": None}, [card("D1", JP)], None)
+    assert p["acao"] == "mover" and p["deal_id"] == "D1" and p["segmento"] == "private_label"
+    assert p["antes"] == {"pipeline_id": JP, "stage_id": "s-respondeu", "category": None,
+                          "entered_stage_at": "2026-09-02T00:00:00+00:00"}
+    assert p["grava_segmento_no_lead"] is True
+    assert p["primeiro_nome"] == "Carla"
+
+
+def test_plano_move_o_card_de_cliente_ativo_da_reposicao():
+    p = levar.plano({"id": "L1", "name": "Ana", "segmento": "atacado"},
+                    [card("R1", RA, etapa="novo"), card("R0", RA, etapa="fechado_ganho", fechado="x")], None)
+    assert p["acao"] == "mover" and p["deal_id"] == "R1"
+    assert p["grava_segmento_no_lead"] is False
+
+
+def test_plano_cria_quando_nao_ha_card_e_fica_a_definir_sem_segmento():
+    p = levar.plano({"id": "L1", "name": None, "segmento": "exportacao"}, [], None)
+    assert p["acao"] == "criar" and p["deal_id"] is None and p["segmento"] is None
+    assert p["grava_segmento_no_lead"] is False
+    assert p["primeiro_nome"] == ""
+
+
+def test_plano_pula_quem_ja_esta_na_degustacao():
+    p = levar.plano({"id": "L1", "name": "Ana", "segmento": None},
+                    [card("G1", DEG, etapa="kit_enviado")], None)
+    assert p["acao"] == "ja_na_degustacao"
+
+
+def test_desfazer_devolve_o_card_movido_se_ele_ainda_esta_em_kit_enviado():
+    reg = {"lead_id": "L1", "acao": "mover", "deal_id": "D1", "grava_segmento_no_lead": True,
+           "segmento": "private_label",
+           "antes": {"pipeline_id": JP, "stage_id": "s-respondeu", "category": None,
+                     "entered_stage_at": "2026-09-02T00:00:00+00:00"}}
+    agora = {"pipeline_id": DEG, "etapa_key": "kit_enviado", "closed_at": None}
+    passo = levar.passo_de_desfazer(reg, agora, segmento_do_lead="private_label")
+    assert passo == {"acao": "devolver", "deal_id": "D1", "campos": reg["antes"],
+                     "limpar_segmento_do_lead": True}
+
+
+def test_desfazer_nao_mexe_em_card_que_o_joao_ja_andou():
+    reg = {"lead_id": "L1", "acao": "mover", "deal_id": "D1", "grava_segmento_no_lead": False,
+           "segmento": "atacado", "antes": {"pipeline_id": JA, "stage_id": "s", "category": None,
+                                            "entered_stage_at": None}}
+    for agora in ({"pipeline_id": DEG, "etapa_key": "respondeu", "closed_at": None},
+                  {"pipeline_id": DEG, "etapa_key": "fechado_ganho", "closed_at": "2026-12-20"},
+                  {"pipeline_id": JA, "etapa_key": "respondeu", "closed_at": None},
+                  None):
+        assert levar.passo_de_desfazer(reg, agora, segmento_do_lead="atacado")["acao"] == "manter"
+
+
+def test_desfazer_apaga_o_card_criado_e_nao_limpa_segmento_que_mudou():
+    reg = {"lead_id": "L1", "acao": "criar", "deal_id": "N1", "grava_segmento_no_lead": True,
+           "segmento": "atacado", "antes": None}
+    agora = {"pipeline_id": DEG, "etapa_key": "kit_enviado", "closed_at": None}
+    passo = levar.passo_de_desfazer(reg, agora, segmento_do_lead="private_label")
+    assert passo == {"acao": "apagar", "deal_id": "N1", "campos": None,
+                     "limpar_segmento_do_lead": False}
