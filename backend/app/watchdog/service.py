@@ -36,6 +36,7 @@ from typing import Callable
 from zoneinfo import ZoneInfo
 
 from app.agent.handoff import QA_HANDOFF_MARKER_LIKE
+from app.alerts import auto_resolve
 from app.alerts.service import create_system_alert
 from app.buffer.recovery import recover_orphaned_buffers
 from app.config import get_settings
@@ -449,6 +450,20 @@ def check_stuck_followup_jobs(now: datetime) -> int:
                 metadata={"count": n, "job_types": job_types},
             )
     return n
+
+
+def check_ad_spend_sync_stale(now: datetime) -> int:
+    """Sync de gasto dos anúncios sem rodada boa há mais de 8 h (`ad_spend_sync.plataformas_paradas`).
+
+    Fica no watchdog da API, e não no tick do worker, de propósito: quando é o worker que está
+    quebrado (sem DNS em 28–30/11/2026), ele não consegue gravar a própria falha."""
+    if _ENV_TAG != "production":
+        return 0
+    from app.campaigns.ad_spend_sync import alertar_sync_parado
+    alertadas = alertar_sync_parado(now)
+    if alertadas:
+        logger.warning("[WATCHDOG] ad_spend_sync_stale: %s", ", ".join(alertadas))
+    return len(alertadas)
 
 
 def _within_sla_window(now: datetime) -> bool:
@@ -1221,11 +1236,27 @@ async def run_watchdog(app) -> None:
             logger.error("[WATCHDOG] check check_cadence_dead falhou: %s", exc, exc_info=True)
 
         try:
+            await asyncio.to_thread(check_ad_spend_sync_stale, now)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[WATCHDOG] check check_ad_spend_sync_stale falhou: %s", exc, exc_info=True)
+
+        try:
             await asyncio.to_thread(check_daily_qa, now)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.error("[WATCHDOG] check check_daily_qa falhou: %s", exc, exc_info=True)
+
+        # F8 (decisão 50): alerta cuja condição sumiu fecha sozinho. Desligado por padrão
+        # (ALERT_AUTO_RESOLVE=on) e no máximo uma vez por hora — ver alerts/auto_resolve.py.
+        try:
+            await asyncio.to_thread(auto_resolve.tick, now)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error("[WATCHDOG] auto_resolve.tick falhou: %s", exc, exc_info=True)
 
         try:
             await recover_orphaned_buffers(app.state.redis, require_no_deadline=True, source="watchdog")

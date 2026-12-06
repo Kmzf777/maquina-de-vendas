@@ -38,6 +38,15 @@ export interface KpisRow {
   cost_per_atendimento_usd: number | string | null;
   /** b67f1c6b: todos os leads criados no período (a contagem antiga de leads_new). */
   contacts_new?: number | string | null;
+  // F8 (20261201_f8_painel.sql): ausentes enquanto a migration não for aplicada.
+  sla_corrido_median_minutes?: number | string | null;
+  sla_corrido_p90_minutes?: number | string | null;
+  sla_corrido_samples?: number | string | null;
+  handoffs_24h_base?: number | string | null;
+  handoffs_sem_contato_24h?: number | string | null;
+  attended_leads?: number | string | null;
+  qualified_politica?: number | string | null;
+  handoffs_pediu_humano?: number | string | null;
 }
 
 export interface KpisResponse {
@@ -58,6 +67,20 @@ export interface KpisResponse {
   cost_per_atendimento_usd: number | null;
   /** "Todos os contatos" (leads.created_at); null quando a RPC ainda não tem a coluna. */
   contacts_new: number | null;
+  /** F8: repasse → 1ª mensagem humana no relógio de parede (minutos). null = RPC antiga ou sem amostra. */
+  sla_corrido_median_minutes: number | null;
+  sla_corrido_p90_minutes: number | null;
+  sla_corrido_samples: number;
+  /** F8: 0..1 — repasses com 24 h de idade sem mensagem humana nas primeiras 24 h. */
+  no_contact_24h_rate: number | null;
+  handoffs_24h_base: number;
+  handoffs_sem_contato_24h: number;
+  /** F8 (decisão 22): qualificados pela regra da política; null quando a RPC ainda não tem a coluna. */
+  qualified_politica: number | null;
+  /** 0..1 — qualificados pela política ÷ leads atendidos. */
+  qualified_politica_rate: number | null;
+  /** F8 (decisão 22): repasses marcados "pediu humano". */
+  handoffs_pediu_humano: number | null;
 }
 
 export function mapKpis(row: KpisRow | null | undefined): KpisResponse {
@@ -79,6 +102,21 @@ export function mapKpis(row: KpisRow | null | undefined): KpisResponse {
     cost_per_handoff_usd: toNumOrNull(row?.cost_per_handoff_usd),
     cost_per_atendimento_usd: toNumOrNull(row?.cost_per_atendimento_usd),
     contacts_new: toNumOrNull(row?.contacts_new),
+    sla_corrido_median_minutes: toNumOrNull(row?.sla_corrido_median_minutes),
+    sla_corrido_p90_minutes: toNumOrNull(row?.sla_corrido_p90_minutes),
+    sla_corrido_samples: toNum(row?.sla_corrido_samples),
+    no_contact_24h_rate:
+      toNum(row?.handoffs_24h_base) > 0
+        ? rate(toNum(row?.handoffs_sem_contato_24h), toNum(row?.handoffs_24h_base))
+        : null,
+    handoffs_24h_base: toNum(row?.handoffs_24h_base),
+    handoffs_sem_contato_24h: toNum(row?.handoffs_sem_contato_24h),
+    qualified_politica: toNumOrNull(row?.qualified_politica),
+    qualified_politica_rate:
+      toNumOrNull(row?.qualified_politica) !== null && toNum(row?.attended_leads) > 0
+        ? rate(toNum(row?.qualified_politica), toNum(row?.attended_leads))
+        : null,
+    handoffs_pediu_humano: toNumOrNull(row?.handoffs_pediu_humano),
   };
 }
 
@@ -90,14 +128,28 @@ export interface ConversionRow {
   leads_total: number | string | null;
   with_handoff: number | string | null;
   won: number | string | null;
+  // F8 (20261201_f8_painel.sql): ausentes enquanto a migration não for aplicada.
+  qualified_politica?: number | string | null;
+  pediu_humano?: number | string | null;
+  bought?: number | string | null;
+  bought_value?: number | string | null;
 }
 
 export interface ConversionResponse {
   leads_total: number;
   with_handoff: number;
+  /** Cards em "Fechado Ganho" no Kanban (D7). Não é venda. */
   won: number;
   handoff_rate: number;
   win_rate: number;
+  /** F8 (decisão 22): os três estados. null = RPC antiga. */
+  qualified_politica: number | null;
+  pediu_humano: number | null;
+  /** Leads da coorte com venda real (Bling ou CRM) depois da entrada. */
+  bought: number | null;
+  bought_value: number | null;
+  /** 0..1 — compraram sobre o total de leads da coorte. */
+  bought_rate: number | null;
 }
 
 export function mapConversion(row: ConversionRow | null | undefined): ConversionResponse {
@@ -110,6 +162,11 @@ export function mapConversion(row: ConversionRow | null | undefined): Conversion
     won,
     handoff_rate: rate(handoff, total),
     win_rate: rate(won, total),
+    qualified_politica: toNumOrNull(row?.qualified_politica),
+    pediu_humano: toNumOrNull(row?.pediu_humano),
+    bought: toNumOrNull(row?.bought),
+    bought_value: toNumOrNull(row?.bought_value),
+    bought_rate: toNumOrNull(row?.bought) !== null ? rate(toNum(row?.bought), total) : null,
   };
 }
 

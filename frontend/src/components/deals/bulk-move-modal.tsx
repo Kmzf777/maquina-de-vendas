@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { Deal, Pipeline, PipelineStage } from "@/lib/types";
 import { StageTargetPicker } from "@/components/deals/stage-target-picker";
+import { lostReasonLabel, type LostReasonValue } from "@/lib/lost-reason";
 
 interface BulkMoveModalProps {
   count: number;
@@ -14,7 +15,8 @@ interface BulkMoveModalProps {
   /** Progresso do lote em andamento; null quando parado. */
   progress: { done: number; total: number } | null;
   onClose: () => void;
-  onMove: (pipelineId: string, stageId: string) => Promise<void>;
+  /** `lost` vem preenchido quando o destino é uma etapa de perda (F8: motivo obrigatório). */
+  onMove: (pipelineId: string, stageId: string, lost: LostReasonValue | null) => Promise<void>;
 }
 
 function formatCurrency(value: number): string {
@@ -34,6 +36,8 @@ export function BulkMoveModal({
   const [targetPipelineId, setTargetPipelineId] = useState(currentPipelineId);
   const [targetStageId, setTargetStageId] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  // F8: motivo da perda, quando o destino é uma etapa de perda. Um motivo para o lote todo.
+  const [lost, setLost] = useState<LostReasonValue | null>(null);
 
   const moving = progress !== null;
   // Trava dupla de proposito: a etapa nao vem pre-selecionada e o checkbox exige
@@ -42,7 +46,7 @@ export function BulkMoveModal({
 
   async function handleMove() {
     if (!canMove) return;
-    await onMove(targetPipelineId, targetStageId);
+    await onMove(targetPipelineId, targetStageId, lost);
   }
 
   return (
@@ -116,11 +120,18 @@ export function BulkMoveModal({
             currentStageId={null}
             autoSelectFirstStage={false}
             disabled={moving}
-            onChange={(pipelineId, stageId) => {
+            askLostReason
+            onChange={(pipelineId, stageId, lostValue) => {
               setTargetPipelineId(pipelineId);
               setTargetStageId(stageId);
+              setLost(lostValue ?? null);
             }}
           />
+          {lost && (
+            <p className="text-[12px] text-[#7b7b78]">
+              Motivo da perda para os {count} deals: {lostReasonLabel(lost.lost_reason_code)}
+            </p>
+          )}
 
           {/* Trio de aviso ja estabelecido no projeto (esteiras-tab, templates-tab). */}
           <div className="bg-[#fff8e0] border border-[#eadfb4] rounded-[6px] px-3 py-2.5">

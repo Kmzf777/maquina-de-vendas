@@ -100,11 +100,11 @@ def test_kit_matricula_so_quem_tem_kit_como_ultima_compra_ha_20_dias():
         "sales": [_venda("lead-kit", 20, id="s-kit"), _venda("lead-normal", 25, id="s-cafe"),
                   _venda("lead-recente", 19, id="s-kit-novo")],
         "sale_items": [
-            {"id": "i1", "sale_id": "s-kit", "bling_product_id": 16536419853,
+            {"id": "i1", "sale_id": "s-kit", "bling_product_id": 16637692216,
              "descricao": "Kit Degustação"},
             {"id": "i2", "sale_id": "s-cafe", "bling_product_id": 1,
              "descricao": "Café Clássico Moído 250g"},
-            {"id": "i3", "sale_id": "s-kit-novo", "bling_product_id": 9256328993,
+            {"id": "i3", "sale_id": "s-kit-novo", "bling_product_id": 16697411791,
              "descricao": "KIT DEGUSTAÇÃO"},
         ],
     }, rpc_rows=[_linha_rpc(lead="lead-kit", deal="deal-kit"),

@@ -25,6 +25,7 @@ from app.bling.orders import (
     _sold_at_iso,
     cancel_from_bling,
     garantir_reposicao_apos_venda,
+    pedido_tem_kit,
     upsert_from_bling,
     venda_recente,
 )
@@ -32,6 +33,7 @@ from app.bling.errors import BlingRateLimitError
 from app.bling.pedido_import import buscar_contato
 from app.bling.products import apply_product_event
 from app.db.supabase import get_supabase
+from app.leads.card_comercial import fechar_card_por_venda
 
 logger = logging.getLogger(__name__)
 
@@ -185,11 +187,20 @@ async def _handle_order(evento: dict, corpo: dict) -> str:
     if lead_id and venda_recente(_sold_at_iso(pedido, event_date)):
         nova_e_recente = not await asyncio.to_thread(_venda_ja_existia, account, order_id)
 
-    await upsert_from_bling(pedido, lead_id=lead_id, event_date=event_date, account=account)
+    sale_id = await upsert_from_bling(pedido, lead_id=lead_id, event_date=event_date,
+                                      account=account)
 
-    if nova_e_recente:
+    if nova_e_recente and pedido_tem_kit(pedido):
+        # G1 e E2 (05/12/2026): qualquer venda com kit degustacao nao fecha o card nem abre a
+        # Reposicao. A venda ja esta gravada acima e segue para as plataformas por `sales`.
+        logger.info("[BLING] pedido %s tem kit degustacao: card e Reposicao nao mexidos",
+                    pedido.get("id"))
+    elif nova_e_recente:
+        # F8 (decisao 44): a venda fecha o card de prospeccao como Ganho. Fail-soft.
+        ganho = await asyncio.to_thread(fechar_card_por_venda, sale_id)
         try:
-            await asyncio.to_thread(garantir_reposicao_apos_venda, lead_id, None)
+            await asyncio.to_thread(garantir_reposicao_apos_venda, lead_id,
+                                    ganho.get("deal_id"))
         except Exception:
             logger.exception("[BLING WEBHOOK] Reposicao do lead %s falhou (venda mantida)",
                              lead_id)

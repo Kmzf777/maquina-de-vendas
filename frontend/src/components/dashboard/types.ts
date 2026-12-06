@@ -20,6 +20,19 @@ export interface DashboardKpis {
   cost_per_atendimento_usd: number | null;
   /** b67f1c6b: "Todos os contatos" (leads.created_at); null se a RPC ainda não tem a coluna */
   contacts_new: number | null;
+  /** F8: repasse → 1ª mensagem humana em tempo corrido (minutos); null se a RPC é antiga ou não há amostra */
+  sla_corrido_median_minutes: number | null;
+  sla_corrido_p90_minutes: number | null;
+  sla_corrido_samples: number;
+  /** F8: 0..1 — repasses sem mensagem humana nas primeiras 24 h (só os que já têm 24 h) */
+  no_contact_24h_rate: number | null;
+  handoffs_24h_base: number;
+  handoffs_sem_contato_24h: number;
+  /** F8 (decisão 22): qualificados pela regra da política */
+  qualified_politica: number | null;
+  qualified_politica_rate: number | null;
+  /** F8 (decisão 22): repasses marcados "pediu humano" */
+  handoffs_pediu_humano: number | null;
 }
 
 /** GET /api/dashboard/conversion?start&end */
@@ -31,6 +44,13 @@ export interface DashboardConversion {
   handoff_rate: number;
   /** 0..1 — ganhos sobre o total de leads da coorte */
   win_rate: number;
+  /** F8 (decisão 22): os três estados; null enquanto a RPC for a antiga */
+  qualified_politica: number | null;
+  pediu_humano: number | null;
+  /** leads da coorte com venda real (Bling ou CRM) depois da entrada */
+  bought: number | null;
+  bought_value: number | null;
+  bought_rate: number | null;
 }
 
 /** GET /api/dashboard/outbound?start&end */

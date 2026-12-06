@@ -81,6 +81,8 @@ com `strip()` (espaço/quebra de linha no fim não quebram a credencial).
 | `CONVERSIONS_TEST_MODE` | Meta: inclui `test_event_code`; **sem `META_CAPI_TEST_EVENT_CODE` a Meta fica pulada** (o evento sairia como real). Google: `validateOnly: true`. | `false` |
 | `CONVERSIONS_BACKFILL_DAYS` | Janela retroativa: idade máxima do evento (dias) para entrar na fila e ser enviado. Inválido → 90; limitado a 1..90. | `90` |
 | `CONVERSIONS_DRY_RUN` | Simulação: varredura e envio só contam (log `[CONVERSOES][SIMULACAO]`), sem gravar nem enviar. | `false` |
+| `CONVERSIONS_OPPORTUNITY_ENABLED` | Liga o estágio `opportunity` (`Oportunidade_Criada` no Google, `InitiateCheckout` na Meta). Desligada, a varredura não enfileira oportunidade: o orçamento move o card, o evento não sai (decisão P1, 04/12/2026; reservado ao "lead bom" da M1). | `false` |
+| `CONVERSIONS_META_PURCHASE_WINDOW_DAYS` | Janela clique→compra na Meta, em dias (limitada a 7..90). | `90` |
 | `META_CAPI_DATASET_ID` | Dataset ligado ao WABA (destino do `POST /{id}/events`). | sem default |
 | `META_CAPI_ACCESS_TOKEN` | Token de system user (seção 4). | sem default |
 | `META_CAPI_TEST_EVENT_CODE` | Código da aba Test Events. | sem default |

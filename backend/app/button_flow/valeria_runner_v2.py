@@ -52,6 +52,7 @@ from datetime import datetime, timezone
 from app.agent import catalog as _catalogo
 from app.button_flow import config, effects, interativo, valeria_classifier, valeria_content, valeria_tabela
 from app.button_flow import runner as _irmao
+from app.button_flow import valeria_arvore as _arvore
 from app.button_flow import valeria_engine as motor_v1
 from app.button_flow import valeria_registry as reg1
 from app.button_flow import valeria_engine_v2 as motor
@@ -592,7 +593,7 @@ def motivo_de_sumico(estado) -> str:
     sai nos nós de foto (`NOS_COM_PRECO`: N5, N5b, P4, P4b).
     """
     if isinstance(estado, dict) and estado.get("flow") == reg1.FLOW_ID:
-        viu_tabela = estado.get("node") in reg1.NOS_COM_PRECO
+        viu_tabela = estado.get("node") in _arvore.NOS_COM_PRECO
         return (r2.DESQ_SUMIU_DEPOIS_DA_TABELA if viu_tabela
                 else r2.DESQ_SUMIU_ANTES_DA_TABELA)
     viu = estado.get("viu") if isinstance(estado, dict) else None
@@ -994,9 +995,9 @@ async def marcar_sumido(*, lead: dict, conversation: dict) -> str | None:
         estado = (conversation or {}).get("flow_state")
         if isinstance(estado, dict) and estado.get("flow") == reg1.FLOW_ID:
             node = estado.get("node")
-            if not isinstance(node, str) or node not in reg1.NOS:
+            if not isinstance(node, str) or node not in _arvore.NOS_TODOS:
                 return None
-            ramo = reg1.NOS[node].ramo if reg1.NOS[node].ramo != "entrada" else None
+            ramo = (_arvore.NOS_TODOS[node].ramo if _arvore.NOS_TODOS[node].ramo != "entrada" else None)
         else:
             node = no_atual_v2(estado)
             if node is None or node not in r2.NOS:

@@ -76,6 +76,22 @@ async def _get_access_token() -> str | None:
             })
             resp.raise_for_status()
             return resp.json().get("access_token")
+    except httpx.HTTPStatusError as exc:
+        # Só aqui a credencial é suspeita: o Google respondeu e recusou (400 invalid_grant =
+        # refresh token vencido ou revogado; 401 = client_id/secret errado).
+        try:
+            codigo = (exc.response.json() or {}).get("error") or ""
+        except ValueError:
+            codigo = ""
+        logger.error("google_ads: Google recusou o refresh token: HTTP %s %s", exc.response.status_code, codigo)
+        raise AdsFetchError(
+            f"Google recusou a credencial ao renovar o access_token (HTTP {exc.response.status_code}"
+            f"{' ' + str(codigo) if codigo else ''}): refresh token vencido ou revogado?") from exc
+    except httpx.HTTPError as exc:
+        # Rede (DNS, conexão, timeout): em 28–30/11/2026 o worker ficou sem DNS e o log dizia
+        # "refresh token vencido?" — a credencial estava boa. Erro de rede não acusa o token.
+        logger.error("google_ads: sem rede para renovar o access_token: %s", exc)
+        raise AdsFetchError(f"sem rede para falar com o Google (renovação do access_token): {exc}") from exc
     except Exception as exc:
         logger.error("google_ads: falha ao obter access_token: %s", exc)
         return None
@@ -92,7 +108,7 @@ async def fetch_campaign_spend(date_from: str, date_to: str) -> list[dict[str, A
     if not token:
         # Credencial vencida ou revogada é falha de API, não "dia sem gasto": vira recibo de
         # erro no sync (e alerta), em vez de 0 linhas mudas.
-        raise AdsFetchError("falha ao obter access_token do Google (refresh token vencido?)")
+        raise AdsFetchError("Google não devolveu access_token (resposta sem o campo; causa no log)")
     customer_id = (os.getenv("GOOGLE_ADS_CUSTOMER_ID") or "").replace("-", "")
     login_cid = (os.getenv("GOOGLE_ADS_LOGIN_CUSTOMER_ID") or "").replace("-", "")
     url = f"https://googleads.googleapis.com/{_api_version()}/customers/{customer_id}/googleAds:search"

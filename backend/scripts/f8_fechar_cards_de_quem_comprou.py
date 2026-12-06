@@ -1,0 +1,102 @@
+# backend/scripts/f8_fechar_cards_de_quem_comprou.py
+"""F8, decisão 44 (correção do acumulado): card ABERTO de prospecção cujo lead já comprou
+vai para "Fechado Ganho", com o valor da venda, e a venda passa a apontar para ele.
+
+Medido em 30/11/2026: 70 cards abertos (João - Atacado / Private Label e 1 na Valéria) são de
+leads com venda válida; em 65 a venda é posterior à criação do card, e em 57 há venda ainda
+sem card (`sales.deal_id` nulo). São esses 57 que este script fecha: para cada lead, a venda
+válida MAIS RECENTE sem card, posterior à criação do card. Os outros ficam para olho humano
+(a venda é anterior ao card: pode ser cliente antigo em nova negociação).
+
+Venda que tenha kit degustação não conta (decisões G1 e E2 do Rafael, 04 e 05/12/2026:
+"qualquer venda que tenha um kit degustação"). Se o lead tem uma venda com kit e outra sem, o
+card fecha pela venda sem kit.
+
+Usa a mesma função do caminho ao vivo (`card_comercial.fechar_card_por_venda`): mesma escolha
+de card, mesmo valor, mesma idempotência. Nenhuma mensagem sai e a Reposição NÃO é aberta
+aqui (o webhook só abre para venda de até 7 dias; estas são antigas).
+
+Sem argumento é SIMULAÇÃO: lista o que faria e não grava. A lista impressa traz o card e a
+venda de cada lead: guarde-a, é com ela que se desfaz (a etapa anterior de cada card fica em
+`lead_events.metadata.de_key`).
+
+Onde roda: a imagem da API NÃO leva esta pasta. Na VPS, pelo executor, que guarda a saída:
+
+    scripts/f8/acerto.sh f8_fechar_cards_de_quem_comprou            # simulação
+    scripts/f8/acerto.sh f8_fechar_cards_de_quem_comprou --aplicar  # grava (só com o ok do Rafael)
+"""
+import json
+import sys
+
+from app.db.supabase import get_supabase
+from app.follow_up.kit import venda_e_kit
+from app.leads import card_comercial as cc
+
+
+def _vendas_com_kit(sb, sale_ids: list[str]) -> set[str]:
+    """Das vendas dadas, as que têm ALGUM item de kit degustação (lê `sale_items`)."""
+    if not sale_ids:
+        return set()
+    itens = (sb.table("sale_items").select("sale_id, bling_product_id")
+             .in_("sale_id", sale_ids).limit(10000).execute().data or [])
+    por_venda: dict[str, list[dict]] = {}
+    for item in itens:
+        por_venda.setdefault(item["sale_id"], []).append(item)
+    return {sale_id for sale_id in sale_ids if venda_e_kit(por_venda.get(sale_id))}
+
+
+def candidatos() -> list[dict]:
+    """[{lead_id, deal_id, sale_id, valor}] — um por lead."""
+    sb = get_supabase()
+    etapas = {e["id"]: e.get("key") for e in
+              (sb.table("pipeline_stages").select("id, key")
+               .in_("pipeline_id", list(cc.FUNIS_PROSPECCAO)).execute().data or [])}
+    cards = (sb.table("deals").select("id, lead_id, pipeline_id, stage_id, closed_at, created_at")
+             .in_("pipeline_id", list(cc.FUNIS_PROSPECCAO)).is_("closed_at", "null")
+             .limit(5000).execute().data or [])
+    por_lead: dict[str, list[dict]] = {}
+    for c in cards:
+        c["etapa_key"] = etapas.get(c.get("stage_id"))
+        if cc.card_esta_aberto(c):
+            por_lead.setdefault(c["lead_id"], []).append(c)
+
+    saida = []
+    lead_ids = sorted(por_lead)
+    for i in range(0, len(lead_ids), 100):
+        vendas = (sb.table("sales").select("id, lead_id, deal_id, value, status, sold_at")
+                  .in_("lead_id", lead_ids[i:i + 100]).is_("deal_id", "null")
+                  .neq("status", "cancelada").execute().data or [])
+        de_kit = _vendas_com_kit(sb, [v["id"] for v in vendas])
+        por_lead_venda: dict[str, list[dict]] = {}
+        for v in vendas:
+            if v["id"] in de_kit:
+                continue        # G1 e E2: venda com kit não fecha card
+            por_lead_venda.setdefault(v["lead_id"], []).append(v)
+        for lead_id, vs in por_lead_venda.items():
+            card = cc.escolher_card_aberto(por_lead[lead_id], cc.FUNIS_PROSPECCAO)
+            depois = [v for v in vs if str(v.get("sold_at") or "") >= str(card.get("created_at") or "")]
+            if not depois:
+                continue
+            venda = max(depois, key=lambda v: str(v.get("sold_at") or ""))
+            saida.append({"lead_id": lead_id, "deal_id": card["id"], "sale_id": venda["id"],
+                          "valor": float(venda.get("value") or 0)})
+    return saida
+
+
+def main() -> None:
+    aplicar = "--aplicar" in sys.argv[1:]
+    lote = candidatos()
+    print("APLICANDO" if aplicar else "SIMULACAO (nada foi gravado)")
+    print(f"cards a fechar como Ganho: {len(lote)}; valor somado: R$ {sum(x['valor'] for x in lote):.2f}")
+    resultados = []
+    for item in lote:
+        if aplicar:
+            r = cc.fechar_card_por_venda(item["sale_id"])
+            resultados.append({**item, **r})
+        else:
+            resultados.append(item)
+    print(json.dumps(resultados, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()

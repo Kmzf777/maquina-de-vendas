@@ -1,30 +1,29 @@
-"""O que é "kit de degustação" para o follow-up do João (spec 2026-10-06, P6.2). PURO.
+"""O que é "kit de degustação" (spec 2026-10-06, P6.2; refeito pela decisão KIT de 04/12/2026). PURO.
 
-Kit = algum item da venda com `bling_product_id` na lista de SKUs de kit das DUAS contas
-Bling, OU com "kit degust" na descrição (sem acento, sem caixa, espaços colapsados). A
-descrição cobre o item lançado à mão no CRM (sem SKU) e o SKU novo que ninguém lembrou de
-pôr aqui. "Kit Café Filtrado Drip…" existe em produção e NÃO é kit de degustação — por
-isso o trecho é "kit degust", e não "kit".
+Decisão do Rafael (04/12/2026): kit é identificado SÓ pelo id do produto no Bling, e só por
+estes quatro. Descrição não decide.
+
+- conta `default`:    `16637692216` (KIT DEGUSTAÇÃO 1°) e `16658150270` (KIT DEGUSTAÇÃO 2);
+- conta `secundaria`: `16697411791` (Kit Degustação 1) e `16701798396` (Kit Degustação 2).
+
+Ficam de fora por escolha dele: `16536419853` e `9256328993` (sem venda desde julho) e
+`16719862354` ("personalizado"). Consequência conhecida: item lançado à mão no CRM, sem id de
+produto, nunca é kit, mesmo com "Kit Degustação" na descrição.
+
+Uma pergunta só, `venda_e_kit`: a venda tem ALGUM item de kit? É ela que o follow-up do João
+usa e é ela que decide o card. Decisões G1 (04/12) e E2 (05/12/2026), palavras do Rafael:
+"qualquer venda que tenha um kit degustação" não fecha o card como Ganho nem abre a Reposição,
+mesmo com outro produto no mesmo pedido. A venda é gravada do mesmo jeito.
 """
 from __future__ import annotations
 
-import unicodedata
 from typing import Any, Iterable, Mapping
 
-# SKUs medidos em `sale_items` de produção em 06/10/2026, por conta Bling.
 SKUS_KIT: Mapping[str, frozenset[int]] = {
-    "default": frozenset({16536419853, 16637692216, 16658150270, 9256328993}),
+    "default": frozenset({16637692216, 16658150270}),
     "secundaria": frozenset({16697411791, 16701798396}),
 }
 SKUS_KIT_TODOS: frozenset[int] = frozenset().union(*SKUS_KIT.values())
-
-_TRECHO_KIT = "kit degust"
-
-
-def _normalizar(texto: str) -> str:
-    decomposto = unicodedata.normalize("NFKD", texto)
-    sem_acento = "".join(c for c in decomposto if not unicodedata.combining(c))
-    return " ".join(sem_acento.lower().split())
 
 
 def _sku(valor: Any) -> int | None:
@@ -35,10 +34,8 @@ def _sku(valor: Any) -> int | None:
 
 
 def item_e_kit(item: Mapping[str, Any]) -> bool:
-    """Este item de venda é kit de degustação?"""
-    if _sku(item.get("bling_product_id")) in SKUS_KIT_TODOS:
-        return True
-    return _TRECHO_KIT in _normalizar(str(item.get("descricao") or ""))
+    """Este item de venda é kit de degustação? Só o id do produto no Bling decide."""
+    return _sku(item.get("bling_product_id")) in SKUS_KIT_TODOS
 
 
 def venda_e_kit(itens: Iterable[Mapping[str, Any]] | None) -> bool:

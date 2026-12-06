@@ -22,6 +22,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
+from app.button_flow import valeria_arvore as _arvore
 from app.button_flow import valeria_registry as r1
 from app.button_flow import valeria_registry_v2 as r2
 from app.db.supabase import get_supabase
@@ -57,7 +58,7 @@ def _pagina_sumidos(sb, inicio: str, fim: str, offset: int) -> list[dict]:
         .select("id, flow_state, last_customer_message_at, leads(id, human_control, opt_out)")
         # v1 e v2: a produção roda a v1 (perfil do número da Valéria, 11/11/2026).
         .in_("flow_state->>flow", ["valeria_botoes_v1", "valeria_botoes_v2"])
-        .in_("flow_state->>node", sorted(set(r2.NOS) | set(r1.NOS)))
+        .in_("flow_state->>node", sorted(set(r2.NOS) | set(_arvore.NOS_TODOS)))
         .is_("flow_state->>repasse_auto", "null")
         .is_("flow_state->>desqualificado", "null")
         .gte("last_customer_message_at", inicio)
@@ -140,6 +141,13 @@ async def varrer() -> int:
     Antes, marca os sumidos (F3) — independente do repasse automático estar ligado.
     """
     await marcar_sumidos()
+    # v1 (a que roda em produção): repasse por tempo, lembrete e recontato prometido,
+    # cada um com a sua chave e todos desligados por padrão (`valeria_parados`).
+    try:
+        from app.button_flow import valeria_parados
+        await valeria_parados.varrer()
+    except Exception as exc:
+        logger.error("%s rotinas da v1 abortadas: %s", _LOG, exc, exc_info=True)
     if not _habilitado():
         return 0
     try:

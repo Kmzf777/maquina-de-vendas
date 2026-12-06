@@ -14,6 +14,12 @@ from typing import Any
 # Meta: janela de atribuição padrão por clique (7 dias) — e a CAPI recusa event_time > 7 dias.
 # Google: clique importável até 90 dias.
 WINDOW = {"meta": timedelta(days=7), "google": timedelta(days=90)}
+# Compra na Meta (decisão 42 do Rafael, 30/11/2026): janela clique→compra de 90 dias. O limite de
+# 7 dias da CAPI é entre `event_time` e o ENVIO (doc "Server Event Parameters"), não entre clique e
+# evento: compra de hoje com clique de 20 dias atrás é aceita. O pedido de R$ 500+ leva 20 dias na
+# mediana, e com 7 dias só 3 de 6 compras chegavam à Meta. Se a Meta ATRIBUI ao anúncio depois de
+# 7 dias do clique não está na documentação oficial: por isso é configurável.
+META_PURCHASE_WINDOW_DAYS = 90
 CLICK_TYPES = {"meta": ("ctwa_clid",), "google": ("gclid", "gbraid", "wbraid")}
 _PLATFORM_OF = {t: p for p, ts in CLICK_TYPES.items() for t in ts}
 
@@ -35,6 +41,19 @@ def backfill_window(days: int | None = None) -> timedelta:
 
 def dry_run_enabled() -> bool:
     return (os.getenv("CONVERSIONS_DRY_RUN") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def opportunity_enabled() -> bool:
+    """`CONVERSIONS_OPPORTUNITY_ENABLED` (padrão DESLIGADA): se a varredura gera o estágio
+    `opportunity` (`Oportunidade_Criada` no Google, `InitiateCheckout` na Meta).
+
+    Decisão P1 do Rafael (04/12/2026). Com a F8 todo orçamento move o card para "Proposta Enviada"
+    e o gatilho `trg_lead_events_deals_etapa` grava `etapa/proposta_enviada`, que é uma das duas
+    fontes da oportunidade (`sweep.opportunity_from`). Sem esta chave o evento, parado desde
+    11/09/2026, voltaria a sair a cada orçamento. A M1 reservou `Oportunidade_Criada` ao "lead bom"
+    marcado pelo vendedor: até essa marcação existir, nenhuma oportunidade sai. O card continua
+    andando; só o evento fica parado. Evento enviado não tem volta: por isso nasce desligada."""
+    return (os.getenv("CONVERSIONS_OPPORTUNITY_ENABLED") or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def age_bucket(age: timedelta) -> str:
@@ -109,8 +128,21 @@ def clicks_from_lead_fallback(lead: dict[str, Any], known: list[Click]) -> list[
     return out
 
 
-def attributed_click(clicks: list[Click], platform: str, event_at: datetime) -> Click | None:
-    window = WINDOW[platform]
+def click_window(platform: str, stage: str | None = None) -> timedelta:
+    """Janela clique→evento. Só a compra na Meta sai do padrão
+    (`CONVERSIONS_META_PURCHASE_WINDOW_DAYS`: padrão 90, limitado a 7..90; inválido → 90)."""
+    if platform == "meta" and stage == "purchase":
+        try:
+            dias = int((os.getenv("CONVERSIONS_META_PURCHASE_WINDOW_DAYS") or "").strip())
+        except ValueError:
+            dias = META_PURCHASE_WINDOW_DAYS
+        return timedelta(days=max(WINDOW["meta"].days, min(dias, MAX_BACKFILL_DAYS)))
+    return WINDOW[platform]
+
+
+def attributed_click(clicks: list[Click], platform: str, event_at: datetime,
+                     stage: str | None = None) -> Click | None:
+    window = click_window(platform, stage)
     cands = [c for c in clicks
              if c.platform == platform and c.click_at <= event_at and event_at - c.click_at <= window]
     return max(cands, key=lambda c: c.click_at) if cands else None
@@ -125,6 +157,90 @@ def qualified_handoff_ok(handoff: dict[str, Any] | None) -> bool:
         return False
     motivo = (handoff.get("motivo") or "").strip().lower()
     return not motivo.startswith(_MOTIVOS_EXCLUIDOS)
+
+
+# ── Segmento real e "qualificado" (decisões 22 e 42 do Rafael, 30/11/2026) ──────────────────
+
+# Rótulo do botão que o lead tocou → segmento. Reserva enquanto o repasse dos botões não grava
+# `leads.segmento` (correção da frente F2): desde 01/10/2026 o fluxo de botões deixava o segmento
+# nulo e 280 de 284 eventos saíram como "geral". Menu N0 do `valeria_registry` e os botões das
+# landing pages.
+ROTULO_SEGMENTO = {
+    "Pro meu negócio": "atacado",
+    "Quero revender café e tenho CNPJ": "atacado",
+    "Com a minha marca": "private_label",
+    "Quero criar minha marca e tenho CNPJ": "private_label",
+    "Já tenho minha marca e tenho CNPJ": "private_label",
+    "Pra consumo próprio": "consumo",
+    "Pra exportação": "exportacao",
+}
+_SEGMENTOS_REAIS = ("atacado", "private_label", "consumo", "exportacao")
+
+REGRA_REPASSE = "repasse"
+REGRA_DECISAO22 = "decisao22"
+
+def qualified_rule() -> str:
+    """`CONVERSIONS_QUALIFIED_RULE`: `repasse` (padrão, o comportamento de antes: todo repasse é
+    "qualificado") ou `decisao22` (só repasse com `metadata.handoff.qualificado_regra = true`). A
+    chave existe porque esse campo é gravado pelo fluxo de botões novo (frente F2): ligar `decisao22`
+    antes de ele estar em produção zeraria o evento de lead nas duas plataformas. Vale para Meta e
+    Google (decisão N57)."""
+    v = (os.getenv("CONVERSIONS_QUALIFIED_RULE") or "").strip().lower()
+    return REGRA_DECISAO22 if v == REGRA_DECISAO22 else REGRA_REPASSE
+
+
+def _seg(v: Any) -> str | None:
+    v = _txt(v).lower()
+    return v if v in _SEGMENTOS_REAIS else None
+
+
+def segmento_clicado(conteudos: list[str]) -> str | None:
+    """Segmento do PRIMEIRO botão de segmento tocado (`conteudos` em ordem cronológica)."""
+    for c in conteudos:
+        seg = ROTULO_SEGMENTO.get(_txt(c))
+        if seg:
+            return seg
+    return None
+
+
+def segmento_real(segmento_lead: str | None, lead: dict[str, Any], ramo: str | None = None,
+                  clicado: str | None = None) -> str | None:
+    """Segmento do lead para o sinal: o canônico (`leads.segmento`/`stage`); sem ele, o do
+    repasse, o ramo do fluxo de botões (`flow_state.ramo`) e, por fim, o botão tocado. Devolve
+    atacado | private_label | consumo | exportacao | None."""
+    md = lead.get("metadata") or {}
+    handoff = md.get("handoff") if isinstance(md.get("handoff"), dict) else {}
+    return _seg(segmento_lead) or _seg(handoff.get("segmento")) or _seg(ramo) or _seg(clicado)
+
+
+def qualificado_pela_regra(handoff: dict[str, Any] | None) -> bool:
+    """Repasse de lead QUALIFICADO pela decisão 22 (tipo de negócio, intenção de pedir R$ 500+, viu
+    preço e mínimo e disse que serve, deu prazo; CNPJ/MEI só na revenda de atacado: private label e
+    brinde não exigem, decisões 9 e N23).
+
+    Quem avalia a regra é o fluxo de botões (`button_flow/valeria_resumo.qualifica`, F2), que grava
+    o resultado no carimbo `leads.metadata.handoff.qualificado_regra` e no evento `repasse` (o
+    painel da F8 lê o evento). Aqui é só leitura: vale `True` explícito. Repasse da IA e repasse
+    antigo não têm o campo → não qualificado. "Pediu humano" sem fechar a regra vem `False`."""
+    return isinstance(handoff, dict) and handoff.get("qualificado_regra") is True
+
+
+def qualified_event_at(lead: dict[str, Any], segmento: str | None, rule: str | None = None) -> datetime | None:
+    """Hora do evento `qualified`, ou None se o lead não gera esse evento.
+
+    - `repasse` (padrão): a regra de produção (`qualified_handoff_ok`), na hora do repasse, para
+      QUALQUER segmento, consumo incluído. Decisão D4 do Rafael (04/12/2026): o evento de lead sai
+      exatamente como hoje; o corte do consumo que a F6 trazia foi removido (P2). O contrato está
+      em `tests/test_contrato_sinal_2026_12_05.py`;
+    - `decisao22` (chave aposentada pela D4 + M1; não ligar): além disso, o repasse precisa ter
+      `qualificado_regra = true` e o segmento ser atacado ou private label."""
+    handoff = (lead.get("metadata") or {}).get("handoff")
+    if not qualified_handoff_ok(handoff):
+        return None
+    if (rule or qualified_rule()) == REGRA_DECISAO22:
+        if segmento not in SEGMENTOS or not qualificado_pela_regra(handoff):
+            return None
+    return parse_ts(handoff.get("at"))
 
 
 def stage_allowed(stage: str, ja_era_cliente: bool | None) -> bool:

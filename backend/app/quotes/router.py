@@ -77,6 +77,7 @@ from app.bling.orders import (_dec, _money, build_installments, create_order,
 from app.bling.router import _load_lead, _products_by_id, _seller_id_for
 from app.bling import config
 from app.db.supabase import get_supabase
+from app.leads.card_comercial import card_para_orcamento, gravar_valor_do_orcamento
 from app.quotes.pdf import build_quote_pdf, formatar_endereco
 from app.quotes.proposals import (STATUS_SITUACAO, create_proposal,
                                   normalize_discount_input, normalize_freight,
@@ -480,9 +481,13 @@ async def create_quote_endpoint(body: QuoteIn):
         return JSONResponse({"error": "bling", "message": str(exc)}, status_code=502)
 
     # ---- daqui para baixo a proposta JA EXISTE no ERP ----
+    # F8 (decisao 45): a tela quase nunca manda `deal_id` (o orcamento nasce na
+    # conversa). Sem ele, 145 orcamentos de out-nov ficaram soltos do funil. O card
+    # e resolvido aqui: o aberto do lead nos funis do Joao, ou um novo em Proposta.
+    deal_id = await asyncio.to_thread(card_para_orcamento, body.lead_id, body.deal_id)
     linha = {
         "lead_id": body.lead_id,
-        "deal_id": body.deal_id,
+        "deal_id": deal_id,
         "conversation_id": body.conversation_id,
         "created_by": body.created_by,
         "quoted_at": body.quoted_at,
@@ -532,16 +537,20 @@ async def create_quote_endpoint(body: QuoteIn):
         logger.exception("[QUOTES] orcamento %s gravado, mas falhou ao gravar "
                          "os itens", quote_id)
 
-    if body.deal_id:
+    if deal_id:
         try:
-            await asyncio.to_thread(_move_deal_to_proposal, body.deal_id)
+            await asyncio.to_thread(_move_deal_to_proposal, deal_id)
         except Exception:
             logger.exception("[QUOTES] orcamento %s criado, mas falhou ao mover "
                              "o deal %s para Proposta Enviada", quote_id,
-                             body.deal_id)
+                             deal_id)
+        # O valor do card passa a ser o do orcamento: e o que da "valor em proposta"
+        # ao painel. Fail-soft dentro da funcao.
+        await asyncio.to_thread(gravar_valor_do_orcamento, deal_id, numeros["total"])
 
     return JSONResponse({
         "id": quote_id,
+        "deal_id": deal_id,
         "bling_proposal_id": criada["bling_proposal_id"],
         "bling_proposal_number": criada["bling_proposal_number"],
         "total": float(numeros["total"]),
@@ -607,10 +616,14 @@ async def update_quote_endpoint(quote_id: str, body: QuoteIn):
     except BlingError as exc:
         return JSONResponse({"error": "bling", "message": str(exc)}, status_code=502)
 
+    # F8 (decisao 45): a tela edita sem mandar `deal_id`; gravar o None dela
+    # apagaria o vinculo feito na criacao.
+    deal_id = body.deal_id or quote.get("deal_id")
+
     try:
         await asyncio.to_thread(_update_quote, quote_id, {
             "lead_id": body.lead_id,
-            "deal_id": body.deal_id,
+            "deal_id": deal_id,
             "quoted_at": body.quoted_at,
             "bling_contact_id": resolucao.contact_id,
             "subtotal": float(numeros["subtotal"]),
@@ -641,6 +654,8 @@ async def update_quote_endpoint(quote_id: str, body: QuoteIn):
     except Exception:
         logger.exception("[QUOTES] orcamento %s atualizado, mas falhou ao "
                          "regravar os itens", quote_id)
+
+    await asyncio.to_thread(gravar_valor_do_orcamento, deal_id, numeros["total"])
 
     return JSONResponse({"id": quote_id, "total": float(numeros["total"])},
                         status_code=200)

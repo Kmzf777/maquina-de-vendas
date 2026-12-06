@@ -80,7 +80,8 @@ def test_repasse_antes_do_clique_nao_tem_clique_atribuido():
     assert rows == []
 
 
-def test_oportunidade_e_venda():
+def test_oportunidade_e_venda(monkeypatch):
+    monkeypatch.setenv("CONVERSIONS_OPPORTUNITY_ENABLED", "true")
     sales = [{"id": "S1", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=1)).isoformat(), "value": 180, "status": "registrada"},
              {"id": "S2", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=1)).isoformat(), "value": 99, "status": "cancelada"}]
     rows = build_candidates(lead=_lead(), entradas=ENTRADAS, sales=sales,
@@ -145,13 +146,178 @@ def test_venda_cancelada_com_caixa_diferente_tambem_sai():
     assert rows == []
 
 
-def test_venda_fora_da_janela_meta_nao_entra_mas_google_entra():
+def test_venda_10_dias_depois_do_clique_entra_na_meta_e_no_google(monkeypatch):
+    # Decisão 42 (30/11/2026): compra com janela de 90 dias do clique também na Meta. O limite de
+    # 7 dias da CAPI é entre o evento e o ENVIO, não entre o clique e o evento.
+    monkeypatch.delenv("CONVERSIONS_META_PURCHASE_WINDOW_DAYS", raising=False)
     entradas = ENTRADAS + [{"occurred_at": CLICK.isoformat(), "metadata": {"gclid": "G1"}}]
     sales = [{"id": "S1", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=10)).isoformat(), "value": 500, "status": None}]
     rows = build_candidates(lead=_lead(), entradas=entradas, sales=sales, opportunity_at=None, values=VALUES,
                             now=CLICK + timedelta(days=11))
     assert "google:purchase:S1" in _keys(rows)
-    assert "meta:purchase:S1" not in _keys(rows)
+    assert "meta:purchase:S1" in _keys(rows)
+
+
+def test_janela_de_compra_da_meta_volta_a_7_dias_pelo_env(monkeypatch):
+    monkeypatch.setenv("CONVERSIONS_META_PURCHASE_WINDOW_DAYS", "7")
+    sales = [{"id": "S1", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=10)).isoformat(), "value": 500, "status": None}]
+    rows = build_candidates(lead=_lead(), entradas=ENTRADAS, sales=sales, opportunity_at=None, values=VALUES,
+                            now=CLICK + timedelta(days=11))
+    assert rows == []
+
+
+def test_compra_na_meta_alem_de_90_dias_do_clique_nao_entra(monkeypatch):
+    monkeypatch.delenv("CONVERSIONS_META_PURCHASE_WINDOW_DAYS", raising=False)
+    sales = [{"id": "S1", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=91)).isoformat(), "value": 500, "status": None}]
+    rows = build_candidates(lead=_lead(), entradas=ENTRADAS, sales=sales, opportunity_at=None, values=VALUES,
+                            now=CLICK + timedelta(days=92))
+    assert rows == []
+
+
+def test_compra_velha_demais_para_ENVIAR_a_meta_continua_fora(monkeypatch):
+    # A CAPI recusa event_time com mais de 7 dias: compra de 8 dias atrás não entra na fila da Meta,
+    # mesmo dentro da janela de 90 dias do clique.
+    monkeypatch.delenv("CONVERSIONS_META_PURCHASE_WINDOW_DAYS", raising=False)
+    sales = [{"id": "S1", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=10)).isoformat(), "value": 500, "status": None}]
+    rows = build_candidates(lead=_lead(), entradas=ENTRADAS, sales=sales, opportunity_at=None, values=VALUES,
+                            now=CLICK + timedelta(days=18, hours=1))
+    assert rows == []
+
+
+def test_qualificado_na_meta_continua_com_janela_de_7_dias(monkeypatch):
+    monkeypatch.delenv("CONVERSIONS_QUALIFIED_RULE", raising=False)
+    lead = _lead(metadata={"handoff": {"at": (CLICK + timedelta(days=10)).isoformat(), "motivo": "ok"}})
+    rows = build_candidates(lead=lead, entradas=ENTRADAS, sales=[], opportunity_at=None, values=VALUES,
+                            now=CLICK + timedelta(days=11))
+    assert rows == []
+
+
+# ── segmento real e regra de qualificado (decisões 22 e 42, 30/11/2026) ───────
+
+_H = {"at": (CLICK + timedelta(hours=1)).isoformat(),
+      "motivo": "bot de botões da ValerIA: lead pediu atendimento do vendedor", "segmento": None}
+_HQ = {**_H, "qualificado_regra": True, "pediu_humano": False}   # como a F2 grava (effects.py)
+
+
+def _cand(lead, **kw):
+    return build_candidates(lead=lead, entradas=ENTRADAS, sales=[], opportunity_at=None, values=VALUES, now=NOW, **kw)
+
+
+def test_segmento_do_botao_tocado_quando_o_lead_nao_tem_segmento(monkeypatch):
+    # Desde 01/10 o repasse dos botões deixa leads.segmento nulo: 280 de 284 eventos saíram "geral".
+    monkeypatch.delenv("CONVERSIONS_QUALIFIED_RULE", raising=False)
+    lead = _lead(stage="pending", segmento=None, metadata={"handoff": _H})
+    assert _cand(lead)[0]["segment"] == "geral"
+    assert _cand(lead, clicado="atacado")[0]["segment"] == "atacado"
+    assert _cand(lead, clicado="atacado")[0]["value"] == 80.0
+    assert _cand(lead, ramo="private_label", clicado="atacado")[0]["segment"] == "private_label"
+    assert _cand(lead, ramo="entrada", clicado="atacado")[0]["segment"] == "atacado"
+
+
+def test_leads_segmento_vence_o_botao(monkeypatch):
+    monkeypatch.delenv("CONVERSIONS_QUALIFIED_RULE", raising=False)
+    lead = _lead(stage="pending", segmento="private_label", metadata={"handoff": _H})
+    assert _cand(lead, clicado="atacado")[0]["segment"] == "private_label"
+
+
+def test_consumo_repassado_gera_o_evento_de_lead_como_em_producao(monkeypatch):
+    # D4 (04/12/2026): o evento de lead sai exatamente como hoje, consumo incluído. O corte que a
+    # F6 trazia foi removido (P2). Na regra aposentada `decisao22` o consumo segue fora.
+    monkeypatch.delenv("CONVERSIONS_QUALIFIED_RULE", raising=False)
+    lead = _lead(stage="pending", segmento=None, metadata={"handoff": _HQ})
+    assert _keys(_cand(lead, clicado="consumo")) == ["meta:qualified:C1"]
+    assert _keys(_cand(lead, clicado="consumo", regra="repasse")) == ["meta:qualified:C1"]
+    assert _keys(_cand(_lead(stage="pending", segmento="consumo", metadata={"handoff": _H}))) == ["meta:qualified:C1"]
+    assert _cand(lead, clicado="consumo", regra="decisao22") == []
+
+
+def test_compra_de_lead_de_consumo_continua_indo(monkeypatch):
+    sales = [{"id": "S1", "lead_id": "L1", "sold_at": (CLICK + timedelta(days=1)).isoformat(), "value": 180, "status": None}]
+    rows = build_candidates(lead=_lead(stage="pending", segmento="consumo", metadata={"handoff": _H}),
+                            entradas=ENTRADAS, sales=sales, opportunity_at=None, values=VALUES, now=NOW)
+    assert _keys(rows) == ["meta:purchase:S1", "meta:qualified:C1"]
+    assert {r["segment"] for r in rows} == {"geral"}
+
+
+def test_regra_decisao22_pediu_humano_sem_fechar_a_regra_nao_e_qualificado():
+    for h in (_H, {**_H, "qualificado_regra": False, "pediu_humano": True}, {**_H, "qualificado_regra": "true"}):
+        lead = _lead(stage="pending", segmento="atacado", metadata={"handoff": h})
+        assert _cand(lead, regra="decisao22") == [], h
+        assert len(_cand(lead, regra="repasse")) == 1
+
+
+def test_regra_decisao22_repasse_qualificado_vai_com_segmento_e_valor():
+    lead = _lead(stage="pending", segmento="atacado", metadata={"handoff": _HQ})
+    rows = _cand(lead, regra="decisao22")
+    assert _keys(rows) == ["meta:qualified:C1"]
+    assert rows[0]["event_at"] == _HQ["at"] and rows[0]["segment"] == "atacado" and rows[0]["value"] == 80.0
+
+
+def test_regra_decisao22_vale_para_o_google_tambem():
+    # Decisão N57: o Google segue a mesma regra de qualificado da Meta.
+    kw = dict(entradas=GENTRADAS, sales=[], opportunity_at=None, values=VALUES, now=NOW, regra="decisao22")
+    assert build_candidates(lead=_lead(ctwa_clid=None, segmento="atacado", metadata={"handoff": _H}), **kw) == []
+    rows = build_candidates(lead=_lead(ctwa_clid=None, segmento="atacado", metadata={"handoff": _HQ}), **kw)
+    assert _keys(rows) == ["google:qualified:G1"]
+
+
+def test_regra_decisao22_repasse_da_ia_sem_o_campo_nao_vai():
+    h = {"at": _H["at"], "motivo": "private label qualificado"}
+    assert _cand(_lead(stage="pending", segmento="private_label", metadata={"handoff": h}), regra="decisao22") == []
+
+
+def test_regra_decisao22_motivo_excluido_continua_barrando():
+    h = {**_HQ, "motivo": "IA temporariamente indisponível — atendimento encaminhado ao humano"}
+    assert _cand(_lead(stage="pending", segmento="atacado", metadata={"handoff": h}), regra="decisao22") == []
+
+
+def test_regra_decisao22_exige_segmento_b2b():
+    q = {"handoff": _HQ}
+    assert _cand(_lead(stage="pending", segmento=None, metadata=q), regra="decisao22") == []
+    assert _cand(_lead(stage="pending", segmento="exportacao", metadata=q), regra="decisao22") == []
+    assert len(_cand(_lead(stage="pending", segmento=None, metadata=q), clicado="atacado", regra="decisao22")) == 1
+    q2 = {"handoff": {**_HQ, "segmento": "private_label"}}
+    assert _cand(_lead(stage="pending", segmento=None, metadata=q2), regra="decisao22")[0]["segment"] == "private_label"
+
+
+def test_regra_vem_do_env_e_o_padrao_e_repasse(monkeypatch):
+    lead = _lead(stage="pending", segmento="atacado", metadata={"handoff": _H})
+    monkeypatch.delenv("CONVERSIONS_QUALIFIED_RULE", raising=False)
+    assert len(_cand(lead)) == 1
+    monkeypatch.setenv("CONVERSIONS_QUALIFIED_RULE", "decisao22")
+    assert _cand(lead) == []
+    monkeypatch.setenv("CONVERSIONS_QUALIFIED_RULE", "qualquer-coisa")
+    assert len(_cand(lead)) == 1
+
+
+def test_run_sweep_le_o_botao_tocado_e_o_ramo(monkeypatch):
+    monkeypatch.delenv("CONVERSIONS_QUALIFIED_RULE", raising=False)
+    ent = {"event_type": "entrada", "occurred_at": CLICK.isoformat()}
+    tables = {
+        "ad_conversion_values": [],
+        "lead_events": [{**ent, "lead_id": "L1", "metadata": {"ctwa_clid": "C1"}},
+                        {**ent, "lead_id": "L2", "metadata": {"ctwa_clid": "C2"}},
+                        {**ent, "lead_id": "L3", "metadata": {"ctwa_clid": "C3"}}],
+        "leads": [_lead(id="L1", stage="pending", ctwa_clid="C1", metadata={"handoff": _H}),
+                  _lead(id="L2", stage="pending", ctwa_clid="C2", metadata={"handoff": _H}),
+                  _lead(id="L3", stage="pending", ctwa_clid="C3", metadata={"handoff": _H})],
+        "sales": [], "quotes": [],
+        "conversations": [{"id": "c1", "lead_id": "L1", "flow_state": {"ramo": "private_label"}, "created_at": "2026-10-06"},
+                          {"id": "c2", "lead_id": "L2", "flow_state": {"ramo": "entrada"}, "created_at": "2026-10-06"},
+                          {"id": "c3", "lead_id": "L3", "flow_state": None, "created_at": "2026-10-06"}],
+        "messages": [{"id": "m1", "lead_id": "L2", "role": "user", "content": "Pro meu negócio", "created_at": "2026-10-06T10:00"},
+                     {"id": "m2", "lead_id": "L3", "role": "user", "content": "Pra consumo próprio", "created_at": "2026-10-06T10:00"},
+                     {"id": "m3", "lead_id": "L3", "role": "user", "content": "Pro meu negócio", "created_at": "2026-10-06T11:00"}],
+    }
+    upserts, log = [], []
+    monkeypatch.setattr(sweep_mod, "get_supabase", lambda: _fake_sb(tables, upserts, log))
+    sweep_mod.run_sweep(now=NOW)
+    seg = {r["lead_id"]: r["segment"] for rows, _kw in upserts for r in rows}
+    # L3 tocou primeiro em "consumo": o evento de lead sai (D4), com o segmento "geral".
+    assert seg == {"L1": "private_label", "L2": "atacado", "L3": "geral"}
+    # a busca de mensagens é por rótulo exato, só dos leads do bloco
+    filtros = [a for (t, attr, a, _k) in log if t == "messages" and attr == "in_"]
+    assert {a[0] for a in filtros} == {"lead_id", "content"}
 
 
 def test_ja_era_cliente_so_venda():
@@ -246,6 +412,57 @@ def test_horario_sem_fuso_nao_derruba_a_varredura():
     rows = build_candidates(lead=lead, entradas=ENTRADAS, sales=[], opportunity_at=None, values=VALUES, now=NOW)
     assert _keys(rows) == ["meta:qualified:C1"]
     assert _by_key(rows)["meta:qualified:C1"]["event_at"] == (CLICK + timedelta(hours=1)).isoformat()
+
+
+# ── evento de oportunidade atrás de chave (decisão P1 do Rafael, 04/12/2026) ──
+
+def _opp(monkeypatch, valor=None):
+    if valor is None:
+        monkeypatch.delenv("CONVERSIONS_OPPORTUNITY_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("CONVERSIONS_OPPORTUNITY_ENABLED", valor)
+    lead = _lead(metadata={"handoff": {"at": (CLICK + timedelta(hours=1)).isoformat(), "motivo": "ok"}})
+    return _keys(build_candidates(lead=lead, entradas=ENTRADAS, sales=[], opportunity_at=CLICK + timedelta(hours=20),
+                                  values=VALUES, now=NOW))
+
+
+def test_oportunidade_nao_sai_com_a_chave_no_padrao(monkeypatch):
+    # P1: o orçamento move o card para Proposta (F8), mas `Oportunidade_Criada` (Google) e
+    # `InitiateCheckout` (Meta) ficam reservados ao "lead bom" (M1). O evento de lead não muda.
+    assert _opp(monkeypatch) == ["meta:qualified:C1"]
+
+
+def test_oportunidade_so_sai_com_a_chave_ligada(monkeypatch):
+    for desligado in ("", "false", "off", "0", "nao"):
+        assert _opp(monkeypatch, desligado) == ["meta:qualified:C1"], desligado
+    for ligado in ("true", "1", "on", "YES"):
+        assert _opp(monkeypatch, ligado) == ["meta:opportunity:C1", "meta:qualified:C1"], ligado
+
+
+def _tabelas_orcamento_que_moveu_o_card():
+    ent = {"event_type": "entrada", "occurred_at": CLICK.isoformat(), "lead_id": "L1", "metadata": {"ctwa_clid": "C1"}}
+    etapa = {"event_type": "etapa", "occurred_at": (CLICK + timedelta(hours=3)).isoformat(), "lead_id": "L1",
+             "metadata": {"para_key": "proposta_enviada", "deal_id": "D1"}}
+    return {"ad_conversion_values": [], "lead_events": [ent, etapa], "leads": [_lead(stage="pending")], "sales": [],
+            "quotes": [{"id": "Q1", "lead_id": "L1", "status": "enviado", "quoted_at": "2026-10-07",
+                        "created_at": (CLICK + timedelta(hours=3)).isoformat()}],
+            "conversations": [], "messages": []}
+
+
+def test_run_sweep_orcamento_que_moveu_o_card_nao_enfileira_oportunidade(monkeypatch):
+    monkeypatch.delenv("CONVERSIONS_OPPORTUNITY_ENABLED", raising=False)
+    upserts, log = [], []
+    monkeypatch.setattr(sweep_mod, "get_supabase", lambda: _fake_sb(_tabelas_orcamento_que_moveu_o_card(), upserts, log))
+    sweep_mod.run_sweep(now=NOW)
+    assert [r["dedupe_key"] for rows, _kw in upserts for r in rows] == []
+
+
+def test_run_sweep_com_a_chave_ligada_enfileira_a_oportunidade(monkeypatch):
+    monkeypatch.setenv("CONVERSIONS_OPPORTUNITY_ENABLED", "true")
+    upserts, log = [], []
+    monkeypatch.setattr(sweep_mod, "get_supabase", lambda: _fake_sb(_tabelas_orcamento_que_moveu_o_card(), upserts, log))
+    sweep_mod.run_sweep(now=NOW)
+    assert [r["dedupe_key"] for rows, _kw in upserts for r in rows] == ["meta:opportunity:C1"]
 
 
 # ── opportunity_from ────────────────────────────────────────────────────────

@@ -329,7 +329,7 @@ export function BlingOrderForm({
       .then((d) => {
         if (!vivo) return;
         const lista: BlingProduct[] = (Array.isArray(d?.data) ? d.data : []).filter(
-          (p: BlingProduct) => ehKitDegustacao(p.nome),
+          (p: BlingProduct) => ehKitDegustacao(p),
         );
         setKits(lista);
         setConhecidos((antes) => {
@@ -424,8 +424,8 @@ export function BlingOrderForm({
   // Com busca digitada, só reordena o que a busca trouxe (kits primeiro); sem
   // busca, os kits buscados à parte entram no topo da página inicial.
   const visiveis = busca.trim() ? kitsPrimeiro(resultados) : comKitsNoTopo(kits, resultados);
-  const grupoKits = visiveis.filter((p) => ehKitDegustacao(p.nome));
-  const demais = visiveis.filter((p) => !ehKitDegustacao(p.nome));
+  const grupoKits = visiveis.filter((p) => ehKitDegustacao(p));
+  const demais = visiveis.filter((p) => !ehKitDegustacao(p));
   const semParcela = result.total > 0 && result.installments.length === 0;
 
   /**
@@ -464,20 +464,33 @@ export function BlingOrderForm({
   };
 
   /** Uma opção do seletor de produto da linha `i`. */
-  const opcaoDeProduto = (p: BlingProduct, i: number, linha: OrderLine) => (
+  const opcaoDeProduto = (p: BlingProduct, i: number, linha: OrderLine) => {
+    // E4 (05/12/2026): o kit degustação tem marca visual, além de vir primeiro.
+    const kit = ehKitDegustacao(p);
+    return (
     <button
       key={p.id}
       type="button"
+      data-kit={kit ? "true" : undefined}
       onClick={() => {
         // `visiveis`, não `resultados`: o kit pode ter vindo só da busca de kits.
         setLinhas((atuais) => applyProduct(atuais, i, p.id, visiveis));
         setAberta(null);
         setBusca("");
       }}
-      className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[#f4f2ee]"
+      className={`flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left ${
+        kit
+          ? "border-l-[3px] border-[#b7791f] bg-[#fdf6e3] hover:bg-[#f8ecc8]"
+          : "hover:bg-[#f4f2ee]"
+      }`}
     >
       <span className="min-w-0">
-        <span className="block whitespace-normal break-words text-[13px] leading-snug text-[#111111]">{p.nome}</span>
+        {kit && (
+          <span className="mb-0.5 inline-block rounded-full bg-[#b7791f] px-1.5 py-[1px] text-[10px] font-medium uppercase tracking-[0.4px] text-white">
+            Kit degustação
+          </span>
+        )}
+        <span className={`block whitespace-normal break-words text-[13px] leading-snug text-[#111111] ${kit ? "font-medium" : ""}`}>{p.nome}</span>
         <span className="block text-[11px] text-[#7b7b78]">
           {p.codigo ?? "sem SKU"}
           {p.preco != null && ` · R$ ${brl(p.preco)}`}
@@ -486,7 +499,8 @@ export function BlingOrderForm({
       </span>
       {linha.blingProductId === p.id && <CheckIcon className="mt-0.5 size-4 shrink-0" />}
     </button>
-  );
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -608,8 +622,8 @@ export function BlingOrderForm({
                         </div>
                       )}
                       {grupoKits.length > 0 && (
-                        <div className="px-2 pt-1.5 pb-1 text-[10px] uppercase tracking-[0.6px] text-[#7b7b78]">
-                          Kits
+                        <div className="px-2 pt-1.5 pb-1 text-[10px] font-medium uppercase tracking-[0.6px] text-[#8a5a12]">
+                          Kits degustação
                         </div>
                       )}
                       {grupoKits.map((p) => opcaoDeProduto(p, i, linha))}

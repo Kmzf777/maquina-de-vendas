@@ -46,6 +46,8 @@ if PYDANTIC_V2:
         buffer_base_timeout: int = 15
         buffer_extend_timeout: int = 5
         buffer_max_timeout: int = 60
+        # Espera do buffer quando o inbound é clique de botão (F2, 30/11/2026).
+        buffer_click_timeout: int = 2
         # Modelo Gemini usado para transcrição de áudio (via generateContent, NÃO
         # /audio/transcriptions — esse endpoint OpenAI-compat não existe no Gemini).
         transcription_model: str = "gemini-2.5-flash-lite"
@@ -94,6 +96,8 @@ else:
         buffer_base_timeout: int = 15
         buffer_extend_timeout: int = 5
         buffer_max_timeout: int = 60
+        # Espera do buffer quando o inbound é clique de botão (F2, 30/11/2026).
+        buffer_click_timeout: int = 2
         # Modelo Gemini usado para transcrição de áudio (via generateContent, NÃO
         # /audio/transcriptions — esse endpoint OpenAI-compat não existe no Gemini).
         transcription_model: str = "gemini-2.5-flash-lite"

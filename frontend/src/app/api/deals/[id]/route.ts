@@ -3,7 +3,7 @@ import { getServiceSupabase } from "@/lib/supabase/api";
 import { assertCanWriteDealsInPipeline, getAllowedPipelineIds } from "@/lib/supabase/pipeline-access";
 import { resolveEffectivePipelineId } from "@/lib/deal-patch-guard";
 import { FK_VIOLATION, validarVendedorId } from "@/lib/vendedor-id";
-import { isLostStage, validateLostReasonPatch } from "@/lib/lost-reason";
+import { isLostStage, lostReasonRequiredError, validateLostReasonPatch } from "@/lib/lost-reason";
 
 export async function GET(
   _request: NextRequest,
@@ -44,7 +44,8 @@ export async function PATCH(
   const body = await request.json();
   const supabase = await getServiceSupabase();
 
-  // F4: motivo estruturado. Ausente é aceito (o lote ainda move sem modal); fora da lista, não.
+  // F4: motivo estruturado; fora da lista, não. Ausente só é aceito quando o card NÃO está
+  // entrando numa etapa de perda (F8, mais abaixo, depois de resolver a etapa de destino).
   const lostError = validateLostReasonPatch(body);
   if (lostError) return NextResponse.json({ error: lostError }, { status: 400 });
 
@@ -98,6 +99,11 @@ export async function PATCH(
         { status: 422 }
       );
     }
+
+    // F8 (decisão 47): entrar numa etapa de perda exige o motivo, venha de onde vier
+    // (card, lote, conversa). Antes do update: nada é gravado sem ele.
+    const semMotivo = lostReasonRequiredError(stage, body.stage_id, oldStageId, body);
+    if (semMotivo) return NextResponse.json({ error: semMotivo }, { status: 400 });
 
     newStageKey = stage?.key ?? null;
     if (stage?.key === "fechado_ganho" || isLostStage(stage)) {

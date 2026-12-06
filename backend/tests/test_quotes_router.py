@@ -123,6 +123,14 @@ def db(monkeypatch):
     monkeypatch.setattr(qr, "_update_quote", _update)
     monkeypatch.setattr(qr, "_replace_quote_items", _replace)
     monkeypatch.setattr(qr, "_move_deal_to_proposal", _move)
+    # F8 (decisao 45): o card do orcamento. Por padrao devolve o que a tela mandou;
+    # os testes do vinculo trocam `estado["card_do_lead"]`.
+    estado["card_do_lead"] = None
+    estado["valores"] = []
+    monkeypatch.setattr(qr, "card_para_orcamento",
+                        lambda lead_id, deal_id=None: deal_id or estado["card_do_lead"])
+    monkeypatch.setattr(qr, "gravar_valor_do_orcamento",
+                        lambda deal_id, total: estado["valores"].append((deal_id, float(total))))
 
     async def fake_resolve(lead, account):
         # `account` SEM default de proposito (mesma razao de
@@ -327,6 +335,35 @@ async def test_criar_move_o_deal_para_proposta_enviada(db):
     como "em contato" um cliente que já recebeu proposta."""
     await qr.create_quote_endpoint(corpo())
     assert db["deal"] == ["D1"]
+
+
+async def test_criar_sem_deal_id_vincula_o_card_do_lead_e_grava_o_valor(db):
+    """F8 (decisao 45): a tela cria o orcamento pela conversa, sem `deal_id`. De out a
+    nov/2026 foram 145 orcamentos (R$ 289 mil) sem card nenhum. O backend acha o card."""
+    db["card_do_lead"] = "D-JOAO"
+    resp = await qr.create_quote_endpoint(corpo(deal_id=None))
+    assert resp.status_code == 201
+    assert db["inserted"]["deal_id"] == "D-JOAO"
+    assert db["deal"] == ["D-JOAO"]
+    assert db["valores"] == [("D-JOAO", 100.0)]
+    assert json.loads(resp.body)["deal_id"] == "D-JOAO"
+
+
+async def test_criar_sem_card_nenhum_segue_sem_mover_nada(db):
+    resp = await qr.create_quote_endpoint(corpo(deal_id=None))
+    assert resp.status_code == 201
+    assert db["inserted"]["deal_id"] is None
+    assert db["deal"] == [] and db["valores"] == []
+
+
+async def test_editar_sem_deal_id_nao_apaga_o_vinculo(db, monkeypatch):
+    """A edicao tambem vem sem `deal_id`: gravar o None da tela soltaria o orcamento
+    do card que a criacao vinculou."""
+    monkeypatch.setattr(qr, "_load_quote", lambda _id: dict(QUOTE_RASCUNHO))
+    await qr.update_quote_endpoint("Q1", corpo(deal_id=None))
+    (_qid, valores), = db["updates"]
+    assert valores["deal_id"] == "D1"
+    assert db["valores"] == [("D1", 100.0)]
 
 
 async def test_falha_ao_mover_o_deal_nao_derruba_o_orcamento(db, monkeypatch):
