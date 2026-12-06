@@ -176,3 +176,26 @@ def test_webhook_desvia_o_botao_do_blog_antes_do_lead(fake_redis, ligado):
     assert r.status_code == 200
     push.assert_not_called()
     registra.assert_not_called()
+
+
+# ── 1º teste real (06/12/2026): mensagens sem o nome do post confundiram, e a resposta ao modelo foi para a ValerIA ──
+
+async def test_resposta_ao_modelo_da_janela_vai_para_o_robo(fake_redis, ligado):
+    p = Provider()
+    m = janela.Mensageiro(fake_redis, p, ADMIN, "modelo_util", agora=lambda: AGORA)
+    await m.texto("prévia guardada")  # janela fechada: sai o modelo
+    assert await roteador.aguardando(fake_redis) == {"tipo": "pulso", "guia": None}
+    assert await roteador.capturar(fake_redis, msg("👍"))  # a resposta não vai para a ValerIA
+
+
+def test_toda_mensagem_diz_qual_post():
+    from app.blog.whatsapp import msg_aceito, nome_do_post
+    em = G.copiar(tipo="em_alta", tema="em-alta", assunto="Alta do cold brew caseiro", videos=[])
+    rc = G.copiar(tipo="receita", tema="receitas", assunto="Affogato", videos=[])
+    assert nome_do_post(G) == "o guia “Colheita na fazenda em Pratinha”" or "guia" in nome_do_post(G)
+    assert "post em alta" in nome_do_post(em) and "Alta do cold brew caseiro" in nome_do_post(em)
+    assert "receita" in nome_do_post(rc) and "Affogato" in nome_do_post(rc)
+    assert "transcrever" in msg_aceito(G) and "transcrever" not in msg_aceito(em)
+    assert "Alta do cold brew caseiro" in msg_aceito(em)
+    corpo, _ = msg_esboco(em.copiar(estado="esboco"))
+    assert "post em alta" in corpo
