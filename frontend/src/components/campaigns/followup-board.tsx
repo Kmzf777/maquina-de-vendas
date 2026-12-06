@@ -57,11 +57,33 @@ type JoaoAjustes = {
   teto_diario_disparos_codigo: number;
   adiamento_estoque_dias: number;
   adiamento_estoque_dias_codigo: number;
+  /** S3b (05/12/2026): o backend novo manda mais chaves, cada uma com `<chave>_codigo`,
+   * e diz o tipo de cada uma em `_tipos` ("booleano" = interruptor). Backend antigo
+   * não manda nenhuma delas, e a tela mostra só as duas de sempre. */
+  _tipos?: Record<string, string>;
+  [chave: string]: number | Record<string, unknown> | undefined;
 };
 
-/** As duas chaves editáveis — e a ÚNICA lista delas no frontend. */
-const CHAVES_DE_AJUSTE = ["teto_diario_disparos", "adiamento_estoque_dias"] as const;
+/** As chaves editáveis, na ordem em que aparecem — e a ÚNICA lista delas no frontend.
+ * Só é desenhada a chave que o payload TROUXE: chave que o backend não conhece não
+ * vira campo que grava e ninguém lê. */
+const CHAVES_DE_AJUSTE = [
+  "teto_diario_disparos",
+  "teto_diario_ligado",
+  "adiamento_estoque_dias",
+  "terceiro_toque",
+  "base_fria_dias",
+  "abertura_automatica",
+  "abertura_piloto_por_dia",
+  "abertura_hora_inicio",
+  "abertura_hora_fim",
+  "em_atencao_para_perdido",
+  "em_atencao_dias",
+] as const;
 type ChaveDeAjuste = (typeof CHAVES_DE_AJUSTE)[number];
+
+/** A ordem em que as cadências disputam o teto do dia (`service.ORDEM_DA_FILA`). */
+const ORDEM_DA_FILA = "pós-kit, proposta, em conversa, novo, reposição";
 
 /** O rótulo e a explicação de cada ajuste. Texto de interface — nenhum NÚMERO mora
  * aqui: o valor e o padrão vêm os dois do payload. */
@@ -73,6 +95,42 @@ const AJUSTE_ROTULOS: Record<ChaveDeAjuste, { rotulo: string; ajuda: string }> =
   adiamento_estoque_dias: {
     rotulo: 'Espera do botão "Ainda tenho estoque" (dias)',
     ajuda: "quanto a esteira adia quando o lead diz que ainda tem estoque",
+  },
+  teto_diario_ligado: {
+    rotulo: "Teto diário ligado",
+    ajuda: "desligado = sem teto; o número fica guardado para religar",
+  },
+  terceiro_toque: {
+    rotulo: "3º toque da prospecção (despedida)",
+    ajuda: "só ligar depois de medir a janela gratuita do anúncio",
+  },
+  base_fria_dias: {
+    rotulo: "Base fria (dias sem mensagem)",
+    ajuda: "card parado há mais que isso não entra na prospecção",
+  },
+  abertura_automatica: {
+    rotulo: "Abertura automática do João",
+    ajuda: "de 1 a 5 minutos depois do repasse",
+  },
+  abertura_piloto_por_dia: {
+    rotulo: "Aberturas por dia no piloto",
+    ajuda: "passou disso, o repasse usa a mensagem antiga",
+  },
+  abertura_hora_inicio: {
+    rotulo: "Abertura a partir das (hora)",
+    ajuda: "todos os dias; antes disso espera esta hora",
+  },
+  abertura_hora_fim: {
+    rotulo: "Abertura até as (hora)",
+    ajuda: "depois disso sai no dia seguinte",
+  },
+  em_atencao_para_perdido: {
+    rotulo: '"Em atenção" vira Perdido sozinho',
+    ajuda: "só os cards que a cadência nova moveu",
+  },
+  em_atencao_dias: {
+    rotulo: 'Dias em "Em atenção" até virar Perdido',
+    ajuda: "sem resposta: motivo automático; com conversa: alerta para marcar",
   },
 };
 
@@ -520,8 +578,15 @@ function AjustesDoMotor({ ajustes: iniciais }: { ajustes: JoaoAjustes }) {
 
   useEffect(() => setAjustes(iniciais), [iniciais]);
 
+  const numero = (valor: unknown): number | null =>
+    typeof valor === "number" ? valor : null;
   const efetivo = (chave: ChaveDeAjuste): number | null =>
-    chave in rascunho ? (rascunho[chave] ?? null) : ajustes[chave];
+    chave in rascunho ? (rascunho[chave] ?? null) : numero(ajustes[chave]);
+  // Só o que o payload trouxe: backend antigo manda duas chaves e a caixa fica como era.
+  const visiveis = CHAVES_DE_AJUSTE.filter((chave) => numero(ajustes[chave]) !== null);
+  const ehInterruptor = (chave: ChaveDeAjuste) => ajustes._tipos?.[chave] === "booleano";
+  const temFila = visiveis.includes("teto_diario_ligado");
+  const semTeto = temFila && efetivo("teto_diario_ligado") === 0;
 
   const editar = (chave: ChaveDeAjuste, valor: number | null) => {
     setProblemas(null);
@@ -576,8 +641,25 @@ function AjustesDoMotor({ ajustes: iniciais }: { ajustes: JoaoAjustes }) {
         </span>
       </p>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mt-2">
-        {CHAVES_DE_AJUSTE.map((chave) => {
-          const padrao = ajustes[`${chave}_codigo` as const];
+        {visiveis.map((chave) => {
+          const padrao = numero(ajustes[`${chave}_codigo`]);
+          if (ehInterruptor(chave)) {
+            return (
+              <label key={chave} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label={AJUSTE_ROTULOS[chave].rotulo}
+                  checked={efetivo(chave) === 1}
+                  onChange={(e) => editar(chave, e.target.checked ? 1 : 0)}
+                />
+                <span className={ROTULO_CAMPO}>{AJUSTE_ROTULOS[chave].rotulo}</span>
+                <span className="text-[11px] text-[#7b7b78]">
+                  padrão {padrao === 1 ? "ligado" : "desligado"} · {AJUSTE_ROTULOS[chave].ajuda}
+                </span>
+              </label>
+            );
+          }
           return (
             <div key={chave} className="flex items-center gap-2">
               <span className={ROTULO_CAMPO}>{AJUSTE_ROTULOS[chave].rotulo}</span>
@@ -586,7 +668,7 @@ function AjustesDoMotor({ ajustes: iniciais }: { ajustes: JoaoAjustes }) {
                 min={1}
                 aria-label={AJUSTE_ROTULOS[chave].rotulo}
                 value={efetivo(chave) ?? ""}
-                placeholder={String(padrao)}
+                placeholder={String(padrao ?? "")}
                 onChange={(e) => editar(chave, numeroOuNulo(e.target.value))}
                 className={`${CAMPO} w-[84px]`}
               />
@@ -597,6 +679,18 @@ function AjustesDoMotor({ ajustes: iniciais }: { ajustes: JoaoAjustes }) {
           );
         })}
       </div>
+
+      {temFila && (
+        <p className="mt-3 text-[12px] text-[#111111]">
+          {semTeto ? (
+            <strong>SEM TETO: nenhum disparo é segurado. </strong>
+          ) : (
+            <>Todo disparo automático passa pela fila: o que não cabe no teto de hoje espera amanhã. </>
+          )}
+          Quando o teto aperta, entram nesta ordem: {ORDEM_DA_FILA}. A abertura do repasse
+          conta no teto, mas nunca é segurada.
+        </p>
+      )}
 
       {problemas && problemas.length > 0 && (
         <div
