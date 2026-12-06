@@ -102,7 +102,7 @@ def test_atacado_mostra_preco_minimo_e_frete_na_segunda_tela(dez):
 def test_menu_ganha_brinde_e_humano_a_um_toque(dez):
     menu = {b.id: b.destino for b in dez["N0"].botoes}
     # N38: quem pede gente no menu passa antes pela tela de preço (dois toques).
-    assert menu["brinde"] == "B1" and menu["pessoa"] == "NH"
+    assert menu["brinde"] == "B0" and menu["pessoa"] == "NH"
     assert dez["N0"].tela == "lista"
     nh = dez["NH"]
     assert {b.id: b.destino for b in nh.botoes} == {"falar_joao": "T_HANDOFF",
@@ -112,12 +112,7 @@ def test_menu_ganha_brinde_e_humano_a_um_toque(dez):
     assert {b.id: b.destino for b in dez["C1"].botoes}["duvida"] == "NH"
 
 
-def test_brinde_nao_pergunta_cnpj_e_termina_no_joao(dez):
-    caminho = ["B1", "B2", "B3"]
-    assert all(dez[n].ramo == "atacado" for n in caminho)
-    assert all(b.destino != "NC" for n in caminho for b in dez[n].botoes)
-    assert {b.id: b.destino for b in dez["B3"].botoes}["sim"] == "T_HANDOFF"
-    assert "CPF" in dez["B1"].corpo
+# Brinde (A2, R4, E23): os casos estão em tests/test_crm_s4_brinde_2026_12_05.py.
 
 
 def test_private_label_mostra_preco_do_catalogo_e_lote_minimo(dez, monkeypatch):
@@ -151,7 +146,7 @@ def test_private_label_sem_catalogo_corta_a_linha_de_preco(dez, monkeypatch):
     ("C1", {"ramo": "consumo"}, "NH"),
     ("N1", {"ramo": "atacado"}, "NP"),
     ("P2", {"ramo": "private_label"}, "P4"),
-    ("B1", {"ramo": "atacado"}, "B3"),
+    ("B1", {"ramo": "private_label"}, "B3"),
     ("E2", {"ramo": "exportacao"}, None),                     # Arthur: sem preço a mostrar
     ("N5", {"ramo": "atacado"}, None),                        # já está vendo preço
     ("N3", {"ramo": "atacado", "respostas": [{"no": "NP", "id": "serve"}]}, None),
@@ -222,21 +217,6 @@ async def test_arvore_dez_atacado_passa_pela_tela_de_preco_e_qualifica(v1, monke
 
 
 @pytest.mark.asyncio
-async def test_arvore_dez_brinde_chega_ao_joao_como_atacado_sem_cnpj(v1, monkeypatch):
-    monkeypatch.setenv(arvore.CHAVE_ENV, "on")
-    t = v1
-    estado = await t("Pra brinde", payload="brinde", no="N0")
-    assert estado["node"] == "B1" and estado["ramo"] == "atacado"
-    await t("50 a 200", payload="ate200")
-    estado = await t("Próximos 15 dias", payload="dias15")
-    assert estado["node"] == "B3"
-    estado = await t("Sim, quero falar", payload="sim")
-    assert estado["node"] == "T_HANDOFF"
-    assert t.chamadas[-1]["ramo"] == "atacado"
-    assert t.estados[-1]["qualificado"] is True
-
-
-@pytest.mark.asyncio
 async def test_no_da_arvore_nova_segue_funcionando_se_a_chave_for_desligada(v1, monkeypatch):
     """Lead parado na NP quando a chave volta para off: a tela continua valendo para
     ele (senão cairia em T_HUMANO, que é mudo) e o clique segue o caminho declarado."""
@@ -298,7 +278,7 @@ def test_sem_prazo_com_data_ou_sem_cnpj_e_repassado_mas_nao_qualificado(falta):
 
 
 def test_brinde_qualifica_sem_cnpj():
-    r = _r(("B1", "ate200"), ("B2", "mes"), ("B3", "sim"))
+    r = _r(("B0", "canastra"), ("B1", "ate200"), ("B2", "mes"), ("B3", "sim"))
     assert resumo_lead.qualifica(r) is True
     # Contrato com a F6: no brinde e no private label a chave fica None (não se aplica).
     assert resumo_lead.criterios(r)["cnpj_ou_mei"] is None
