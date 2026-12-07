@@ -27,6 +27,7 @@ import { useCurrentRole } from "@/hooks/use-current-role";
 import { contarArquivados, pipelinesDoQuadro } from "@/lib/pipelines-quadro";
 import type { Deal, Pipeline } from "@/lib/types";
 import { dealMatchesSearch } from "@/lib/search";
+import { FilaDoDia } from "@/components/fila-do-dia/fila-do-dia";
 
 function DroppableColumn({
   id, title, dotColor, deals, onDealClick, selectionMode, selectedIds, onToggleAll,
@@ -203,7 +204,7 @@ function VendasPageInner() {
     const giveUp = () => {
       deepLinkDealId.current = null;
       deepLinkApplied.current = true;
-      router.replace("/vendas");
+      router.replace("/vendas?aba=quadro");
     };
 
     fetch(`/api/deals/${dealId}`)
@@ -223,7 +224,7 @@ function VendasPageInner() {
     if (match) {
       setSelectedDealId(match.id);
       deepLinkApplied.current = true;
-      router.replace("/vendas");
+      router.replace("/vendas?aba=quadro");
     }
   }, [deals, dealsLoading, router]);
 
@@ -578,10 +579,50 @@ function VendasPageInner() {
   );
 }
 
+/**
+ * Abas da tela "Funis de venda" (decisão H13 do Rafael): a fila do dia é a primeira; o quadro
+ * fica na aba ao lado. A aba vai na URL (`?aba=quadro`) para o F5 e o "voltar" não perderem o
+ * lugar. Link de busca com `deal_id` abre direto no quadro. O quadro só é montado (e só carrega
+ * os cards) quando a aba dele está aberta.
+ */
+function VendasComAbas() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const aba: "fila" | "quadro" =
+    searchParams.get("aba") === "quadro" || searchParams.has("deal_id") ? "quadro" : "fila";
+
+  const classe = (ativa: boolean) =>
+    ativa
+      ? "border-b-2 border-[#111111] text-[#111111] px-4 py-3 text-[14px]"
+      : "border-b-2 border-transparent text-[#7b7b78] px-4 py-3 text-[14px] hover:text-[#111111] transition-colors";
+
+  return (
+    <div className="flex flex-col h-full">
+      <div role="tablist" aria-label="Funis de venda" className="flex border-b border-[#dedbd6] bg-white px-2 md:px-6 flex-shrink-0">
+        <button role="tab" aria-selected={aba === "fila"} onClick={() => router.replace("/vendas")} className={classe(aba === "fila")}>
+          Fila do dia
+        </button>
+        <button role="tab" aria-selected={aba === "quadro"} onClick={() => router.replace("/vendas?aba=quadro")} className={classe(aba === "quadro")}>
+          Quadro
+        </button>
+      </div>
+      <div className="flex-1 min-h-0">
+        {aba === "fila" ? (
+          <div className="h-full overflow-auto bg-[#faf9f6]">
+            <FilaDoDia />
+          </div>
+        ) : (
+          <VendasPageInner />
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function VendasPage() {
   return (
     <Suspense>
-      <VendasPageInner />
+      <VendasComAbas />
     </Suspense>
   );
 }
