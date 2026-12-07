@@ -92,8 +92,11 @@ export function ChatHeader({
   // `@container`: o rótulo "Finalizar Conversa" segue a largura do CABEÇALHO,
   // não a da tela — com o painel de venda acoplado em /conversas o chat fica
   // estreito numa tela larga, e o rótulo espremia o nome do lead.
+  // S13 (H11): o nome tem largura mínima e os botões formam um grupo que desce para uma
+  // segunda linha quando não cabe; antes o nome encolhia até a inicial e o botão da Valéria
+  // ficava por cima da etiqueta do canal.
   return (
-    <div className="@container border-b border-[#dedbd6] bg-[#faf9f6] px-4 py-3 flex items-center gap-3 flex-shrink-0">
+    <div data-testid="cabecalho-conversa" className="@container border-b border-[#dedbd6] bg-[#faf9f6] px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2 flex-shrink-0">
       {/* Mobile back button */}
       {onBack && (
         <button
@@ -118,13 +121,14 @@ export function ChatHeader({
 
       {/* Name */}
       <div
-        className={`flex-1 min-w-0${onOpenContact ? " cursor-pointer" : ""}`}
+        className={`flex-1 min-w-[9rem]${onOpenContact ? " cursor-pointer" : ""}`}
         onClick={onOpenContact}
       >
         <h2 className="text-[#111111] font-medium text-[14px] truncate">{displayName}</h2>
         <AgentPersonaBadge conversation={conversation} />
       </div>
 
+      <div data-testid="cabecalho-acoes" className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 ml-auto">
       {/* Valéria IA button — hidden for human-only channels */}
       {conversation.channels?.mode !== "human" && (
         <button
@@ -267,6 +271,7 @@ export function ChatHeader({
                 )}
           </div>
         )}
+      </div>
       </div>
     </div>
   );

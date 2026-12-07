@@ -55,7 +55,7 @@ export function LeadBomButton({ marcado, por, em, ocupado, onAlternar }: LeadBom
           d="M11.48 3.5a.56.56 0 0 1 1.04 0l2.12 5.11a.56.56 0 0 0 .48.35l5.52.44c.5.04.7.66.32.99l-4.2 3.6a.56.56 0 0 0-.19.56l1.29 5.38a.56.56 0 0 1-.84.61l-4.73-2.88a.56.56 0 0 0-.58 0l-4.73 2.88a.56.56 0 0 1-.84-.6l1.29-5.39a.56.56 0 0 0-.18-.56l-4.2-3.6a.56.56 0 0 1 .32-.99l5.52-.44a.56.56 0 0 0 .47-.35L11.48 3.5Z"
         />
       </svg>
-      <span className="hidden @xl:inline">Lead bom</span>
+      <span>Lead bom</span>
     </button>
   );
 }
