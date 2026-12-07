@@ -47,7 +47,7 @@ describe("ChatHeader — chat estreito (S13)", () => {
     abrir();
     await screen.findByRole("button", { name: "Lead bom" });
     const nome = screen.getByText("Marcos da Padaria");
-    const cabecalho = nome.closest(".\@container")!;
+    const cabecalho = nome.closest("[data-testid='cabecalho-conversa']")!;
     expect(classes(cabecalho)).toContain("flex-wrap");
     // o bloco do nome não encolhe abaixo de uma largura legível
     expect(classes(nome.parentElement)).toContain("min-w-[9rem]");
