@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   avaliarCliente, cicloDoCliente, diasEntreDatas, grupoDoCliente, hojeEmSaoPaulo, montarAlertas,
-  CICLO_MINIMO_DIAS, CICLO_PADRAO, TETO_ABERTOS, type LinhaCiclo,
+  CICLO_MINIMO_DIAS, CICLO_PADRAO, type LinhaCiclo,
 } from "@/lib/alerta-ciclo";
 
 /**
  * Alerta de ciclo (decisões 34, 35, N21, N44, A4 e H50). O que este arquivo prova:
  *  - quem entra: recorrente (3+ pedidos), private label e Praça da Moça; atacado com 1 ou 2
  *    pedidos é da régua automática e NUNCA gera alerta (não pode duplicar);
- *  - o ciclo: mediana dos intervalos entre dias de pedido; sem 3 dias de pedido, o do segmento;
+ *  - o ciclo: mediana dos intervalos entre dias de pedido do cliente; com 1 dia só, o do segmento (H55);
  *  - cliente dentro do ciclo não gera alerta; além do ciclo gera UM só;
  *  - o alerta some sozinho com pedido novo, com contato do João, com "adiar" e com "perdido";
- *  - o João vê no máximo TETO_ABERTOS de uma vez, os de maior valor primeiro.
+ *  - o João vê todos os abertos de uma vez, os de maior valor primeiro (H54).
  */
 
 const HOJE = "2026-12-07";
@@ -82,13 +82,22 @@ describe("cicloDoCliente", () => {
     const d = [antes(10), antes(130), antes(50), antes(90)];
     expect(cicloDoCliente(linha({ dias_pedido: d })).dias).toBe(40);
   });
-  it("menos de 3 dias de pedido: ciclo do segmento (private label 36, atacado 42)", () => {
+  it("H55: 2 dias de pedido já dão ciclo do próprio cliente (o único intervalo)", () => {
+    expect(cicloDoCliente(linha({ eh_pdm: true, segmento: "atacado", n_pedidos: 2, dias_pedido: [antes(80), antes(5)] })))
+      .toEqual({ dias: 75, proprio: true });
+    expect(cicloDoCliente(linha({ segmento: "private_label", n_pedidos: 2, dias_pedido: [antes(50), antes(20)] })))
+      .toEqual({ dias: 30, proprio: true });
+    // 3 vendas em 2 dias: recorrente pela régua, ciclo pelo intervalo entre os 2 dias
+    expect(cicloDoCliente(linha({ n_pedidos: 3, dias_pedido: [antes(60), antes(5)] })))
+      .toEqual({ dias: 55, proprio: true });
+  });
+  it("H55: só 1 dia de pedido usa o ciclo do segmento (private label 36, atacado 42)", () => {
     expect(cicloDoCliente(linha({ segmento: "private_label", n_pedidos: 1, dias_pedido: [antes(5)] })))
       .toEqual({ dias: CICLO_PADRAO.private_label, proprio: false });
-    expect(cicloDoCliente(linha({ eh_pdm: true, segmento: "atacado", n_pedidos: 2, dias_pedido: [antes(80), antes(5)] })))
+    expect(cicloDoCliente(linha({ eh_pdm: true, n_pedidos: 1, dias_pedido: [antes(5)] })))
       .toEqual({ dias: CICLO_PADRAO.private_label, proprio: false });
-    // 3 vendas no mesmo par de dias: recorrente pela régua, mas sem 2 intervalos
-    expect(cicloDoCliente(linha({ n_pedidos: 3, dias_pedido: [antes(60), antes(5)] })))
+    // 3 vendas no mesmo dia: sem intervalo nenhum
+    expect(cicloDoCliente(linha({ n_pedidos: 3, dias_pedido: [antes(5)] })))
       .toEqual({ dias: CICLO_PADRAO.atacado, proprio: false });
   });
   it("ciclo nunca abaixo do mínimo (pedidos colados não viram alerta toda semana)", () => {
@@ -187,13 +196,12 @@ describe("montarAlertas", () => {
     );
     expect(r.abertos.map((i) => i.lead_id)).toEqual(["muito", "medio-velho", "medio-novo", "pouco"]);
   });
-  it(`no máximo ${TETO_ABERTOS} abertos de uma vez; o resto espera, contado`, () => {
-    const linhas = Array.from({ length: TETO_ABERTOS + 5 }, (_, i) => atrasado(`l${i}`, 1000 + i));
+  it("H54: todos os abertos de uma vez, sem teto, maior valor primeiro", () => {
+    const linhas = Array.from({ length: 48 }, (_, i) => atrasado(`l${i}`, 1000 + i));
     const r = montarAlertas(linhas, new Date(`${HOJE}T15:00:00Z`));
-    expect(r.abertos).toHaveLength(TETO_ABERTOS);
-    expect(r.na_espera).toBe(5);
-    expect(r.abertos[0].lead_id).toBe(`l${TETO_ABERTOS + 4}`);
-    expect(r.contagem.aberto).toBe(TETO_ABERTOS + 5);
+    expect(r.abertos).toHaveLength(48);
+    expect(r.abertos[0].lead_id).toBe("l47");
+    expect(r.contagem.aberto).toBe(48);
   });
   it("conta cada estado e ignora quem é da régua", () => {
     const r = montarAlertas([
