@@ -20,7 +20,7 @@ CORPO = "\n".join(l for l in SQL.splitlines() if not l.strip().startswith("--"))
 
 
 def test_so_acrescenta():
-    for proibido in ("drop ", "delete ", "truncate ", "alter table public.deals",
+    for proibido in ("drop ", "delete from", "truncate ", "alter table public.deals",
                      "alter table public.leads"):
         assert proibido not in CORPO, proibido
     assert not re.search(r"update\s+(public\.)?\w+\s+set", CORPO)

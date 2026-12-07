@@ -183,7 +183,7 @@ def test_gravar_perda_fail_soft():
 
 # ── NPS ─────────────────────────────────────────────────────────────────────
 def _nps(**extra):
-    return _aberta(tipo="nps", no_atual=g.NO_NOTA, **extra)
+    return _aberta(**{"tipo": "nps", "no_atual": g.NO_NOTA, **extra})
 
 
 def test_nota_alta_fecha():
