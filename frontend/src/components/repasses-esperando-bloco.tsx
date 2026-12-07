@@ -13,18 +13,39 @@ import { abrirListaDeEsperando, useRepassesEsperando } from "@/lib/repasses-stor
  * abas; diz numa linha o que é; e a lista abre dentro do próprio bloco, sem cobrir nada.
  *
  * Só lê a lista que o pop-up do shell publica (`repasses-store`): não consulta nada.
+ *
+ * H10 (07/12/2026): o mesmo bloco vai também no Dashboard (`variante="painel"`, sem a margem
+ * lateral da coluna). Aberto num lugar, abre no outro: o estado é um só.
  */
-export function RepassesEsperandoBloco() {
-  const { esperando, agoraMs, aberta } = useRepassesEsperando();
-  if (esperando.length === 0) return null;
-  return <Bloco esperando={esperando} agoraMs={agoraMs} aberta={aberta} />;
+export interface AtalhoDoBloco {
+  rotulo: string;
+  href: string;
 }
 
-function Bloco({ esperando, agoraMs, aberta }: { esperando: RepassePendente[]; agoraMs: number; aberta: boolean }) {
+interface Props {
+  /** "coluna": dentro da lista de conversas. "painel": numa página larga (Dashboard). */
+  variante?: "coluna" | "painel";
+  /**
+   * Link no pé do bloco. Previsto para "Abrir a fila do dia" quando a fila existir; hoje
+   * ninguém passa, e sem ele o bloco não desenha link nenhum.
+   */
+  atalho?: AtalhoDoBloco;
+}
+
+export function RepassesEsperandoBloco({ variante = "coluna", atalho }: Props = {}) {
+  const { esperando, agoraMs, aberta } = useRepassesEsperando();
+  if (esperando.length === 0) return null;
+  return <Bloco esperando={esperando} agoraMs={agoraMs} aberta={aberta} variante={variante} atalho={atalho} />;
+}
+
+function Bloco({
+  esperando, agoraMs, aberta, variante, atalho,
+}: { esperando: RepassePendente[]; agoraMs: number; aberta: boolean } & Required<Pick<Props, "variante">> & Pick<Props, "atalho">) {
   const router = useRouter();
+  const margem = variante === "coluna" ? "mx-3 mb-2 " : "";
 
   return (
-    <section className="mx-3 mb-2 rounded-[6px] border border-[#dedbd6] bg-white">
+    <section className={`${margem}rounded-[6px] border border-[#dedbd6] bg-white`}>
       <button
         type="button"
         aria-expanded={aberta}
@@ -72,6 +93,15 @@ function Bloco({ esperando, agoraMs, aberta }: { esperando: RepassePendente[]; a
             </li>
           ))}
         </ul>
+      )}
+
+      {atalho && (
+        <a
+          href={atalho.href}
+          className="block border-t border-[#dedbd6] px-3 py-2 text-[12px] font-medium text-[#111111] hover:bg-[#f0ede8]"
+        >
+          {atalho.rotulo}
+        </a>
       )}
     </section>
   );

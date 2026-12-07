@@ -15,6 +15,7 @@ import { SlaTable } from "@/components/dashboard/sla-table";
 import { OverdueLeadsSection } from "@/components/dashboard/overdue-leads-section";
 import { OnlineUsersSection } from "@/components/dashboard/online-users-section";
 import { ConversionsSection } from "@/components/dashboard/conversions-section";
+import { AvisosDoTopo } from "@/components/dashboard/avisos-do-topo";
 import { fmtDuration, fmtInt, fmtPct } from "@/components/dashboard/format";
 import { dualFromUsd, type FxRate } from "@/components/dashboard/currency";
 import type {
@@ -286,6 +287,8 @@ export default function DashboardPage() {
 
         {/* Main content */}
         <div className="px-4 md:px-8 py-4 md:py-8 overflow-auto flex-1 bg-[#faf9f6]">
+          <AvisosDoTopo />
+
           {/* Linha 1 — O motor hoje */}
           <div className="mb-8">
             <SectionLabel>O motor hoje</SectionLabel>
