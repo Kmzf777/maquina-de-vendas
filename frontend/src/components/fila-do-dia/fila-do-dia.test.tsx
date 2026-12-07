@@ -7,6 +7,7 @@ import { FilaDoDiaLista } from "@/components/fila-do-dia/fila-do-dia";
 import { linhaDoMotivo, telefoneLegivel, telefoneParaDiscar } from "@/components/fila-do-dia/texto";
 import type { FilaDoDia } from "@/lib/fila-do-dia-leitura";
 import type { ItemFila } from "@/lib/fila-do-dia";
+import { rotuloMotivo } from "@/lib/repasse-popup";
 
 afterEach(cleanup);
 
@@ -48,7 +49,8 @@ describe("texto dos itens", () => {
       item({ lead_id: "a", grupo: "repasse_novo", acao: "abrir_conversa", repasse_motivo: "pediu_vendedor" }),
       AGORA,
     );
-    expect(texto).toBe("pediu vendedor · há 2 h");
+    // O rótulo do motivo é o mesmo do aviso de repasse (lib/repasse-popup), para as duas telas falarem igual.
+    expect(texto).toBe(`${rotuloMotivo("pediu_vendedor", false)} · há 2 h`);
   });
 
   it("proposta: valor, número do orçamento e idade", () => {
