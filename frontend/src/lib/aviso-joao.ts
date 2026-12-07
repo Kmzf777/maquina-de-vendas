@@ -35,12 +35,23 @@ export interface Pendencia {
   /** Só em `nao_sei`: quando volta para a fila. */
   volta_em: string | null;
   criado_em: string;
+  /** Quem respondeu e quando (resolvida ou "não sei"): base do desfazer. */
+  respondida_por?: string | null;
+  respondida_em?: string | null;
 }
 
 /** "Não sei" volta para o vendedor depois deste prazo (H31, resposta 13 B). */
 export const NAO_SEI_DIAS = 7;
 /** Tempo que o aviso fica recolhido quando o vendedor sai para atender um cliente. */
 export const LICENCA_MINUTOS = 15;
+/** O dono desfaz a própria resposta durante este prazo; administrador, a qualquer hora. */
+export const DESFAZER_MINUTOS = 10;
+/**
+ * Carimbo em `leads.segmento_por` quando o desfazer devolve o segmento de antes. O gatilho da
+ * S5 só aceita mudar um segmento manual com outra escrita manual; este carimbo diz que esse
+ * "manual" é só a volta, e a pendência continua valendo.
+ */
+export const MARCA_DESFAZER = "desfazer:aviso-joao";
 
 /** Desempate de valor. Fusão antes de segmento: não faz sentido classificar um cadastro que vai sumir. */
 const ORDEM_TIPO: Record<TipoPendencia, number> = {
@@ -104,13 +115,15 @@ export interface SituacaoDaTela {
 
 /**
  * - `cheio`: cobre o CRM inteiro;
- * - `faixa`: recolhido numa faixa no alto ("João, leia · faltam N"), o CRM fica livre;
+ * - `faixa`: recolhido; o CRM fica livre e só o título da aba lembra ("João, leia · N");
  * - `oculto`: não existe para este usuário.
  *
- * Lead novo e licença de atendimento sempre vencem a tela cheia. Administrador nunca a vê.
+ * Lead novo e licença de atendimento sempre vencem a tela cheia. Quem vê é o DONO das
+ * pendências (o João), seja qual for o papel do login: o Rafael não é dono de nenhuma.
+ * `admin` fica na assinatura só para registro de quem perguntou.
  */
 export function modoDoAviso(s: SituacaoDaTela): ModoAviso {
-  if (!s.userId || s.admin || s.pendentes <= 0) return "oculto";
+  if (!s.userId || s.pendentes <= 0) return "oculto";
   if (s.repasseNovoNaTela) return "faixa";
   const licenca = ms(s.licencaAte);
   if (licenca !== null && licenca > s.agora.getTime()) return "faixa";
@@ -181,7 +194,7 @@ export type Acao =
   | { acao: "segmento"; lead_id: string; segmento: "atacado" | "private_label" | "consumo" }
   | { acao: "tipo_venda"; sale_id: string; tipo: "kit" | "pedido" }
   | { acao: "mover_card"; deal_id: string; funil: string; etapa: string }
-  | { acao: "perder_card"; deal_id: string; motivo: string }
+  | { acao: "perder_card"; deal_id: string; motivo: string; observacao: string | null }
   | { acao: "motivo_perda"; deal_id: string; motivo: string };
 
 export type Plano =
@@ -190,7 +203,10 @@ export type Plano =
 
 export const FUNIL_ATACADO = "João - Atacado";
 export const FUNIL_PRIVATE_LABEL = "João - Private Label";
-const ETAPA_RETOMADA = "em_conversa";
+/** Chave da etapa "Em conversa" nos funis do João (conferida no banco em 07/12/2026). */
+const ETAPA_RETOMADA = "respondeu";
+/** Mesmo texto do acerto dos 590 cards de "Já chamado" (06/12/2026). */
+export const OBS_NUNCA_COMPROU = "Nunca comprou (importação de julho/2026)";
 
 /**
  * Traduz o toque em gravações. A resposta em si (o quê, quem, quando, valor de antes) é
@@ -230,10 +246,12 @@ export function planoDeGravacao(p: Pendencia, resposta: string, motivos: readonl
           },
         );
       } else {
+        // A lista oficial (`lib/lost-reason.ts`) não tem "nunca comprou": vai como `outro`.
         acoes.push({
           acao: "perder_card",
           deal_id: p.alvo_id,
-          motivo: resposta === "perdido_nunca_comprou" ? "nunca_comprou" : "outro",
+          motivo: "outro",
+          observacao: resposta === "perdido_nunca_comprou" ? OBS_NUNCA_COMPROU : null,
         });
       }
       break;
@@ -260,6 +278,7 @@ export interface AlvoAgora {
   existe: boolean;
   segmento?: string | null;
   segmento_fonte?: string | null;
+  segmento_por?: string | null;
   tipo?: string | null;
   status?: string | null;
   etapa?: string | null;
@@ -275,8 +294,11 @@ export interface AlvoAgora {
 export function aindaVale(tipo: TipoPendencia, carga: ContextoDaCarga, alvo: AlvoAgora): boolean {
   if (!alvo.existe) return false;
   switch (tipo) {
-    case "segmento":
-      return alvo.segmento_fonte !== "manual" && (alvo.segmento ?? null) === (carga.segmento_na_carga ?? null);
+    case "segmento": {
+      const manualDeVerdade =
+        alvo.segmento_fonte === "manual" && !(alvo.segmento_por ?? "").startsWith(MARCA_DESFAZER);
+      return !manualDeVerdade && (alvo.segmento ?? null) === (carga.segmento_na_carga ?? null);
+    }
     case "venda":
       return !alvo.tipo && alvo.status !== "cancelada";
     case "ja_chamado":
@@ -288,4 +310,25 @@ export function aindaVale(tipo: TipoPendencia, carga: ContextoDaCarga, alvo: Alv
     case "confirma_optout":
       return alvo.opt_out === true;
   }
+}
+
+// ── Desfazer ───────────────────────────────────────────────────────────────
+
+export function podeDesfazer(
+  p: Pendencia,
+  { userId, admin, agora }: { userId: string; admin: boolean; agora: Date },
+): boolean {
+  if (p.estado !== "resolvida" && p.estado !== "nao_sei") return false;
+  if (admin) return true;
+  if (p.respondida_por !== userId) return false;
+  const quando = ms(p.respondida_em);
+  return quando !== null && agora.getTime() - quando <= DESFAZER_MINUTOS * 60 * 1000;
+}
+
+/** Rótulo do botão que o vendedor tocou (para o resumo do administrador). */
+export function rotuloDaResposta(tipo: TipoPendencia, resposta: string | null): string {
+  if (!resposta) return "";
+  if (resposta === NAO_SEI) return "Não sei";
+  if (tipo === "motivo_perda") return rotuloDeCodigo(resposta);
+  return FIXAS[tipo].find((o) => o.valor === resposta)?.rotulo ?? resposta;
 }
