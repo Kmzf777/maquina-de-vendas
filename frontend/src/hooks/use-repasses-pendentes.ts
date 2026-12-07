@@ -43,8 +43,6 @@ export interface RepassesNaTela extends Visao {
   permissao: Permissao;
   /** "Depois" (e "Atender agora"): tira o pop-up da tela e deixa o lead na lista. */
   adiar: (id: string) => void;
-  /** Fecha o resumo de fora do horário; os leads dele ficam na lista. */
-  reconhecerResumo: () => void;
   pedirPermissao: () => void;
 }
 
@@ -60,10 +58,8 @@ export function useRepassesPendentes(): RepassesNaTela {
   const [dados, setDados] = useState<Resposta | null>(null);
   const [estado, setEstado] = useState<Estado>({});
   const [agora, setAgora] = useState(() => new Date());
-  const [aberturaPendente, setAberturaPendente] = useState(true);
   const [permissao, setPermissao] = useState<Permissao>(() => permissaoDeNotificacao());
   const userIdRef = useRef<string | null>(null);
-  const primeiraCargaRef = useRef(true);
 
   const consultar = useCallback(async (vivo: () => boolean) => {
     let corpo: Resposta;
@@ -87,12 +83,6 @@ export function useRepassesPendentes(): RepassesNaTela {
     setDados(corpo);
     setEstado(novo);
     setAgora(momento);
-    if (primeiraCargaRef.current) {
-      primeiraCargaRef.current = false;
-      // Nada esperando de fora do horário ao abrir: não há resumo de abertura a mostrar.
-      if (!Object.values(novo).includes("fora")) setAberturaPendente(false);
-    }
-
     // Som e notificação só para o responsável; admin vê calado (E27).
     const meus = novosPopups.filter((r) => r.meu);
     if (meus.length > 0) {
@@ -135,9 +125,8 @@ export function useRepassesPendentes(): RepassesNaTela {
   }, [consultar, supabase]);
 
   const visao = useMemo(() => {
-    const janelas = new Map((dados?.janelas ?? []).map((j) => [j.user_id, j]));
-    return montarVisao(estado, dados?.repasses ?? [], { agora, janelas, aberturaPendente });
-  }, [dados, estado, agora, aberturaPendente]);
+    return montarVisao(estado, dados?.repasses ?? []);
+  }, [dados, estado]);
 
   // A lista de espera é desenhada pelo bloco da coluna de /conversas, que lê daqui.
   const agoraMs = agora.getTime();
@@ -147,7 +136,7 @@ export function useRepassesPendentes(): RepassesNaTela {
   useEffect(() => limparRepassesEsperando, []);
 
   // Título da aba: quem está em outra aba vê que há lead novo.
-  const pendentesNoTitulo = visao.popups.length + (visao.mostrarResumo ? visao.fora : 0);
+  const pendentesNoTitulo = visao.popups.length;
   useEffect(() => {
     if (pendentesNoTitulo === 0) return;
     const original = document.title;
@@ -170,13 +159,6 @@ export function useRepassesPendentes(): RepassesNaTela {
     [mudar],
   );
 
-  const reconhecerResumo = useCallback(() => {
-    setAberturaPendente(false);
-    mudar((atual) =>
-      Object.fromEntries(Object.entries(atual).map(([id, s]) => [id, s === "fora" ? "lista" : s])) as Estado,
-    );
-  }, [mudar]);
-
   const pedirPermissao = useCallback(() => {
     void pedirPermissaoDeNotificacao().then(setPermissao);
   }, []);
@@ -187,7 +169,6 @@ export function useRepassesPendentes(): RepassesNaTela {
     agoraMs,
     permissao,
     adiar,
-    reconhecerResumo,
     pedirPermissao,
   };
 }

@@ -160,8 +160,6 @@ describe("avancarEstado", () => {
 });
 
 describe("montarVisao", () => {
-  const agora = new Date("2026-12-07T11:00:00-03:00");
-
   it("no máximo 3 pop-ups, mais antigo primeiro; o resto vai para a lista", () => {
     const rs = ["a", "b", "c", "d"].map((id, i) => repasse(id, `2026-12-07T10:5${5 + i}:00-03:00`));
     const estado = { a: "popup", b: "popup", c: "popup", d: "popup" } as const;

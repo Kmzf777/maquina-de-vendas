@@ -5,10 +5,13 @@
  * Aqui mora só a decisão (o que vira pop-up, o que vai calado para a lista, o que espera o
  * horário); rede, som e tela ficam no hook e no componente.
  *
- * Três situações por repasse, guardadas no navegador por usuário:
+ * Duas situações por repasse, guardadas no navegador por usuário:
  * - `popup`: chegou no horário do vendedor e tinha menos de 10 min quando foi visto;
- * - `lista`: adiado ("Depois"), antigo, ou já reconhecido no resumo;
- * - `fora`:  chegou fora do horário e ainda não foi reconhecido (entra no resumo).
+ * - `lista`: adiado ("Depois"), antigo, ou chegou fora do horário. É o bloco "esperando
+ *   atendimento" de /conversas e do Dashboard.
+ *
+ * H32 (Rafael, 07/12/2026): o cartão "N leads chegaram fora do horário" saiu. Quem chega fora
+ * do horário vai calado para a lista; não existe mais a situação `fora` nem resumo.
  *
  * O horário vem de `sla_seller_config` (+ `sla_overrides`), nunca fixo aqui.
  */
@@ -41,7 +44,7 @@ export interface Janela {
   excludedDates: string[];
 }
 
-export type Situacao = "popup" | "lista" | "fora";
+export type Situacao = "popup" | "lista";
 export type Estado = Record<string, Situacao>;
 
 /** Repasse mais velho que isto, visto pela primeira vez, vai direto para a lista. */
@@ -49,7 +52,9 @@ export const POPUP_MAX_MINUTOS = 10;
 /** Pop-ups empilhados na tela; o excedente aparece no contador. */
 export const MAX_POPUPS = 3;
 
-const SITUACOES: readonly string[] = ["popup", "lista", "fora"];
+const SITUACOES: readonly string[] = ["popup", "lista"];
+/** Gravada por versões anteriores ao H32; lida como "lista" para o lead não sumir. */
+const SITUACAO_ANTIGA_FORA = "fora";
 const TZ = "America/Sao_Paulo";
 const DIAS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
@@ -162,14 +167,14 @@ export function avancarEstado(
   const estado: Estado = {};
   const novosPopups: RepassePendente[] = [];
   for (const r of repasses) {
-    const conhecida = anterior[r.id];
+    const conhecida = anterior[r.id] as string | undefined;
     if (conhecida) {
-      estado[r.id] = conhecida;
+      estado[r.id] = conhecida === "popup" ? "popup" : "lista";
       continue;
     }
     const chegou = new Date(r.occurred_at);
     if (!noHorario(chegou, r.vendedor_id, janelas)) {
-      estado[r.id] = "fora";
+      estado[r.id] = "lista"; // fora do horário: calado, direto para o bloco
     } else if (agora.getTime() - chegou.getTime() <= POPUP_MAX_MINUTOS * 60_000) {
       estado[r.id] = "popup";
       novosPopups.push(r);
@@ -184,26 +189,15 @@ export interface Visao {
   popups: RepassePendente[];
   /** Lista "esperando atendimento": adiados, de fora do horário e o excedente de pop-ups. */
   esperando: RepassePendente[];
-  /** Quantos chegaram fora do horário e ainda não foram reconhecidos. */
-  fora: number;
-  mostrarResumo: boolean;
 }
 
-export function montarVisao(
-  estado: Estado,
-  repasses: RepassePendente[],
-  { agora, janelas, aberturaPendente }: Contexto & { aberturaPendente: boolean },
-): Visao {
+export function montarVisao(estado: Estado, repasses: RepassePendente[]): Visao {
   const ordenados = [...repasses].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
   const emPopup = ordenados.filter((r) => estado[r.id] === "popup");
   const popups = emPopup.slice(0, MAX_POPUPS);
   const naTela = new Set(popups.map((r) => r.id));
   const esperando = ordenados.filter((r) => estado[r.id] && !naTela.has(r.id));
-  const deFora = ordenados.filter((r) => estado[r.id] === "fora");
-  // O resumo aparece quando o vendedor abre o CRM ou quando o horário dele começa.
-  const mostrarResumo =
-    deFora.length > 0 && (aberturaPendente || deFora.some((r) => noHorario(agora, r.vendedor_id, janelas)));
-  return { popups, esperando, fora: deFora.length, mostrarResumo };
+  return { popups, esperando };
 }
 
 // ── Navegador ──────────────────────────────────────────────────────────────
@@ -216,7 +210,8 @@ export function lerEstado(storage: Pick<Storage, "getItem">, userId: string): Es
     if (!cru || typeof cru !== "object") return {};
     const estado: Estado = {};
     for (const [id, situacao] of Object.entries(cru as Record<string, unknown>)) {
-      if (typeof situacao === "string" && SITUACOES.includes(situacao)) estado[id] = situacao as Situacao;
+      if (situacao === SITUACAO_ANTIGA_FORA) estado[id] = "lista";
+      else if (typeof situacao === "string" && SITUACOES.includes(situacao)) estado[id] = situacao as Situacao;
     }
     return estado;
   } catch {

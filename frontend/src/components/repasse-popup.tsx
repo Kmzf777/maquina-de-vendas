@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useRepassesPendentes } from "@/hooks/use-repasses-pendentes";
 import { haQuanto, rotuloMotivo, rotuloSegmento, type RepassePendente } from "@/lib/repasse-popup";
-import { abrirListaDeEsperando } from "@/lib/repasses-store";
 
 /**
  * Pop-up de repasse (E24/E27, 05/12/2026): avisa o vendedor na hora em que um lead é
@@ -16,17 +15,18 @@ import { abrirListaDeEsperando } from "@/lib/repasses-store";
  *
  * O contador "N esperando atendimento" e a lista NÃO moram aqui (H1a, 06/12/2026): o Rafael
  * viu os dois fixados no alto da tela, por cima da conversa, e mandou tirar. Eles são o bloco
- * `RepassesEsperandoBloco`, na coluna de /conversas. Daqui saem só os cartões do momento do
- * repasse e o resumo de fora do horário, que somem no clique.
+ * `RepassesEsperandoBloco`, na coluna de /conversas e no Dashboard. O cartão "N leads chegaram
+ * fora do horário" também saiu (H32, 07/12/2026). Daqui sai só o cartão do momento do repasse
+ * (e a faixa que pede a permissão de notificação).
  */
 export function RepassePopup() {
-  const { popups, fora, mostrarResumo, recebeRepasse, agoraMs, permissao, adiar, reconhecerResumo, pedirPermissao } =
+  const { popups, recebeRepasse, agoraMs, permissao, adiar, pedirPermissao } =
     useRepassesPendentes();
   const router = useRouter();
   const [faixaFechada, setFaixaFechada] = useState(false);
 
   const mostrarFaixa = recebeRepasse && permissao === "default" && !faixaFechada;
-  if (popups.length === 0 && !mostrarResumo && !mostrarFaixa) return null;
+  if (popups.length === 0 && !mostrarFaixa) return null;
 
   function atender(repasse: RepassePendente) {
     adiar(repasse.id); // sai do pop-up; fica na lista de /conversas até um humano responder
@@ -103,41 +103,7 @@ export function RepassePopup() {
             </div>
           </div>
         ))}
-
-        {mostrarResumo && (
-          <div
-            role="status"
-            className="pointer-events-auto rounded-[10px] border border-[#dedbd6] bg-[#faf9f6] px-4 py-3 shadow-[0_16px_40px_-18px_rgba(17,17,17,0.45)]"
-          >
-            <p className="text-[14px] font-semibold text-[#111111]">
-              {fora === 1 ? "1 lead chegou fora do horário" : `${fora} leads chegaram fora do horário`}
-            </p>
-            <p className="mt-0.5 text-[13px] text-[#7b7b78]">Estão esperando o primeiro contato.</p>
-            <div className="mt-3 flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  // A lista é o bloco da coluna de conversas: leva para lá e abre.
-                  reconhecerResumo();
-                  abrirListaDeEsperando(true);
-                  router.push("/conversas");
-                }}
-                className="flex-1 rounded-[6px] bg-[#111111] px-3 py-2 text-[13px] font-medium text-white hover:bg-[#313130]"
-              >
-                Ver lista
-              </button>
-              <button
-                type="button"
-                onClick={reconhecerResumo}
-                className="rounded-[6px] border border-[#dedbd6] px-3 py-2 text-[13px] text-[#313130] hover:bg-white"
-              >
-                Depois
-              </button>
-            </div>
-          </div>
-        )}
       </div>
-
     </>
   );
 }

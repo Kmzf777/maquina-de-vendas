@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn() }
 vi.mock("@/hooks/use-repasses-pendentes", () => ({ useRepassesPendentes: () => estado.atual }));
 
 import { RepassePopup } from "./repasse-popup";
-import { lerRepassesEsperando, limparRepassesEsperando } from "@/lib/repasses-store";
+import { limparRepassesEsperando } from "@/lib/repasses-store";
 
 function repasse(id: string, extra: Record<string, unknown> = {}) {
   return {
