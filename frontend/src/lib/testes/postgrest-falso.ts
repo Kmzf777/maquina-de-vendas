@@ -9,6 +9,10 @@
  *
  * Só o que as rotas usam: select, eq, neq, gt, gte, lte, in, not(col, "in", "(a,b)"), is, order,
  * range, limit. O texto do `select` é ignorado: a linha já vem com os embutidos (`leads`, etc.).
+ * `select(cols, { count: "exact", head: true })` devolve só a contagem (sem teto, como no servidor).
+ * `or(...)` é registrado e NÃO filtra. Escrita: `insert`, `upsert` (com `ignoreDuplicates`) e
+ * `update`, o bastante para a gravação dos destinatários. `rpc(nome, args)` chama a função dada
+ * em `opcoes.rpcs` e também corta o retorno em 1.000 linhas.
  */
 
 export const TETO_DO_SERVIDOR = 1000;
@@ -24,11 +28,17 @@ export interface Pedido {
   ordem: Array<{ coluna: string; ascending: boolean }>;
   filtros: Array<[string, string, unknown]>;
   devolvidas: number;
+  /** "select" (padrão), "insert", "upsert", "update" ou "rpc". */
+  operacao: string;
+  /** Linhas enviadas num insert/upsert. */
+  enviadas: number;
 }
 
 export interface OpcoesDoFalso {
   /** Chamado antes de responder; devolver uma resposta substitui a do banco (ex.: simular erro). */
   interceptar?: (pedido: Pedido) => Resposta | undefined;
+  /** Funções do banco: nome → implementação (recebe os argumentos, devolve as linhas). */
+  rpcs?: Record<string, (args: Record<string, unknown>) => Linha[]>;
 }
 
 function comparar(a: unknown, b: unknown): number {
@@ -40,7 +50,12 @@ export function postgrestFalso(tabelas: Record<string, Linha[]>, opcoes: OpcoesD
   const pedidos: Pedido[] = [];
 
   function from(tabela: string) {
-    const pedido: Pedido = { tabela, de: null, ate: null, ordem: [], filtros: [], devolvidas: 0 };
+    const pedido: Pedido = {
+      tabela, de: null, ate: null, ordem: [], filtros: [], devolvidas: 0, operacao: "select", enviadas: 0,
+    };
+    let soContagem = false;
+    let escrita: { linhas: Linha[]; conflito: string[] | null } | null = null;
+    let atualizacao: Linha | null = null;
     const predicados: Array<(l: Linha) => boolean> = [];
     const ordem: Array<{ coluna: string; ascending: boolean; nullsFirst: boolean }> = [];
     let limite: number | null = null;
@@ -56,7 +71,35 @@ export function postgrestFalso(tabelas: Record<string, Linha[]>, opcoes: OpcoesD
     };
 
     const consulta = {
-      select: () => consulta,
+      select(_colunas?: string, o?: { count?: string; head?: boolean }) {
+        if (o?.head) soContagem = true;
+        return consulta;
+      },
+      or(expressao: string) {
+        pedido.filtros.push(["or", "", expressao]);
+        return consulta;
+      },
+      insert(linhas: Linha | Linha[]) {
+        pedido.operacao = "insert";
+        escrita = { linhas: Array.isArray(linhas) ? linhas : [linhas], conflito: null };
+        pedido.enviadas = escrita.linhas.length;
+        return consulta;
+      },
+      upsert(linhas: Linha | Linha[], o?: { onConflict?: string; ignoreDuplicates?: boolean }) {
+        if (!o?.ignoreDuplicates || !o.onConflict) throw new Error("postgrestFalso: upsert só com ignoreDuplicates");
+        pedido.operacao = "upsert";
+        escrita = {
+          linhas: Array.isArray(linhas) ? linhas : [linhas],
+          conflito: o.onConflict.split(",").map((c) => c.trim()),
+        };
+        pedido.enviadas = escrita.linhas.length;
+        return consulta;
+      },
+      update(valores: Linha) {
+        pedido.operacao = "update";
+        atualizacao = valores;
+        return consulta;
+      },
       eq: (c: string, v: unknown) => filtro("eq", c, v, (l) => l[c] === v),
       neq: (c: string, v: unknown) => filtro("neq", c, v, (l) => l[c] !== v),
       gt: (c: string, v: unknown) => filtro("gt", c, v, (l) => l[c] != null && comparar(l[c], v) > 0),
@@ -104,6 +147,31 @@ export function postgrestFalso(tabelas: Record<string, Linha[]>, opcoes: OpcoesD
       const forcada = opcoes.interceptar?.(pedido);
       if (forcada) return forcada;
       if (erro) return { data: null, error: { message: erro } };
+      if (escrita) {
+        const tabelaViva = (tabelas[tabela] ??= []);
+        const novas: Linha[] = [];
+        for (const linha of escrita.linhas) {
+          const { conflito } = escrita;
+          const repetida = conflito
+            ? tabelaViva.some((l) => conflito.every((c) => l[c] === linha[c]))
+            : false;
+          if (repetida) continue;
+          const nova = { id: `${tabela}-novo-${tabelaViva.length}`, ...linha };
+          tabelaViva.push(nova);
+          novas.push(nova);
+        }
+        pedido.devolvidas = novas.length;
+        return { data: novas, error: null };
+      }
+      if (atualizacao) {
+        const alvo = (tabelas[tabela] ?? []).filter((l) => predicados.every((p) => p(l)));
+        for (const l of alvo) Object.assign(l, atualizacao);
+        return { data: alvo, error: null };
+      }
+      if (soContagem) {
+        const n = (tabelas[tabela] ?? []).filter((l) => predicados.every((p) => p(l))).length;
+        return { data: null, error: null, count: n };
+      }
       if (pedido.de !== null && pedido.de > 0 && ordem.length === 0) {
         return { data: null, error: { message: "postgrestFalso: página sem .order() não é estável" } };
       }
@@ -132,5 +200,31 @@ export function postgrestFalso(tabelas: Record<string, Linha[]>, opcoes: OpcoesD
     return consulta;
   }
 
-  return { cliente: { from }, pedidos };
+  function rpc(nome: string, args: Record<string, unknown> = {}) {
+    const pedido: Pedido = {
+      tabela: `rpc:${nome}`, de: null, ate: null, ordem: [], filtros: [["args", "", args]],
+      devolvidas: 0, operacao: "rpc", enviadas: 0,
+    };
+    return {
+      then<R1 = Resposta, R2 = never>(
+        resolver?: ((r: Resposta) => R1 | PromiseLike<R1>) | null,
+        rejeitar?: ((motivo: unknown) => R2 | PromiseLike<R2>) | null,
+      ): Promise<R1 | R2> {
+        pedidos.push(pedido);
+        const forcada = opcoes.interceptar?.(pedido);
+        const funcao = opcoes.rpcs?.[nome];
+        let resposta: Resposta;
+        if (forcada) resposta = forcada;
+        else if (!funcao) resposta = { data: null, error: { message: `function ${nome} does not exist` } };
+        else {
+          const data = funcao(args).slice(0, TETO_DO_SERVIDOR);
+          pedido.devolvidas = data.length;
+          resposta = { data, error: null };
+        }
+        return Promise.resolve(resposta).then(resolver, rejeitar);
+      },
+    };
+  }
+
+  return { cliente: { from, rpc }, pedidos };
 }
