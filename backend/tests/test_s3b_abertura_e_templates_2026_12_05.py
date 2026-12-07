@@ -313,3 +313,11 @@ def test_o_envio_reconhece_o_funil_da_degustacao():
     from app.follow_up import scheduler as sch
     assert sch._FUNIL_POR_PIPELINE[cj.PIPELINE_DEGUSTACAO] == "degustacao"
     assert sch._normalize_joao_funil("degustacao") == "degustacao"
+
+
+def test_recortes_deitados_das_tres_fotos_antigas():
+    """07/12/2026: as três fotos do catálogo eram em pé; a sessão das fotos fez o recorte
+    deitado (1200 x 628), conferido, e é ele que foi hospedado e vai à Meta."""
+    assert tj.CATALOGO["joao_novo_atacado_2"].imagem == FOTOS_NOVAS + "novo_atacado_2-recorte.jpg"
+    assert tj.CATALOGO["joao_conversa_atacado_2"].imagem == FOTOS_NOVAS + "conversa_atacado_2-recorte.jpg"
+    assert tj.CATALOGO["joao_proposta_2"].imagem == FOTOS_NOVAS + "proposta_2-recorte.jpg"
