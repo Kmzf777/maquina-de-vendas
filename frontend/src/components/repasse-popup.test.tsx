@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn() }
 vi.mock("@/hooks/use-repasses-pendentes", () => ({ useRepassesPendentes: () => estado.atual }));
 
 import { RepassePopup } from "./repasse-popup";
+import { lerRepassesEsperando, limparRepassesEsperando } from "@/lib/repasses-store";
 
 function repasse(id: string, extra: Record<string, unknown> = {}) {
   return {
@@ -33,6 +34,7 @@ function hook(parcial: Record<string, unknown> = {}) {
 beforeEach(() => hook());
 afterEach(() => {
   cleanup();
+  limparRepassesEsperando();
   vi.clearAllMocks();
 });
 
@@ -91,32 +93,6 @@ describe("RepassePopup", () => {
     expect(screen.getByText("Lead novo para João Brás")).toBeTruthy();
   });
 
-  it("contador 'N esperando atendimento' abre a lista; clicar num item abre a conversa", () => {
-    hook({ esperando: [repasse("x", { primeiro_nome: "Ana" }), repasse("y", { primeiro_nome: "Bruno" })] });
-    render(<RepassePopup />);
-    const contador = screen.getByRole("button", { name: "2 esperando atendimento" });
-    expect(screen.queryByText("Ana")).toBeNull();
-    fireEvent.click(contador);
-    expect(screen.getByText("Ana")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Atender Bruno/ }));
-    expect(push).toHaveBeenCalledWith("/conversas?lead_id=lead-y");
-  });
-
-  it("um só esperando: singular", () => {
-    hook({ esperando: [repasse("x")] });
-    render(<RepassePopup />);
-    expect(screen.getByRole("button", { name: "1 esperando atendimento" })).toBeTruthy();
-  });
-
-  it("resumo de fora do horário: 'Ver lista' reconhece e abre a lista", () => {
-    const h = hook({ esperando: [repasse("x", { primeiro_nome: "Ana" })], fora: 1, mostrarResumo: true });
-    render(<RepassePopup />);
-    expect(screen.getByText("1 lead chegou fora do horário")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Ver lista" }));
-    expect(h.reconhecerResumo).toHaveBeenCalled();
-    expect(screen.getByText("Ana")).toBeTruthy();
-  });
-
   it("resumo no plural", () => {
     hook({ esperando: [repasse("x"), repasse("y")], fora: 2, mostrarResumo: true });
     render(<RepassePopup />);
@@ -141,60 +117,26 @@ describe("RepassePopup", () => {
     expect(screen.queryByRole("button", { name: "Ativar avisos de lead novo" })).toBeNull();
   });
 
-  // H1(a), 07/12/2026: o contador era `fixed` no alto, ao centro, e cobria o nome do lead e os
-  // botões do cabeçalho da conversa. Ele passa a morar numa faixa do layout (o "lugar" que o
-  // shell entrega) e não pode voltar a flutuar por cima da tela.
-  describe("contador no lugar reservado (não flutua)", () => {
-    function flutua(el: HTMLElement | null, ate: HTMLElement): boolean {
-      for (let no = el; no && no !== ate.parentElement; no = no.parentElement) {
-        if (/\b(fixed|sticky)\b/.test(no.className)) return true;
-      }
-      return false;
-    }
+  // H1(a), palavra do Rafael em 06/12/2026: "isso não deve ficar fixado [...] deve ficar em
+  // alguma seção ou bloco de alguma página". O contador e a lista saíram daqui: moram no
+  // bloco da coluna de conversas (`repasses-esperando-bloco`). Aqui ficam só os cartões do
+  // momento do repasse e o resumo de fora do horário.
+  it("não desenha contador nem lista de espera em lugar nenhum", () => {
+    hook({ esperando: [repasse("x", { primeiro_nome: "Ana" }), repasse("y")] });
+    const { container } = render(<RepassePopup />);
+    expect(container.textContent).toBe("");
+    expect(screen.queryByText(/esperando atendimento/)).toBeNull();
+  });
 
-    it("com lugar: o contador é desenhado dentro dele, sem `fixed`", () => {
-      const lugar = document.createElement("div");
-      document.body.appendChild(lugar);
-      hook({ esperando: [repasse("x")] });
-      render(<RepassePopup contadorEm={lugar} />);
-      const contador = screen.getByRole("button", { name: "1 esperando atendimento" });
-      expect(lugar.contains(contador)).toBe(true);
-      expect(flutua(contador, lugar)).toBe(false);
-      lugar.remove();
-    });
-
-    it("lugar ainda não montado (null): não desenha o contador em outro canto", () => {
-      hook({ esperando: [repasse("x")] });
-      render(<RepassePopup contadorEm={null} />);
-      expect(screen.queryByRole("button", { name: "1 esperando atendimento" })).toBeNull();
-    });
-
-    it("sem ninguém esperando o lugar fica vazio (altura zero, a tela não muda)", () => {
-      const lugar = document.createElement("div");
-      document.body.appendChild(lugar);
-      hook({ popups: [repasse("a")] });
-      render(<RepassePopup contadorEm={lugar} />);
-      expect(lugar.childElementCount).toBe(0);
-      lugar.remove();
-    });
-
-    it("a lista aberta fica presa ao contador (abre por clique, logo abaixo dele)", () => {
-      const lugar = document.createElement("div");
-      document.body.appendChild(lugar);
-      hook({ esperando: [repasse("x", { primeiro_nome: "Ana" })] });
-      render(<RepassePopup contadorEm={lugar} />);
-      fireEvent.click(screen.getByRole("button", { name: "1 esperando atendimento" }));
-      const item = screen.getByRole("button", { name: /Atender Ana/ });
-      expect(lugar.contains(item)).toBe(true);
-      expect(flutua(item, lugar)).toBe(false);
-      lugar.remove();
-    });
-
-    it("sem a propriedade (uso solto): o contador aparece no próprio lugar do componente, sem `fixed`", () => {
-      hook({ esperando: [repasse("x")] });
-      const { container } = render(<RepassePopup />);
-      const contador = screen.getByRole("button", { name: "1 esperando atendimento" });
-      expect(flutua(contador, container)).toBe(false);
-    });
+  it("resumo de fora do horário: 'Ver lista' reconhece, leva a /conversas e abre o bloco de lá", () => {
+    const h = hook({ esperando: [repasse("x", { primeiro_nome: "Ana" })], fora: 1, mostrarResumo: true });
+    render(<RepassePopup />);
+    expect(screen.getByText("1 lead chegou fora do horário")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ver lista" }));
+    expect(h.reconhecerResumo).toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith("/conversas");
+    expect(lerRepassesEsperando().aberta).toBe(true);
+    // A lista não é desenhada por cima da tela.
+    expect(screen.queryByText("Ana")).toBeNull();
   });
 });

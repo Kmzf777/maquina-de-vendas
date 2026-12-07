@@ -43,12 +43,15 @@ describe("rótulos", () => {
     expect(rotuloSegmento(null)).toBe("Sem ramo");
   });
 
-  it("motivo: a regra de qualificado vence o código", () => {
-    expect(rotuloMotivo("pediu_vendedor", null)).toBe("pediu vendedor");
-    expect(rotuloMotivo("fim_dos_botoes", true)).toBe("qualificado");
-    expect(rotuloMotivo("fim_dos_botoes", false)).toBe("terminou os botões");
-    expect(rotuloMotivo("ruido", null)).toBe("o robô não entendeu");
-    expect(rotuloMotivo(null, null)).toBe("repassado");
+  // Rafael, 06/12/2026: "nao entendi doq se trata". Cada linha diz o motivo em português claro.
+  it("motivo em português claro; a regra de qualificado vence o código", () => {
+    expect(rotuloMotivo("pediu_vendedor", null)).toBe("pediu para falar com o vendedor");
+    expect(rotuloMotivo("fim_dos_botoes", true)).toBe("qualificado pela Valéria");
+    expect(rotuloMotivo("fim_dos_botoes", false)).toBe("respondeu as perguntas da Valéria");
+    expect(rotuloMotivo("ruido", null)).toBe("a Valéria não entendeu a resposta");
+    expect(rotuloMotivo("objecao_preco", null)).toBe("achou o preço alto");
+    expect(rotuloMotivo("kit_amostra", null)).toBe("quer amostra");
+    expect(rotuloMotivo(null, null)).toBe("repassado ao vendedor");
   });
 
   it("há quanto tempo", () => {

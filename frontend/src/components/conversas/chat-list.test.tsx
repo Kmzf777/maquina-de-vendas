@@ -73,7 +73,8 @@ afterEach(() => {
 describe("ChatList — contador de não lidas", () => {
   it("shows the server-side total instead of counting the loaded page", () => {
     renderList({ unreadTotal: 37 });
-    expect(screen.getByLabelText("37 conversas não lidas").textContent).toBe("9+");
+    // Rafael, 06/12/2026: "nao lidas deve mostrar o numero exato" (antes: "9+").
+    expect(screen.getByLabelText("37 conversas não lidas").textContent).toBe("37");
   });
 
   it("falls back to the loaded page when there is no server total", () => {
@@ -139,5 +140,28 @@ describe("ChatList — seleção", () => {
     const { props } = renderList();
     fireEvent.click(screen.getByText("Lead b"));
     expect(props.onSelectConversation).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
+  });
+
+  it("não lidas: número exato também acima de 99", () => {
+    renderList({ unreadTotal: 1234 });
+    expect(screen.getByLabelText("1234 conversas não lidas").textContent).toBe("1234");
+  });
+
+  // H1(a): o contador de repasses deixou de flutuar e virou um bloco desta coluna, logo
+  // acima das abas ("junto de não lidas").
+  it("mostra o bloco 'esperando atendimento' dentro da coluna, antes das abas", async () => {
+    const { publicarRepassesEsperando, limparRepassesEsperando } = await import("@/lib/repasses-store");
+    publicarRepassesEsperando([{ id: "r1", lead_id: "l-r1", primeiro_nome: "Ana", occurred_at: "2026-12-07T03:00:00-03:00" } as never], Date.now());
+    const { container } = renderList();
+    const bloco = screen.getByRole("button", { name: /1 esperando atendimento/ });
+    const aba = screen.getByText("Não lidas");
+    expect(container.contains(bloco)).toBe(true);
+    expect(bloco.compareDocumentPosition(aba) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    limparRepassesEsperando();
+  });
+
+  it("sem repasse esperando a coluna não ganha bloco nenhum", () => {
+    renderList();
+    expect(screen.queryByText(/esperando atendimento/)).toBeNull();
   });
 });

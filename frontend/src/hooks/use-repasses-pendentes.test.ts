@@ -46,6 +46,7 @@ vi.mock("@/lib/supabase/client", () => ({
 vi.mock("@/lib/repasse-aviso", () => aviso);
 
 import { INTERVALO_MS, useRepassesPendentes } from "./use-repasses-pendentes";
+import { lerRepassesEsperando, limparRepassesEsperando } from "@/lib/repasses-store";
 
 const JOAO = "joao-id";
 const JANELAS = [{ user_id: JOAO, startMin: 600, endMin: 960, weekdays: [1, 2, 3, 4, 5], excludedDates: [] }];
@@ -235,5 +236,20 @@ describe("useRepassesPendentes", () => {
     expect(rt.removidos).toBe(1);
     await passar(INTERVALO_MS * 3);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  // H1(a): o contador mora em /conversas; o hook (um só, no shell) entrega a lista a ele.
+  it("publica a lista de espera para o bloco de /conversas e limpa ao desmontar", async () => {
+    limparRepassesEsperando();
+    responder([repasse("velho", "2026-12-07T10:20:00-03:00"), repasse("novo", "2026-12-07T10:59:40-03:00")]);
+    const { result, unmount } = renderHook(() => useRepassesPendentes());
+    await passar(0);
+    // "velho" (mais de 10 min) vai direto para a lista; "novo" é pop-up.
+    expect(lerRepassesEsperando().esperando.map((r) => r.id)).toEqual(["velho"]);
+    expect(lerRepassesEsperando().agoraMs).toBe(new Date("2026-12-07T11:00:00-03:00").getTime());
+    act(() => result.current.adiar("novo"));
+    expect(lerRepassesEsperando().esperando.map((r) => r.id)).toEqual(["velho", "novo"]);
+    unmount();
+    expect(lerRepassesEsperando().esperando).toEqual([]);
   });
 });

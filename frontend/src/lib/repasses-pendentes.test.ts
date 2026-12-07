@@ -150,4 +150,34 @@ describe("buscarRepassesPendentes", () => {
       { user_id: JOAO, startMin: 600, endMin: 960, weekdays: [1, 2, 3, 4, 5], excludedDates: ["2026-12-25", "2026-12-26"] },
     ]);
   });
+
+  // O PostgREST devolve no máximo 1.000 linhas por pedido, e o `limit(5000)` de antes não
+  // mudava isso: com muita mensagem na janela, a resposta do vendedor podia ficar de fora e
+  // o lead respondido continuava "esperando". A leitura agora anda em páginas, em ordem.
+  it("lê as mensagens do vendedor em páginas: resposta que só vem na 2ª página conta", async () => {
+    const registro: { tabela: string; chamadas: Chamada[] }[] = [];
+    const cheia = Array.from({ length: 1000 }, () => ({ lead_id: "outro", created_at: "2026-12-07T10:00:00-03:00" }));
+    const sb = sbFalso(base(
+      [evento("e1", "l1", "2026-12-07T10:50:00-03:00"), evento("e2", "l2", "2026-12-07T10:55:00-03:00")],
+      {
+        messages: (ch) => {
+          if (!ch.some(([m, c, v]) => m === "eq" && c === "sent_by" && v === "seller")) return [];
+          const faixa = ch.find(([m]) => m === "range");
+          if (!faixa) return cheia; // sem paginar, só viria a primeira leva
+          return faixa[1] === 0 ? cheia : [{ lead_id: "l1", created_at: "2026-12-07T10:56:00-03:00" }];
+        },
+      },
+    ), registro);
+    const r = await buscarRepassesPendentes(sb as never, { userId: JOAO, admin: false, agora: AGORA });
+    expect(r.repasses.map((x) => x.id)).toEqual(["e2"]);
+
+    const leituras = registro.filter(
+      (x) => x.tabela === "messages" && x.chamadas.some(([m, c, v]) => m === "eq" && c === "sent_by" && v === "seller"),
+    );
+    expect(leituras).toHaveLength(2);
+    expect(leituras[0].chamadas).toContainEqual(["range", 0, 999]);
+    expect(leituras[1].chamadas).toContainEqual(["range", 1000, 1999]);
+    // Ordem estável: sem `order`, páginas diferentes podem repetir ou pular linhas.
+    for (const l of leituras) expect(l.chamadas.some(([m]) => m === "order")).toBe(true);
+  });
 });
