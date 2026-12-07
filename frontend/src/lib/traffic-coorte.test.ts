@@ -38,7 +38,7 @@ describe("traffic-coorte", () => {
     expect(segmentosDaLinha(linha).map((s) => s.label)).toEqual(["Private label", "Sem segmento"]);
   });
 
-  it("a coorte abre pela primeira origem", () => {
-    expect(ATRIBUICAO_PADRAO_COORTE).toBe("primeira");
+  it("a coorte abre pela última origem, como a tabela de hoje (H47)", () => {
+    expect(ATRIBUICAO_PADRAO_COORTE).toBe("ultima");
   });
 });

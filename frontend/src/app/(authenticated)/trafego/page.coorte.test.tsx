@@ -35,13 +35,13 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const parte = (campaign: string) => ({ rows: [{ campaign }], total: {}, channel_subtotals: {} });
 
 describe("TrafegoPage — aba Por coorte", () => {
-  it("abre em Campanhas e a aba Por coorte busca a coorte pela primeira origem", async () => {
+  it("abre em Campanhas e a aba Por coorte busca a coorte pela última origem (H47)", async () => {
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       urls.push(url);
       const body = url.startsWith("/api/traffic/coorte")
         ? { coorte: { de: "2026-11-08", ate: "2026-12-07", janela_dias: 90, idade_dias: 0, cedo_para_julgar: true, gasto_desde: {} },
-            atribuicao: "primeira", por_atribuicao: { primeira: parte("Pela primeira"), ultima: parte("Pela ultima") } }
+            atribuicao: "ultima", por_atribuicao: { primeira: parte("Pela primeira"), ultima: parte("Pela ultima") } }
         : { rows: [], total: {}, channel_subtotals: {} };
       return { ok: true, status: 200, json: async () => body };
     }));
@@ -54,7 +54,7 @@ describe("TrafegoPage — aba Por coorte", () => {
     expect(urls.some((u) => u.startsWith("/api/traffic/coorte"))).toBe(false);
 
     fireEvent.click(coorte);
-    await vi.waitFor(() => expect(screen.getByText("tabela-coorte Pela primeira")).toBeTruthy());
+    await vi.waitFor(() => expect(screen.getByText("tabela-coorte Pela ultima")).toBeTruthy());
     expect(urls).toContain("/api/traffic/coorte?period=30d");
     expect(screen.queryByText("tabela-campanhas")).toBeNull();
     // a chave "Por turma" é da tabela de campanhas: some na coorte
@@ -62,8 +62,8 @@ describe("TrafegoPage — aba Por coorte", () => {
 
     // o seletor de atribuição troca sem nova consulta
     const n = urls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Última origem" }));
-    expect(screen.getByText("tabela-coorte Pela ultima")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Primeira origem" }));
+    expect(screen.getByText("tabela-coorte Pela primeira")).toBeTruthy();
     expect(urls.length).toBe(n);
   });
 });

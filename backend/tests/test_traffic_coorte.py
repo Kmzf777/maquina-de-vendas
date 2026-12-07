@@ -289,10 +289,11 @@ def test_cabecalho_da_coorte_e_selo_cedo_para_julgar(monkeypatch):
     assert novo["idade_dias"] == 7 and novo["cedo_para_julgar"] is True
 
 
-def test_periodo_preset_vira_datas_e_atribuicao_padrao_e_a_primeira(monkeypatch):
+def test_periodo_preset_vira_datas_e_atribuicao_padrao_e_a_ultima(monkeypatch):
     rep = _rodar(monkeypatch, date_from=None, date_to=None, period="90d")
     assert rep["coorte"]["de"] == "2026-09-09" and rep["coorte"]["ate"] == "2026-12-07"
-    assert rep["atribuicao"] == "primeira"
+    # H47 (Rafael, 07/12): padrão = última origem, como a tabela de hoje; a primeira fica no seletor
+    assert rep["atribuicao"] == "ultima"
     assert set(rep["por_atribuicao"]) == {"primeira", "ultima"}
 
 
