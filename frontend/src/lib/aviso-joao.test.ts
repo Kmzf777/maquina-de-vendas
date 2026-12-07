@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  DESFAZER_MINUTOS,
   LICENCA_MINUTOS,
+  MARCA_DESFAZER,
   NAO_SEI_DIAS,
   type Pendencia,
   aindaVale,
@@ -9,6 +11,7 @@ import {
   novaLicenca,
   opcoesDe,
   planoDeGravacao,
+  podeDesfazer,
   voltaDoNaoSei,
 } from "./aviso-joao";
 
@@ -108,8 +111,10 @@ describe("modoDoAviso: quem ganha a tela", () => {
     expect(modoDoAviso({ ...base, pendentes: 0 })).toBe("oculto");
   });
 
-  it("administrador nunca vê a tela cheia, mesmo sendo dono de pendência", () => {
-    expect(modoDoAviso({ ...base, admin: true })).toBe("oculto");
+  it("quem decide é ser dono da pendência, não o papel: o login do João pode ser admin", () => {
+    // `pendentes` já é a fila do usuário logado; o Rafael não é dono de nenhuma.
+    expect(modoDoAviso({ ...base, admin: true })).toBe("cheio");
+    expect(modoDoAviso({ ...base, admin: true, pendentes: 0 })).toBe("oculto");
   });
 
   it("sem login identificado, não existe", () => {
@@ -200,17 +205,22 @@ describe("planoDeGravacao: o que cada toque manda gravar", () => {
     expect(planoDeGravacao(j, "retomar_atacado")).toMatchObject({
       acoes: [
         { acao: "segmento", lead_id: "L", segmento: "atacado" },
-        { acao: "mover_card", deal_id: "D", funil: "João - Atacado", etapa: "em_conversa" },
+        { acao: "mover_card", deal_id: "D", funil: "João - Atacado", etapa: "respondeu" },
       ],
     });
     expect(planoDeGravacao(j, "retomar_private_label")).toMatchObject({
       acoes: [
         { acao: "segmento", lead_id: "L", segmento: "private_label" },
-        { acao: "mover_card", deal_id: "D", funil: "João - Private Label", etapa: "em_conversa" },
+        { acao: "mover_card", deal_id: "D", funil: "João - Private Label", etapa: "respondeu" },
       ],
     });
+    // A lista oficial de motivos não tem "nunca comprou": grava `outro` com o mesmo texto do
+    // acerto dos 590 de 06/12 (o CHECK de deals.lost_reason_code recusaria outro código).
     expect(planoDeGravacao(j, "perdido_nunca_comprou")).toMatchObject({
-      acoes: [{ acao: "perder_card", deal_id: "D", motivo: "nunca_comprou" }],
+      acoes: [{ acao: "perder_card", deal_id: "D", motivo: "outro", observacao: "Nunca comprou (importação de julho/2026)" }],
+    });
+    expect(planoDeGravacao(j, "perdido_outro")).toMatchObject({
+      acoes: [{ acao: "perder_card", deal_id: "D", motivo: "outro", observacao: null }],
     });
   });
 
@@ -251,6 +261,21 @@ describe("aindaVale: a pendência sai sozinha se alguém já resolveu por fora",
     expect(aindaVale("segmento", { segmento_na_carga: "atacado" }, { existe: true, segmento: "atacado", segmento_fonte: "manual" })).toBe(false);
   });
 
+  it("segmento: o 'manual' gravado pelo desfazer do próprio aviso não conta como resolvido por fora", () => {
+    // O gatilho da S5 só deixa um segmento manual mudar por outra escrita manual: o desfazer
+    // devolve o valor de antes marcado com MARCA_DESFAZER, e a pendência volta a valer.
+    expect(
+      aindaVale("segmento", { segmento_na_carga: null }, {
+        existe: true, segmento: null, segmento_fonte: "manual", segmento_por: `${MARCA_DESFAZER} rafael@x`,
+      }),
+    ).toBe(true);
+    expect(
+      aindaVale("segmento", { segmento_na_carga: null }, {
+        existe: true, segmento: null, segmento_fonte: "manual", segmento_por: "joao@x",
+      }),
+    ).toBe(false);
+  });
+
   it("venda: caduca quando ganha tipo ou é cancelada", () => {
     expect(aindaVale("venda", {}, { existe: true, tipo: null, status: "registrada" })).toBe(true);
     expect(aindaVale("venda", {}, { existe: true, tipo: "kit", status: "registrada" })).toBe(false);
@@ -282,5 +307,27 @@ describe("aindaVale: a pendência sai sozinha se alguém já resolveu por fora",
     for (const tipo of ["segmento", "venda", "ja_chamado", "mesma_pessoa", "motivo_perda", "confirma_optout"] as const) {
       expect(aindaVale(tipo, {}, { existe: false })).toBe(false);
     }
+  });
+});
+
+describe("podeDesfazer: quem desfaz e até quando", () => {
+  const respondida = p({ estado: "resolvida", respondida_por: JOAO, respondida_em: "2026-12-07T12:58:00Z" });
+
+  it("o dono desfaz a própria resposta por alguns minutos", () => {
+    expect(DESFAZER_MINUTOS).toBe(10);
+    expect(podeDesfazer(respondida, { userId: JOAO, admin: false, agora: AGORA })).toBe(true);
+    expect(podeDesfazer(respondida, { userId: JOAO, admin: false, agora: new Date("2026-12-07T13:09:00Z") })).toBe(false);
+  });
+
+  it("administrador desfaz a qualquer hora; outro vendedor nunca", () => {
+    const tarde = new Date("2026-12-20T13:00:00Z");
+    expect(podeDesfazer(respondida, { userId: "rafael", admin: true, agora: tarde })).toBe(true);
+    expect(podeDesfazer(respondida, { userId: "outro", admin: false, agora: AGORA })).toBe(false);
+  });
+
+  it("'não sei' também se desfaz; aberta e caducada não", () => {
+    expect(podeDesfazer({ ...respondida, estado: "nao_sei" }, { userId: JOAO, admin: false, agora: AGORA })).toBe(true);
+    expect(podeDesfazer({ ...respondida, estado: "aberta" }, { userId: JOAO, admin: true, agora: AGORA })).toBe(false);
+    expect(podeDesfazer({ ...respondida, estado: "caducou" }, { userId: JOAO, admin: true, agora: AGORA })).toBe(false);
   });
 });
