@@ -1,6 +1,7 @@
 "use client";
 
 import { RepassesEsperandoBloco } from "@/components/repasses-esperando-bloco";
+import { PendenciasAdminBloco } from "@/components/aviso-joao/pendencias-admin-bloco";
 
 /**
  * Prateleira de avisos no alto do Dashboard (H10, 07/12/2026).
@@ -19,6 +20,8 @@ export function AvisosDoTopo() {
     <div className="mb-8 grid items-start gap-4 empty:hidden md:grid-cols-2">
       {/* Leads repassados ao vendedor que ainda esperam atendimento (o mesmo de /conversas). */}
       <RepassesEsperandoBloco variante="painel" atalho={{ rotulo: "Abrir a fila do dia", href: "/vendas" }} />
+      {/* S12: quanto o João já respondeu do aviso "João, leia" (só administrador). */}
+      <PendenciasAdminBloco />
       {/* Próximo aviso entra aqui, como irmão. */}
     </div>
   );
