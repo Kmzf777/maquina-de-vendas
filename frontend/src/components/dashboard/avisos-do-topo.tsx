@@ -18,7 +18,7 @@ export function AvisosDoTopo() {
   return (
     <div className="mb-8 grid items-start gap-4 empty:hidden md:grid-cols-2">
       {/* Leads repassados ao vendedor que ainda esperam atendimento (o mesmo de /conversas). */}
-      <RepassesEsperandoBloco variante="painel" />
+      <RepassesEsperandoBloco variante="painel" atalho={{ rotulo: "Abrir a fila do dia", href: "/vendas" }} />
       {/* Próximo aviso entra aqui, como irmão. */}
     </div>
   );

@@ -456,7 +456,7 @@ export function ChatList({
 
       {/* Leads repassados ao vendedor que ainda esperam atendimento (H1a): bloco da coluna,
           logo acima das abas. Não desenha nada quando ninguém espera. */}
-      <RepassesEsperandoBloco />
+      <RepassesEsperandoBloco atalho={{ rotulo: "Abrir a fila do dia", href: "/vendas" }} />
 
       {/* Tabs — horizontal carousel */}
       <div className="relative pb-2">
