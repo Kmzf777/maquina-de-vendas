@@ -109,7 +109,7 @@ describe("avaliarCliente", () => {
     expect(item?.ciclo_dias).toBe(40);
     expect(item?.dias_sem_pedido).toBe(49);
     expect(item?.dias_de_atraso).toBe(9);
-    expect(item?.avisa_em).toBe(antes(1)); // último pedido + 48
+    expect(item?.avisa_em).toBe(HOJE); // 1º dia além de ciclo + folga: último pedido + 49
   });
   it("atacado com 1 ou 2 pedidos devolve null (é da régua)", () => {
     expect(avaliarCliente(linha({ n_pedidos: 2, dias_pedido: [antes(200), antes(100)] }), HOJE)).toBeNull();
