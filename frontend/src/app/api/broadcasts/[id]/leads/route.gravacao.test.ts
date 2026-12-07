@@ -18,7 +18,13 @@ type Linha = Record<string, unknown>;
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `lead-${String(i).padStart(5, "0")}`);
 
 function instalar(tabelas: Record<string, Linha[]>, opcoes?: OpcoesDoFalso) {
-  const todas = { broadcasts: [{ id: "b1", total_leads: 0 }], broadcast_leads: [], leads: [], deals: [], ...tabelas };
+  const todas: Record<string, Linha[]> = {
+    broadcasts: [{ id: "b1", total_leads: 0 }],
+    broadcast_leads: [],
+    leads: [],
+    deals: [],
+    ...tabelas,
+  };
   const falso = postgrestFalso(todas, opcoes);
   vi.mocked(getServiceSupabase).mockResolvedValue(falso.cliente as never);
   return { ...falso, tabelas: todas };

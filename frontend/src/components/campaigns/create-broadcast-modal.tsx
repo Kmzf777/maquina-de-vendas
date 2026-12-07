@@ -522,11 +522,19 @@ export function CreateBroadcastModal({
       const broadcast = await res.json();
 
       if (leadTab === "crm" && selectedLeadIds.size > 0) {
-        await fetch(`/api/broadcasts/${broadcast.id}/leads`, {
+        const leadsRes = await fetch(`/api/broadcasts/${broadcast.id}/leads`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ lead_ids: [...selectedLeadIds] }),
         });
+        // S14: a gravação dos destinatários agora avisa quando falha. Disparo com público
+        // pela metade não segue para "iniciar agora": fica como rascunho, com o aviso.
+        if (!leadsRes.ok) {
+          const err = await leadsRes.json().catch(() => ({}));
+          alert(`Erro ao gravar os destinatários: ${err.error ?? leadsRes.statusText}`);
+          onCreated();
+          return;
+        }
       } else if (leadTab === "csv" && csvFile) {
         const formData = new FormData();
         formData.append("file", csvFile);
