@@ -41,17 +41,16 @@ export function RepassePopup() {
         className="fixed top-16 right-3 z-50 flex w-[340px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 pointer-events-none md:top-3"
       >
         {mostrarFaixa && (
-          <div className="pointer-events-auto flex items-center gap-2 rounded-[8px] border border-[#dedbd6] bg-[#faf9f6] px-3 py-2 shadow-sm">
-            <p className="flex-1 text-[12px] leading-snug text-[#313130]">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 rounded-[8px] border border-[#dedbd6] bg-[#faf9f6] px-3 py-2 shadow-sm">
+            <p className="w-full text-[12px] leading-snug text-[#313130]">
               Receba o aviso de lead novo mesmo com o CRM em outra aba.
             </p>
             <button
               type="button"
               onClick={pedirPermissao}
-              aria-label="Ativar avisos de lead novo"
-              className="rounded-[4px] bg-[#111111] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-[#313130]"
+              className="order-2 rounded-[4px] bg-[#111111] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-[#313130]"
             >
-              Ativar
+              Ativar avisos de lead novo
             </button>
             <button
               type="button"
