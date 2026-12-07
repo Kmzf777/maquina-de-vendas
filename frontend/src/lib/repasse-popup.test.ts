@@ -129,11 +129,20 @@ describe("avancarEstado", () => {
     expect(res.novosPopups).toEqual([]);
   });
 
-  it("repasse que chegou fora do horário → 'fora', calado, mesmo recente", () => {
+  // H32 (Rafael, 07/12/2026, "15 B"): o cartão "N leads chegaram fora do horário" saiu. Quem
+  // chega fora do horário vai direto para a lista (o bloco de /conversas e do Dashboard), calado.
+  it("repasse que chegou fora do horário → lista, calado, mesmo recente", () => {
     const noite = new Date("2026-12-07T22:00:10-03:00");
     const r = repasse("a", "2026-12-07T22:00:00-03:00");
     const res = avancarEstado({}, [r], { agora: noite, janelas });
-    expect(res.estado).toEqual({ a: "fora" });
+    expect(res.estado).toEqual({ a: "lista" });
+    expect(res.novosPopups).toEqual([]);
+  });
+
+  it("estado antigo 'fora' (gravado antes do H32) é tratado como lista", () => {
+    const r = repasse("a", "2026-12-06T23:00:00-03:00");
+    const res = avancarEstado({ a: "fora" } as never, [r], { agora, janelas });
+    expect(res.estado).toEqual({ a: "lista" });
     expect(res.novosPopups).toEqual([]);
   });
 
@@ -156,34 +165,22 @@ describe("montarVisao", () => {
   it("no máximo 3 pop-ups, mais antigo primeiro; o resto vai para a lista", () => {
     const rs = ["a", "b", "c", "d"].map((id, i) => repasse(id, `2026-12-07T10:5${5 + i}:00-03:00`));
     const estado = { a: "popup", b: "popup", c: "popup", d: "popup" } as const;
-    const v = montarVisao({ ...estado }, rs, { agora, janelas, aberturaPendente: false });
+    const v = montarVisao({ ...estado }, rs);
     expect(v.popups.map((x) => x.id)).toEqual(["a", "b", "c"]);
     expect(v.esperando.map((x) => x.id)).toEqual(["d"]);
   });
 
   it("lista junta adiados e os de fora do horário, mais antigo primeiro", () => {
     const rs = [repasse("n", "2026-12-06T23:00:00-03:00"), repasse("l", "2026-12-07T10:20:00-03:00")];
-    const v = montarVisao({ n: "fora", l: "lista" }, rs, { agora, janelas, aberturaPendente: false });
+    const v = montarVisao({ n: "lista", l: "lista" }, rs);
     expect(v.popups).toEqual([]);
     expect(v.esperando.map((x) => x.id)).toEqual(["n", "l"]);
-    expect(v.fora).toBe(1);
   });
 
-  it("resumo de fora do horário aparece dentro do horário", () => {
+  it("a visão não tem mais resumo de fora do horário (H32): só pop-ups e lista", () => {
     const rs = [repasse("n", "2026-12-06T23:00:00-03:00")];
-    expect(montarVisao({ n: "fora" }, rs, { agora, janelas, aberturaPendente: false }).mostrarResumo).toBe(true);
-  });
-
-  it("fora do horário o resumo só aparece ao abrir o CRM", () => {
-    const noite = new Date("2026-12-07T22:00:00-03:00");
-    const rs = [repasse("n", "2026-12-07T21:00:00-03:00")];
-    expect(montarVisao({ n: "fora" }, rs, { agora: noite, janelas, aberturaPendente: false }).mostrarResumo).toBe(false);
-    expect(montarVisao({ n: "fora" }, rs, { agora: noite, janelas, aberturaPendente: true }).mostrarResumo).toBe(true);
-  });
-
-  it("sem nenhum 'fora' não há resumo", () => {
-    const rs = [repasse("l", "2026-12-07T10:20:00-03:00")];
-    expect(montarVisao({ l: "lista" }, rs, { agora, janelas, aberturaPendente: true }).mostrarResumo).toBe(false);
+    const v = montarVisao({ n: "lista" }, rs);
+    expect(Object.keys(v).sort()).toEqual(["esperando", "popups"]);
   });
 });
 
@@ -209,5 +206,8 @@ describe("estado no navegador", () => {
     expect(lerEstado(s, "u1")).toEqual({});
     s.setItem("crm:repasse-popup:v1:u1", JSON.stringify({ a: "inventado", b: "lista" }));
     expect(lerEstado(s, "u1")).toEqual({ b: "lista" });
+    // "fora" é de antes do H32: lido como lista, para o lead não sumir.
+    s.setItem("crm:repasse-popup:v1:u1", JSON.stringify({ c: "fora", d: "popup" }));
+    expect(lerEstado(s, "u1")).toEqual({ c: "lista", d: "popup" });
   });
 });

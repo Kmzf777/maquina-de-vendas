@@ -184,29 +184,34 @@ describe("useRepassesPendentes", () => {
     expect(aviso.tocarSomDeLeadNovo).toHaveBeenCalledTimes(1);
   });
 
-  it("fora do horário: acumula calado e mostra o resumo ao abrir; reconhecer manda tudo para a lista", async () => {
+  // H32 (Rafael, 07/12/2026): sem cartão de "N leads chegaram fora do horário". Quem chega
+  // fora do horário vai calado para a lista do bloco; nada flutua, nada toca, o título não muda.
+  it("fora do horário: vai calado para a lista, sem cartão, sem som e sem mexer no título", async () => {
     vi.setSystemTime(new Date("2026-12-07T22:00:00-03:00"));
+    document.title = "CRM Canastra";
     responder([repasse("n1", "2026-12-07T21:59:50-03:00"), repasse("n2", "2026-12-07T21:30:00-03:00")]);
     const { result } = renderHook(() => useRepassesPendentes());
     await passar(0);
     expect(result.current.popups).toEqual([]);
-    expect(result.current.fora).toBe(2);
-    expect(result.current.mostrarResumo).toBe(true);
+    expect(result.current.esperando.map((r) => r.id)).toEqual(["n2", "n1"]);
+    expect(lerRepassesEsperando().esperando.map((r) => r.id)).toEqual(["n2", "n1"]);
     expect(aviso.tocarSomDeLeadNovo).not.toHaveBeenCalled();
+    expect(aviso.notificarNavegador).not.toHaveBeenCalled();
+    expect(document.title).toBe("CRM Canastra");
+    // O contrato do hook não oferece mais resumo nem "reconhecer".
+    expect(result.current).not.toHaveProperty("mostrarResumo");
+    expect(result.current).not.toHaveProperty("fora");
+    expect(result.current).not.toHaveProperty("reconhecerResumo");
+  });
 
-    act(() => result.current.reconhecerResumo());
-    expect(result.current.mostrarResumo).toBe(false);
-    expect(result.current.fora).toBe(0);
-    expect(result.current.esperando).toHaveLength(2);
-
-    // Outro chega ainda fora do horário, com o CRM aberto: entra calado, sem resumo.
-    responder([
-      repasse("n1", "2026-12-07T21:59:50-03:00"), repasse("n2", "2026-12-07T21:30:00-03:00"),
-      repasse("n3", "2026-12-07T22:00:10-03:00"),
-    ]);
-    await passar(INTERVALO_MS);
-    expect(result.current.esperando).toHaveLength(3);
-    expect(result.current.mostrarResumo).toBe(false);
+  it("no começo do horário os que chegaram de noite continuam na lista, sem virar pop-up", async () => {
+    vi.setSystemTime(new Date("2026-12-07T09:59:50-03:00"));
+    responder([repasse("n1", "2026-12-07T09:55:00-03:00")]);
+    const { result } = renderHook(() => useRepassesPendentes());
+    await passar(0);
+    await passar(INTERVALO_MS); // 10h00: dentro do horário
+    expect(result.current.popups).toEqual([]);
+    expect(result.current.esperando.map((r) => r.id)).toEqual(["n1"]);
     expect(aviso.tocarSomDeLeadNovo).not.toHaveBeenCalled();
   });
 

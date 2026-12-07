@@ -93,12 +93,6 @@ describe("RepassePopup", () => {
     expect(screen.getByText("Lead novo para João Brás")).toBeTruthy();
   });
 
-  it("resumo no plural", () => {
-    hook({ esperando: [repasse("x"), repasse("y")], fora: 2, mostrarResumo: true });
-    render(<RepassePopup />);
-    expect(screen.getByText("2 leads chegaram fora do horário")).toBeTruthy();
-  });
-
   it("faixa de permissão: aparece para quem recebe repasse e ainda não decidiu; pede só no clique", () => {
     const h = hook({ permissao: "default" });
     render(<RepassePopup />);
@@ -120,7 +114,7 @@ describe("RepassePopup", () => {
   // H1(a), palavra do Rafael em 06/12/2026: "isso não deve ficar fixado [...] deve ficar em
   // alguma seção ou bloco de alguma página". O contador e a lista saíram daqui: moram no
   // bloco da coluna de conversas (`repasses-esperando-bloco`). Aqui ficam só os cartões do
-  // momento do repasse e o resumo de fora do horário.
+  // momento do repasse.
   it("não desenha contador nem lista de espera em lugar nenhum", () => {
     hook({ esperando: [repasse("x", { primeiro_nome: "Ana" }), repasse("y")] });
     const { container } = render(<RepassePopup />);
@@ -128,15 +122,23 @@ describe("RepassePopup", () => {
     expect(screen.queryByText(/esperando atendimento/)).toBeNull();
   });
 
-  it("resumo de fora do horário: 'Ver lista' reconhece, leva a /conversas e abre o bloco de lá", () => {
-    const h = hook({ esperando: [repasse("x", { primeiro_nome: "Ana" })], fora: 1, mostrarResumo: true });
-    render(<RepassePopup />);
-    expect(screen.getByText("1 lead chegou fora do horário")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Ver lista" }));
-    expect(h.reconhecerResumo).toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith("/conversas");
-    expect(lerRepassesEsperando().aberta).toBe(true);
-    // A lista não é desenhada por cima da tela.
-    expect(screen.queryByText("Ana")).toBeNull();
+  // H32 (Rafael, 07/12/2026, "15 B"): tirar o cartão "N leads chegaram fora do horário".
+  // Fica só o bloco (conversas e Dashboard). Mesmo que algo ainda mande os campos antigos,
+  // o cartão não é desenhado.
+  it("não desenha o cartão de fora do horário", () => {
+    hook({ esperando: [repasse("x"), repasse("y")], fora: 2, mostrarResumo: true });
+    const { container } = render(<RepassePopup />);
+    expect(container.textContent).toBe("");
+    expect(screen.queryByText(/fora do horário/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ver lista" })).toBeNull();
+  });
+
+  it("a única coisa que flutua é o pop-up de lead novo (e a faixa de permissão)", () => {
+    hook({ popups: [repasse("a")], esperando: [repasse("x")] });
+    const { container } = render(<RepassePopup />);
+    const fixos = container.querySelectorAll(".fixed");
+    expect(fixos).toHaveLength(1);
+    expect(fixos[0].textContent).toContain("Lead novo para você");
+    expect(fixos[0].textContent).not.toContain("esperando atendimento");
   });
 });
