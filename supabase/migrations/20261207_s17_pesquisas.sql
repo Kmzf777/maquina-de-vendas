@@ -10,7 +10,7 @@
 --                      o clique do joao_kit_serviu). A linha com status 'enviada' é o estado
 --                      da pesquisa: a resposta é casada com ela (backend/app/pesquisas/gravacao.py).
 -- pesquisa_perda_publico()  quem pode receber a pesquisa de perda hoje.
--- nps_publico()             quem pode receber o NPS hoje (1ª compra ou semestral).
+-- nps_publico()             quem pode receber o NPS pós-venda hoje (1ª compra, por segmento).
 --
 -- Ninguém além do servidor lê ou grava (RLS ligada, sem política; service_role só).
 
@@ -24,7 +24,11 @@ create table if not exists public.pesquisa_respostas (
   deal_id          uuid references public.deals(id) on delete set null,
   vendedor_id      uuid,
   tipo             text not null check (tipo in ('perda', 'nps', 'nps_kit')),
-  ocasiao          text check (ocasiao in ('piloto', 'lote', 'perdido', 'primeira_compra', 'semestral', 'pos_kit')),
+  ocasiao          text check (ocasiao in ('piloto', 'lote', 'perdido', 'pos_venda', 'semestral', 'pos_kit')),
+  -- NPS: dois, um por segmento (H59). Perda e kit: nulo.
+  segmento         text check (segmento in ('atacado', 'private_label')),
+  -- Número que enviou: perda e kit pelo João; NPS pós-venda pela Valéria.
+  canal            text not null default 'joao' check (canal in ('joao', 'valeria')),
   template         text,
   status           text not null default 'enviada'
                    check (status in ('enviada', 'respondida', 'sem_resposta', 'saiu')),
@@ -44,7 +48,7 @@ create table if not exists public.pesquisa_respostas (
   comentario       text check (char_length(comentario) <= 1000),
   observacao       text,
   quer_voltar      boolean not null default false,
-  avisar_se_mudar  boolean not null default false,
+  -- Data do novo contato pedido na pesquisa de perda; sai pelo joao_recontato (H62).
   chamar_em        date,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now()
@@ -142,20 +146,21 @@ $$;
 comment on function public.pesquisa_perda_publico(timestamptz) is
   'Quem pode receber a pesquisa de perda hoje (S17). Só leitura. Desenho: S17-desenho-perda-nps.md §2 e §7.';
 
--- ── Público do NPS ──────────────────────────────────────────────────────────────────────
--- Cliente B2B = venda (não kit) com vendedor João ou lead de segmento atacado/private label.
--- primeira_compra: 14 a 30 dias depois da 1ª compra B2B, sem NPS anterior.
--- semestral:       compra B2B nos últimos 6 meses e nenhum NPS nos últimos 6 meses.
--- Fora: sem telefone, opt-out, blacklist, número errado; kit comprado há menos de 30 dias;
--- orçamento nos últimos 14 dias sem venda; mensagem automática nos últimos 7 dias; job de
--- follow-up pendente; matrícula ativa; pesquisa de perda aberta.
+-- ── Público do NPS pós-venda (H59/H60: só a 1ª compra, dois NPS, sai pela Valéria) ──────
+-- Primeira venda (não kit) do lead, pelo segmento do lead:
+--   atacado        14 a 30 dias depois da 1ª venda;
+--   private_label  45 a 60 dias depois (embalagem ~10 dias úteis + produção + entrega;
+--                  45 é PROPOSTA, espera o Rafael).
+-- Nunca recebeu NPS. Fora: sem telefone, opt-out, blacklist, número errado; kit comprado há
+-- menos de 30 dias; orçamento nos últimos 14 dias sem venda; mensagem automática nos últimos
+-- 7 dias; job de follow-up pendente; matrícula ativa; pesquisa de perda aberta.
 create or replace function public.nps_publico(p_agora timestamptz default now())
 returns table (
-  lead_id             uuid,
-  ocasiao             text,
-  vendedor            text,
-  primeira_compra_em  timestamptz,
-  ultima_compra_em    timestamptz
+  lead_id     uuid,
+  segmento    text,
+  ocasiao     text,
+  vendedor    text,
+  venda_em    timestamptz
 )
 language sql
 stable
@@ -163,45 +168,37 @@ security invoker
 set search_path = public
 as $$
   with v as (
-    select s.lead_id, s.sold_at, s.sold_by, l.segmento,
+    select s.lead_id, s.sold_at, s.sold_by,
            exists (select 1 from public.sale_items i
                     where i.sale_id = s.id and public.fn_bling_produto_e_kit(i.bling_product_id)) as e_kit
       from public.sales s
-      join public.leads l on l.id = s.lead_id
      where s.status <> 'cancelada'
-  ), b2b as (
-    select v.lead_id, min(v.sold_at) as primeira, max(v.sold_at) as ultima,
-           (array_agg(v.sold_by order by v.sold_at desc))[1] as vendedor
+       and s.lead_id is not null
+  ), primeira as (
+    select distinct on (v.lead_id) v.lead_id, v.sold_at, v.sold_by
       from v
      where not v.e_kit
-       and (v.sold_by ilike 'joao%' or v.segmento in ('atacado', 'private_label'))
-     group by v.lead_id
-  ), ultimo as (
-    select r.lead_id, max(r.enviada_em) as em
-      from public.pesquisa_respostas r
-     where r.tipo = 'nps'
-     group by r.lead_id
+     order by v.lead_id, v.sold_at
   ), cand as (
-    select b.lead_id, b.vendedor, b.primeira, b.ultima,
-           case
-             when u.em is null
-              and b.primeira <= p_agora - interval '14 days'
-              and b.primeira >  p_agora - interval '30 days' then 'primeira_compra'
-             when b.ultima >= p_agora - interval '6 months'
-              and b.primeira <= p_agora - interval '14 days'
-              and (u.em is null or u.em <= p_agora - interval '6 months') then 'semestral'
-           end as ocasiao
-      from b2b b
-      left join ultimo u on u.lead_id = b.lead_id
+    select p.lead_id, l.segmento, p.sold_by, p.sold_at
+      from primeira p
+      join public.leads l on l.id = p.lead_id
+     where l.segmento in ('atacado', 'private_label')
+       and (   (l.segmento = 'atacado'
+                and p.sold_at <= p_agora - interval '14 days'
+                and p.sold_at >  p_agora - interval '30 days')
+            or (l.segmento = 'private_label'
+                and p.sold_at <= p_agora - interval '45 days'
+                and p.sold_at >  p_agora - interval '60 days'))
+       and l.phone is not null
+       and not coalesce(l.opt_out, false)
+       and (l.metadata->>'blacklisted_at') is null
+       and (l.metadata->>'wrong_number_at') is null
   )
-  select c.lead_id, c.ocasiao, c.vendedor, c.primeira, c.ultima
+  select c.lead_id, c.segmento, 'pos_venda'::text, c.sold_by, c.sold_at
     from cand c
-    join public.leads l on l.id = c.lead_id
-   where c.ocasiao is not null
-     and l.phone is not null
-     and not coalesce(l.opt_out, false)
-     and (l.metadata->>'blacklisted_at') is null
-     and (l.metadata->>'wrong_number_at') is null
+   where not exists (select 1 from public.pesquisa_respostas r
+                      where r.lead_id = c.lead_id and r.tipo = 'nps')
      and not exists (select 1 from v where v.lead_id = c.lead_id and v.e_kit
                         and v.sold_at >= p_agora - interval '30 days')
      and not exists (select 1 from public.quotes q
@@ -217,11 +214,11 @@ as $$
                       where ce.lead_id = c.lead_id and ce.status in ('active', 'paused'))
      and not exists (select 1 from public.pesquisa_respostas r
                       where r.lead_id = c.lead_id and r.tipo = 'perda' and r.status = 'enviada')
-   order by c.ocasiao, c.ultima desc;
+   order by c.segmento, c.sold_at;
 $$;
 
 comment on function public.nps_publico(timestamptz) is
-  'Quem pode receber o NPS hoje (S17): primeira_compra ou semestral. Só leitura. Desenho: S17-desenho-perda-nps.md §2, §4 e §7.';
+  'Quem pode receber o NPS pós-venda hoje (S17, H59/H60): 1ª compra, atacado 14 dias e private label 45 dias depois; sai pela Valéria. Só leitura.';
 
 -- Só o servidor do CRM (service role) chama.
 revoke all on function public.pesquisa_perda_publico(timestamptz) from public;

@@ -9,8 +9,9 @@ mensagem, agora com "Não tive resposta". Textos em
 AINDA NÃO ESTÁ LIGADO: nenhum envio, runner ou gancho de inbound chama `decidir`. Quem grava
 a resposta é `app/pesquisas/gravacao.py`; ligar é outra decisão do Rafael.
 
-Nenhuma resposta promete envio automático: "chamar em 15 dias" e "avisar se mudar" viram
-dado (`pesquisa_respostas.chamar_em` / `avisar_se_mudar`) que o João vê no painel.
+"Ainda estou vendo" e os motivos de condição (frete, mínimo, bônus) oferecem um novo contato
+em 15 dias: a data vai para `pesquisa_respostas.chamar_em` e o contato sai sozinho pelo template
+`joao_recontato` (resposta 5 C do Rafael, H62). Quem agenda o envio é a cadência do João.
 
 Mesmo desenho da Recuperação (`flows.py` + `engine.py`): dados puros e uma decisão pura
 (`decidir`), testável sem banco; o único I/O daqui é `aplicar` (motivo no card).
@@ -106,9 +107,9 @@ BOTOES_PRECO: tuple[Opcao, ...] = (
     Opcao("preco_margem", "Não dava a margem", "preco_margem", observacao="não dava a margem dele"),
 )
 
-PERGUNTA_AVISAR = "Obrigado! Isso ajuda muito. Se a gente mudar essa condição, posso te avisar?"
+PERGUNTA_AVISAR = "Obrigado! Isso ajuda muito. Quer que eu te chame de novo daqui a 15 dias?"
 BOTOES_AVISAR: tuple[Opcao, ...] = (
-    Opcao("avisar_sim", "Pode avisar", observacao="pode avisar se a condição mudar"),
+    Opcao("avisar_sim", "Pode chamar", observacao="pediu novo contato em 15 dias (condição)"),
     Opcao("avisar_nao", "Não precisa"),
 )
 
@@ -118,6 +119,7 @@ BOTOES_RECONTATO: tuple[Opcao, ...] = (
     Opcao("recontato_nao", "Não precisa"),
 )
 RECONTATO_DIAS = 15
+TEMPLATE_RECONTATO = "joao_recontato"
 
 PERGUNTA_SEM_RESPOSTA = (
     "Poxa, {nome}, desculpa por isso. A falha foi nossa. Quer que eu te chame para a gente retomar?"
@@ -165,7 +167,6 @@ class Decisao:
     concorrente: str | None = None
     observacao: str | None = None
     recontato_dias: int | None = None
-    avisar_se_mudar: bool = False
     marcar_consumidor_final: bool = False
     # Volta ao João, no topo da fila ("Ainda quero comprar" ou "Pode chamar" depois de
     # "Não tive resposta").
@@ -198,6 +199,12 @@ def casar(no: str, payload: str | None, titulo: str | None = None) -> Opcao | No
             return por_id[chave]
     por_titulo = {normalizar(o.titulo): o for o in opcoes}
     return por_titulo.get(normalizar(payload)) or por_titulo.get(normalizar(titulo))
+
+
+def variaveis_recontato(nome: str | None, chamar_em) -> tuple[str, str]:
+    """{{1}} e {{2}} do `joao_recontato`: primeiro nome e a data combinada ("22/12")."""
+    primeiro = ((nome or "").split() or [""])[0]
+    return primeiro, f"{chamar_em:%d/%m}"
 
 
 def _com_nome(modelo: str, nome: str) -> str:
@@ -258,8 +265,7 @@ def decidir(no: str, *, payload: str | None = None, titulo: str | None = None,
         codigo=opcao.codigo,
         concorrente=opcao.concorrente,
         observacao=opcao.observacao,
-        recontato_dias=RECONTATO_DIAS if opcao.id == "recontato_sim" else None,
-        avisar_se_mudar=opcao.id == "avisar_sim",
+        recontato_dias=RECONTATO_DIAS if opcao.id in ("recontato_sim", "avisar_sim") else None,
         quer_voltar=opcao.id == "chamar_sim",
     )
 

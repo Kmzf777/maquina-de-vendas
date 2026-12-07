@@ -1,7 +1,11 @@
 """NPS de 0 a 10 (decisões "novo" e N45; S17, 07/12/2026). PURO: nada aqui lê ou grava banco.
 
-Uma pergunta, um template: `nps_semestral` (aprovado como marketing em 07/12) serve à 1ª
-compra e à volta semestral, porque o texto não cita semestre nem pedido. A nota é DIGITADA.
+Respostas do Rafael (07/12, H59/H60): por agora só o NPS da PRIMEIRA compra, que é a pesquisa
+de pós-venda e sai pela VALÉRIA (número dela), com dois NPS: atacado e private label, cada um
+com template, momento e pergunta de volta próprios. O private label passa ~10 dias úteis
+comprando e fazendo a embalagem antes de produzir, então 14 dias depois da venda não serve:
+45 dias é PROPOSTA, esperando o Rafael. O `nps_semestral` (do João) fica para depois.
+A nota é DIGITADA.
 
 Leitura da nota: conservadora de propósito. Só vira nota a mensagem que, tirada a cortesia
 ("bom dia", "obrigado", "nota"), é o número sozinho, "9/10" ou "8 de 10". Qualquer outra
@@ -16,7 +20,14 @@ from __future__ import annotations
 import re
 import unicodedata
 
-TEMPLATE_NPS = "nps_semestral"
+SEGMENTOS: tuple[str, ...] = ("atacado", "private_label")
+TEMPLATE_POR_SEGMENTO: dict[str, str] = {
+    "atacado": "valeria_nps_atacado",
+    "private_label": "valeria_nps_private_label",
+}
+# Dias depois da PRIMEIRA venda confirmada. private_label: proposta, espera o Rafael.
+DIAS_DEPOIS_DA_VENDA: dict[str, int] = {"atacado": 14, "private_label": 45}
+TEMPLATE_SEMESTRAL = "nps_semestral"  # do João; o semestral ficou para depois (4 C)
 TEMPLATE_KIT = "joao_kit_serviu"
 
 _NUMEROS_ESCRITOS: dict[str, int] = {
@@ -37,12 +48,17 @@ _FAIXAS_KIT: dict[str, str] = {
     "nao serviu": "nao_serviu",
 }
 
+# Voz da Valéria (feminino). A pergunta da nota baixa é própria de cada segmento.
+_O_QUE_PESOU: dict[str, str] = {
+    "atacado": "o café, o preço, a entrega ou o atendimento?",
+    "private_label": "o café, a embalagem, o prazo ou o atendimento?",
+}
 _RESPOSTA_BAIXA = (
-    "Obrigado pela sinceridade, {nome}. O que mais pesou para essa nota?\n\n"
-    "Eu vou ler pessoalmente e te dou um retorno."
+    "Obrigada pela sinceridade, {nome}. O que mais pesou: {pesou}\n\n"
+    "Vou passar para o João, e ele te dá um retorno."
 )
-_RESPOSTA_MEDIA = "Obrigado, {nome}! O que faltou para ser um 10?"
-_RESPOSTA_ALTA = "Que bom saber disso, {nome}! Obrigado."
+_RESPOSTA_MEDIA = "Obrigada, {nome}! O que faltou para ser um 10?"
+_RESPOSTA_ALTA = "Que bom saber disso, {nome}! Obrigada."
 
 
 def _sem_acento(texto: str) -> str:
@@ -95,10 +111,12 @@ def espera_comentario(nota: int) -> bool:
     return faixa(nota) != "promotor"
 
 
-def resposta(nota: int, nome: str = "") -> str:
-    """O texto livre que responde à nota (dentro da janela de 24 h que a resposta abriu)."""
+def resposta(nota: int, nome: str, segmento: str) -> str:
+    """O texto livre da Valéria que responde à nota (na janela de 24 h que a resposta abriu)."""
+    if segmento not in SEGMENTOS:
+        raise ValueError(f"segmento sem NPS: {segmento!r}")
     modelo = {"detrator": _RESPOSTA_BAIXA, "neutro": _RESPOSTA_MEDIA,
-              "promotor": _RESPOSTA_ALTA}[faixa(nota)]
+              "promotor": _RESPOSTA_ALTA}[faixa(nota)].replace("{pesou}", _O_QUE_PESOU[segmento])
     nome = (nome or "").strip()
     if not nome:
         return modelo.replace(", {nome}", "")

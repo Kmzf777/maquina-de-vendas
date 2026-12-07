@@ -24,7 +24,9 @@ logger = logging.getLogger(__name__)
 TABELA = "pesquisa_respostas"
 TIPOS: tuple[str, ...] = ("perda", "nps", "nps_kit")
 STATUS: tuple[str, ...] = ("enviada", "respondida", "sem_resposta", "saiu")
-OCASIOES: tuple[str, ...] = ("piloto", "lote", "perdido", "primeira_compra", "semestral", "pos_kit")
+OCASIOES: tuple[str, ...] = ("piloto", "lote", "perdido", "pos_venda", "semestral", "pos_kit")
+# Por qual número a pesquisa sai: perda e kit pelo João; NPS pós-venda pela Valéria (H59).
+CANAL_POR_TIPO: dict[str, str] = {"perda": "joao", "nps": "valeria", "nps_kit": "joao"}
 
 NO_NOTA = "aguardando_nota"
 NO_COMENTARIO = "aguardando_comentario"
@@ -54,16 +56,24 @@ def _nota_no_lead(sb, lead_id: str, texto: str) -> None:
 
 # ── Envio (o registro; o envio em si é de quem liga) ────────────────────────
 def abrir(lead_id: str, tipo: str, *, template: str, ocasiao: str, deal_id: str | None = None,
-          vendedor_id: str | None = None, agora: datetime | None = None, sb=None) -> str | None:
-    """Registra uma pesquisa enviada. Devolve o id da linha, ou None."""
+          vendedor_id: str | None = None, segmento: str | None = None,
+          agora: datetime | None = None, sb=None) -> str | None:
+    """Registra uma pesquisa enviada. Devolve o id da linha, ou None.
+
+    NPS exige o segmento (atacado ou private label): são dois NPS, com contas separadas.
+    """
     if tipo not in TIPOS or ocasiao not in OCASIOES:
         logger.error("pesquisas.abrir: tipo %r / ocasião %r fora do vocabulário", tipo, ocasiao)
+        return None
+    if tipo == "nps" and segmento not in nps.SEGMENTOS:
+        logger.error("pesquisas.abrir: NPS sem segmento válido (%r), lead %s", segmento, lead_id)
         return None
     agora = _agora(agora)
     try:
         res = _sb(sb).table(TABELA).insert({
             "lead_id": lead_id, "deal_id": deal_id, "vendedor_id": vendedor_id, "tipo": tipo,
             "ocasiao": ocasiao, "template": template, "status": "enviada",
+            "segmento": segmento, "canal": CANAL_POR_TIPO[tipo],
             "no_atual": NO_INICIAL[tipo], "enviada_em": agora.isoformat(),
         }).execute()
         return (res.data or [{}])[0].get("id")
@@ -114,8 +124,6 @@ def gravar_perda(pesquisa: dict, decisao: pp.Decisao, *, agora: datetime | None 
         update["observacao"] = decisao.observacao
     if decisao.quer_voltar:
         update["quer_voltar"] = True
-    if decisao.avisar_se_mudar:
-        update["avisar_se_mudar"] = True
     chamar_em = None
     if decisao.recontato_dias:
         chamar_em = agora.astimezone(_TZ_BR).date() + timedelta(days=decisao.recontato_dias)
@@ -136,8 +144,6 @@ def gravar_perda(pesquisa: dict, decisao: pp.Decisao, *, agora: datetime | None 
         if chamar_em is not None:
             _nota_no_lead(sb, lead_id,
                           f"[pesquisa de perda] pediu para o João chamar em {chamar_em:%d/%m/%Y}")
-        if decisao.avisar_se_mudar:
-            _nota_no_lead(sb, lead_id, "[pesquisa de perda] pode avisar se a condição mudar")
         return True
     except Exception as exc:
         logger.error("pesquisas.gravar_perda: pesquisa %s: %s", pesquisa.get("id"), exc)
@@ -202,6 +208,7 @@ def gravar_kit(lead_id: str, rotulo: str | None, *, deal_id: str | None = None,
         sb.table(TABELA).insert({
             "lead_id": lead_id, "deal_id": deal_id, "vendedor_id": vendedor_id, "tipo": "nps_kit",
             "ocasiao": "pos_kit", "template": nps.TEMPLATE_KIT, "status": "respondida",
+            "canal": CANAL_POR_TIPO["nps_kit"],
             "no_atual": NO_FIM, "enviada_em": agora.isoformat(), "respondida_em": agora.isoformat(),
             "escolha": faixa, "faixa": faixa,
         }).execute()
