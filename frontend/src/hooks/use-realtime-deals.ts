@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { onResubscribe } from "@/lib/realtime-resync";
+import { buscarDealsDoFunil } from "@/lib/deals-do-funil";
 import type { Deal } from "@/lib/types";
 
 export function useRealtimeDeals(pipelineId?: string | null) {
@@ -13,12 +14,8 @@ export function useRealtimeDeals(pipelineId?: string | null) {
 
   const fetchDeals = useCallback(async () => {
     const generation = ++generationRef.current;
-    let query = supabase
-      .from("deals")
-      .select("*, leads(id, name, company, phone, nome_fantasia, notes), pipeline_stages(id, label, key, dot_color, order_index, is_protected)")
-      .order("updated_at", { ascending: false });
-    if (pipelineId) query = query.eq("pipeline_id", pipelineId);
-    const { data } = await query;
+    // Em páginas: um pedido só era cortado em 1.000 linhas pelo servidor (H1c).
+    const data = await buscarDealsDoFunil(supabase, pipelineId);
     if (generation !== generationRef.current) return;
     if (data) setDeals(data);
     setLoading(false);
