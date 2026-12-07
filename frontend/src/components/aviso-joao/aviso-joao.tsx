@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAvisoJoao } from "@/hooks/use-aviso-joao";
 import { TelaPendencia } from "./tela-pendencia";
@@ -17,6 +17,15 @@ import { TelaPendencia } from "./tela-pendencia";
  * Recolhido, nada fica fixo na tela (H9): só o título da aba lembra quantas faltam.
  */
 export function AvisoJoao() {
+  // `useSearchParams` (no hook) pede um Suspense em volta para o Next montar as páginas.
+  return (
+    <Suspense fallback={null}>
+      <AvisoJoaoNaTela />
+    </Suspense>
+  );
+}
+
+function AvisoJoaoNaTela() {
   const { modo, atual, faltam, enviando, erro, ultima, responder, desfazer, liberar } = useAvisoJoao();
   const router = useRouter();
 

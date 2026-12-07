@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { modoDoAviso, novaLicenca, opcoesDe, type ModoAviso } from "@/lib/aviso-joao";
 import type { ItemTela } from "@/lib/aviso-joao-servidor";
 
@@ -45,6 +45,7 @@ function gravarLicenca(valor: string): void {
 
 export function useAvisoJoao() {
   const pathname = usePathname();
+  const leadNaUrl = useSearchParams()?.get("lead_id") ?? null;
   const [fila, setFila] = useState<Fila | null>(null);
   const [licenca, setLicenca] = useState<string | null>(() => lerLicenca());
   const [agora, setAgora] = useState(() => new Date());
@@ -105,10 +106,12 @@ export function useAvisoJoao() {
     setAgora(new Date());
   }, []);
 
-  // "Atender agora" do pop-up de lead novo leva a /conversas?lead_id=…: o CRM fica livre.
+  // "Atender agora" do pop-up de lead novo e o clique no aviso de mensagem nova levam a
+  // /conversas?lead_id=…: o CRM fica livre. Depende do lead_id também, porque estando já em
+  // /conversas só ele muda.
   useEffect(() => {
-    if (pathname === "/conversas" && /[?&]lead_id=/.test(window.location.search)) liberar();
-  }, [pathname, liberar]);
+    if (pathname === "/conversas" && leadNaUrl) liberar();
+  }, [pathname, leadNaUrl, liberar]);
 
   const modo: ModoAviso = modoDoAviso({
     userId: fila ? "logado" : null,
