@@ -12,6 +12,7 @@ const nav = vi.hoisted(() => ({ pathname: "/dashboard", push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
   useRouter: () => ({ push: nav.push, replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 import { AvisoJoao } from "./aviso-joao";
@@ -103,6 +104,17 @@ describe("AvisoJoao", () => {
     await screen.findByRole("dialog");
     window.history.pushState({}, "", "/conversas?lead_id=lead-9");
     nav.pathname = "/conversas";
+    rerender(<AvisoJoao />);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    window.history.pushState({}, "", "/");
+  });
+
+  it("já em /conversas, o aviso de mensagem nova de outro cliente (só o lead_id muda) também libera", async () => {
+    window.history.pushState({}, "", "/conversas");
+    nav.pathname = "/conversas";
+    const { rerender } = render(<AvisoJoao />);
+    await screen.findByRole("dialog");
+    window.history.pushState({}, "", "/conversas?lead_id=lead-7");
     rerender(<AvisoJoao />);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     window.history.pushState({}, "", "/");
