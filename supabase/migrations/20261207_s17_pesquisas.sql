@@ -63,7 +63,7 @@ create index if not exists pesquisa_respostas_lead_idx
   on public.pesquisa_respostas (lead_id, enviada_em desc);
 
 alter table public.pesquisa_respostas enable row level security;
-revoke all on public.pesquisa_respostas from anon, authenticated;
+revoke all on public.pesquisa_respostas from anon, authenticated, service_role;
 grant select, insert, update on public.pesquisa_respostas to service_role;
 
 -- ── Público da pesquisa de perda ─────────────────────────────────────────────────────────
