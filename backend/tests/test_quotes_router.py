@@ -1260,7 +1260,8 @@ def _item(pid, descricao="Kit Degustacao 1", valor=60.0):
 
 
 @pytest.mark.parametrize("pid,conta", KITS)
-async def test_h37_orcamento_so_de_kit_nao_move_card_nem_grava_valor(db, pid, conta):
+async def test_h37_orcamento_so_de_kit_nao_move_card_nem_grava_valor(db, monkeypatch, pid, conta):
+    monkeypatch.setattr(qr.config, "account", _fake_account)  # reconhece "secundaria"
     resp = await qr.create_quote_endpoint(corpo(account=conta, items=[_item(pid)]))
     assert resp.status_code == 201
     assert db["deal"] == []          # não vai para "Proposta enviada"
