@@ -98,6 +98,9 @@ export interface Deal {
     phone: string;
     nome_fantasia: string | null;
     notes: string | null;
+    /** S13: ramo do lead na frente do card (leitura do quadro traz os dois). */
+    segmento?: string | null;
+    stage?: string | null;
   };
   pipeline_stages?: PipelineStage | null;
 }

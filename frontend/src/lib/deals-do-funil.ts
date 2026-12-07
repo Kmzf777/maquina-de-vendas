@@ -15,7 +15,7 @@ export const PAGINA_DEALS = 1000;
 const MAX_PAGINAS = 200;
 
 const COLUNAS =
-  "*, leads(id, name, company, phone, nome_fantasia, notes), pipeline_stages(id, label, key, dot_color, order_index, is_protected)";
+  "*, leads(id, name, company, phone, nome_fantasia, notes, segmento, stage), pipeline_stages(id, label, key, dot_color, order_index, is_protected)";
 
 /**
  * Todos os cards do funil (ou de todos os funis, sem `pipelineId`), do mais recente para o mais
