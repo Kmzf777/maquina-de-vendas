@@ -24,15 +24,27 @@ export interface SegmentoSelectorProps {
 export function SegmentoSelector({ segmento, fonte, por, ocupado, onEscolher }: SegmentoSelectorProps) {
   const [aberto, setAberto] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const botaoRef = useRef<HTMLButtonElement>(null);
   const atual = OPCOES_SEGMENTO.find((o) => o.key === segmento);
 
   useEffect(() => {
     if (!aberto) return;
-    function fora(e: MouseEvent) {
+    function fora(e: Event) {
       if (ref.current && !ref.current.contains(e.target as Node)) setAberto(false);
     }
-    document.addEventListener("mousedown", fora);
-    return () => document.removeEventListener("mousedown", fora);
+    function tecla(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      setAberto(false);
+      botaoRef.current?.focus();
+    }
+    // S13 (H11): Esc não fechava. O clique fora é ouvido na captura para fechar mesmo
+    // quando o elemento clicado segura o evento antes de ele subir ao documento.
+    document.addEventListener("pointerdown", fora, true);
+    document.addEventListener("keydown", tecla);
+    return () => {
+      document.removeEventListener("pointerdown", fora, true);
+      document.removeEventListener("keydown", tecla);
+    };
   }, [aberto]);
 
   const dica =
@@ -43,6 +55,7 @@ export function SegmentoSelector({ segmento, fonte, por, ocupado, onEscolher }: 
   return (
     <div className="relative flex-shrink-0" ref={ref}>
       <button
+        ref={botaoRef}
         type="button"
         onClick={() => setAberto((v) => !v)}
         disabled={ocupado}
