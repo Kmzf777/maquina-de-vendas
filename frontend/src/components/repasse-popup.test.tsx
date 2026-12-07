@@ -140,4 +140,61 @@ describe("RepassePopup", () => {
     render(<RepassePopup />);
     expect(screen.queryByRole("button", { name: "Ativar avisos de lead novo" })).toBeNull();
   });
+
+  // H1(a), 07/12/2026: o contador era `fixed` no alto, ao centro, e cobria o nome do lead e os
+  // botões do cabeçalho da conversa. Ele passa a morar numa faixa do layout (o "lugar" que o
+  // shell entrega) e não pode voltar a flutuar por cima da tela.
+  describe("contador no lugar reservado (não flutua)", () => {
+    function flutua(el: HTMLElement | null, ate: HTMLElement): boolean {
+      for (let no = el; no && no !== ate.parentElement; no = no.parentElement) {
+        if (/(fixed|sticky)/.test(no.className)) return true;
+      }
+      return false;
+    }
+
+    it("com lugar: o contador é desenhado dentro dele, sem `fixed`", () => {
+      const lugar = document.createElement("div");
+      document.body.appendChild(lugar);
+      hook({ esperando: [repasse("x")] });
+      render(<RepassePopup contadorEm={lugar} />);
+      const contador = screen.getByRole("button", { name: "1 esperando atendimento" });
+      expect(lugar.contains(contador)).toBe(true);
+      expect(flutua(contador, lugar)).toBe(false);
+      lugar.remove();
+    });
+
+    it("lugar ainda não montado (null): não desenha o contador em outro canto", () => {
+      hook({ esperando: [repasse("x")] });
+      render(<RepassePopup contadorEm={null} />);
+      expect(screen.queryByRole("button", { name: "1 esperando atendimento" })).toBeNull();
+    });
+
+    it("sem ninguém esperando o lugar fica vazio (altura zero, a tela não muda)", () => {
+      const lugar = document.createElement("div");
+      document.body.appendChild(lugar);
+      hook({ popups: [repasse("a")] });
+      render(<RepassePopup contadorEm={lugar} />);
+      expect(lugar.childElementCount).toBe(0);
+      lugar.remove();
+    });
+
+    it("a lista aberta fica presa ao contador (abre por clique, logo abaixo dele)", () => {
+      const lugar = document.createElement("div");
+      document.body.appendChild(lugar);
+      hook({ esperando: [repasse("x", { primeiro_nome: "Ana" })] });
+      render(<RepassePopup contadorEm={lugar} />);
+      fireEvent.click(screen.getByRole("button", { name: "1 esperando atendimento" }));
+      const item = screen.getByRole("button", { name: /Atender Ana/ });
+      expect(lugar.contains(item)).toBe(true);
+      expect(flutua(item, lugar)).toBe(false);
+      lugar.remove();
+    });
+
+    it("sem a propriedade (uso solto): o contador aparece no próprio lugar do componente, sem `fixed`", () => {
+      hook({ esperando: [repasse("x")] });
+      const { container } = render(<RepassePopup />);
+      const contador = screen.getByRole("button", { name: "1 esperando atendimento" });
+      expect(flutua(contador, container)).toBe(false);
+    });
+  });
 });

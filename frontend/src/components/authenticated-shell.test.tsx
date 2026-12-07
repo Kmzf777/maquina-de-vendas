@@ -22,7 +22,9 @@ vi.mock("@/components/sla-reminder-popup", () => ({
 }));
 
 vi.mock("@/components/repasse-popup", () => ({
-  RepassePopup: () => <div data-testid="repasse-popup" />,
+  RepassePopup: ({ contadorEm }: { contadorEm?: HTMLElement | null }) => (
+    <div data-testid="repasse-popup" data-tem-lugar={contadorEm ? "sim" : "nao"} />
+  ),
 }));
 
 import { AuthenticatedShell } from "./authenticated-shell";
@@ -40,5 +42,31 @@ describe("AuthenticatedShell", () => {
   it("monta o pop-up de repasse", () => {
     render(<AuthenticatedShell><p>conteúdo</p></AuthenticatedShell>);
     expect(screen.getByTestId("repasse-popup")).toBeTruthy();
+  });
+
+  // H1(a), 07/12/2026: o contador "N esperando atendimento" era fixo por cima da tela e cobria
+  // o cabeçalho da conversa. Agora o shell reserva uma faixa PRÓPRIA no fluxo, acima do
+  // conteúdo: o que ocupa lugar não cobre nada.
+  it("reserva o lugar do contador de repasses acima do conteúdo, sem sobrepor", () => {
+    render(<AuthenticatedShell><p>conteúdo</p></AuthenticatedShell>);
+    const main = screen.getByRole("main");
+    const lugar = main.querySelector('[data-lugar="repasse-contador"]') as HTMLElement;
+    expect(lugar).toBeTruthy();
+    expect(lugar.parentElement).toBe(main);
+    expect(lugar.className).not.toMatch(/(fixed|absolute|sticky)/);
+
+    // O conteúdo da página vem DEPOIS do lugar, num contêiner irmão que ocupa o resto.
+    const conteudo = screen.getByText("conteúdo");
+    const caixa = lugar.nextElementSibling as HTMLElement;
+    expect(caixa.contains(conteudo)).toBe(true);
+    expect(caixa.className).toMatch(/flex-1/);
+    expect(caixa.className).toMatch(/min-h-0/);
+    // Em /conversas a página não rola por fora: quem corta é a caixa do conteúdo.
+    expect(caixa.className).toMatch(/overflow-hidden/);
+  });
+
+  it("entrega o lugar do contador ao pop-up de repasse", () => {
+    render(<AuthenticatedShell><p>conteúdo</p></AuthenticatedShell>);
+    expect(screen.getByTestId("repasse-popup").getAttribute("data-tem-lugar")).toBe("sim");
   });
 });
