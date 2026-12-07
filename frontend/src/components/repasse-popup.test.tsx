@@ -50,7 +50,7 @@ describe("RepassePopup", () => {
     expect(screen.getByText("Lead novo para você")).toBeTruthy();
     expect(screen.getByText("Marcos")).toBeTruthy();
     expect(screen.getByText(/Atacado/)).toBeTruthy();
-    expect(screen.getByText(/pediu vendedor/)).toBeTruthy();
+    expect(screen.getByText(/pediu para falar com o vendedor/)).toBeTruthy();
     expect(screen.getByText("Negócio: Cafeteria · Volume: 500.")).toBeTruthy();
   });
 

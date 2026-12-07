@@ -13,8 +13,6 @@ export function AuthenticatedShell({ children }: { children: React.ReactNode }) 
   const pathname = usePathname();
   const isConversas = pathname === "/conversas";
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // Faixa do contador de repasses (H1a): o pop-up desenha o contador AQUI, no fluxo do layout.
-  const [lugarDoContador, setLugarDoContador] = useState<HTMLDivElement | null>(null);
 
   // Reconecta/re-autentica o socket Realtime ao voltar de aba/suspensão/queda de
   // rede, evitando que mensagens em tempo real parem de chegar (sem precisar de F5).
@@ -75,20 +73,15 @@ export function AuthenticatedShell({ children }: { children: React.ReactNode }) 
         </div>
       )}
 
-      <main className="flex-1 min-w-0 flex flex-col pt-14 md:pt-0 overflow-hidden">
-        {/* Vazia (altura zero) enquanto ninguém espera atendimento. Ocupa lugar em vez de
-            flutuar: fixo no alto, o contador cobria o cabeçalho da conversa. */}
-        <div ref={setLugarDoContador} data-lugar="repasse-contador" className="flex-shrink-0" />
-        <div
-          className={`flex-1 min-h-0 min-w-0 relative flex flex-col ${
-            isConversas ? "overflow-hidden" : "overflow-auto"
-          }`}
-        >
-          {children}
-        </div>
+      <main
+        className={`flex-1 min-w-0 relative flex flex-col pt-14 md:pt-0 ${
+          isConversas ? "overflow-hidden" : "overflow-auto"
+        }`}
+      >
+        {children}
       </main>
       <NotificationToast />
-      <RepassePopup contadorEm={lugarDoContador} />
+      <RepassePopup />
       {/* Pop-up de SLA desligado (cartão ca54ae27). Para religar: <SlaReminderPopup /> de @/components/sla-reminder-popup. */}
     </div>
     </MenuLateralProvider>

@@ -75,19 +75,19 @@ export function rotuloSegmento(segmento: string | null | undefined): string {
 
 // Vocabulário fechado de `backend/app/leads/repasse.py` (MOTIVOS_CODIGO).
 const MOTIVOS: Record<string, string> = {
-  fim_dos_botoes: "terminou os botões",
-  pediu_vendedor: "pediu vendedor",
-  ruido: "o robô não entendeu",
-  circuit_breaker: "conversa longa com a IA",
-  objecao_preco: "objeção de preço",
+  fim_dos_botoes: "respondeu as perguntas da Valéria",
+  pediu_vendedor: "pediu para falar com o vendedor",
+  ruido: "a Valéria não entendeu a resposta",
+  circuit_breaker: "conversa longa com a IA, sem fechar",
+  objecao_preco: "achou o preço alto",
   kit_amostra: "quer amostra",
-  automatico: "repasse automático",
+  automatico: "parou de responder à Valéria",
   ia_qualificado: "qualificado pela IA",
 };
 
 export function rotuloMotivo(codigo: string | null | undefined, qualificadoRegra: boolean | null | undefined): string {
-  if (qualificadoRegra) return "qualificado";
-  return MOTIVOS[codigo ?? ""] ?? "repassado";
+  if (qualificadoRegra) return "qualificado pela Valéria";
+  return MOTIVOS[codigo ?? ""] ?? "repassado ao vendedor";
 }
 
 export function haQuanto(ms: number): string {

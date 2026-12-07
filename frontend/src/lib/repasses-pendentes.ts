@@ -56,6 +56,26 @@ async function linhas<T>(consulta: PromiseLike<{ data: unknown; error: { message
   return (data ?? []) as T[];
 }
 
+const PAGINA = 1000;
+const MAX_PAGINAS = 20;
+
+/**
+ * O PostgREST devolve no máximo 1.000 linhas por pedido, qualquer que seja o `limit`. Lê em
+ * páginas, em ordem estável, até a página vir incompleta: resposta do vendedor que ficasse
+ * depois da linha 1.000 deixaria um lead já atendido na lista de espera.
+ */
+async function emPaginas<T>(
+  pagina: (de: number, ate: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<T[]> {
+  const todas: T[] = [];
+  for (let n = 0; n < MAX_PAGINAS; n++) {
+    const lote = await linhas<T>(pagina(n * PAGINA, (n + 1) * PAGINA - 1));
+    todas.push(...lote);
+    if (lote.length < PAGINA) break;
+  }
+  return todas;
+}
+
 export async function buscarRepassesPendentes(
   sb: SupabaseClient,
   { userId, admin, agora }: { userId: string; admin: boolean; agora: Date },
@@ -122,13 +142,15 @@ export async function buscarRepassesPendentes(
   const [respostas, leads, notas] = await Promise.all([
     // Resposta humana = mensagem enviada pelo vendedor no CRM (`sent_by = 'seller'`).
     // Disparo automático (`followup`) não conta: o lead continua esperando gente.
-    linhas<{ lead_id: string; created_at: string }>(
+    emPaginas<{ lead_id: string; created_at: string }>((de, ate) =>
       sb.from("messages")
         .select("lead_id, created_at")
         .in("lead_id", leadIds)
         .eq("sent_by", "seller")
         .gte("created_at", maisAntigo)
-        .limit(5000),
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(de, ate),
     ),
     linhas<{ id: string; name: string | null; segmento: string | null }>(
       sb.from("leads").select("id, name, segmento").in("id", leadIds),

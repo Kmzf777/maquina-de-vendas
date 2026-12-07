@@ -17,6 +17,7 @@ import { businessMinutesElapsed } from "@/lib/business-hours";
 import { WhatsappWindowIndicator } from "@/components/conversas/whatsapp-window-indicator";
 import { Badge } from "@/components/ui/badge";
 import { AgentPersonaBadge } from "@/components/conversas/agent-persona-badge";
+import { RepassesEsperandoBloco } from "@/components/repasses-esperando-bloco";
 
 interface ChatListProps {
   conversations: Conversation[];
@@ -453,6 +454,10 @@ export function ChatList({
         </div>
       </div>
 
+      {/* Leads repassados ao vendedor que ainda esperam atendimento (H1a): bloco da coluna,
+          logo acima das abas. Não desenha nada quando ninguém espera. */}
+      <RepassesEsperandoBloco />
+
       {/* Tabs — horizontal carousel */}
       <div className="relative pb-2">
         {/* Seta esquerda — desktop only */}
@@ -489,7 +494,7 @@ export function ChatList({
                   aria-label={`${unreadTotal} conversas não lidas`}
                   className="inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#ff5600] px-1 text-[10px] font-semibold text-white leading-none"
                 >
-                  {unreadTotal > 9 ? "9+" : unreadTotal}
+                  {unreadTotal}
                 </span>
               )}
             </button>

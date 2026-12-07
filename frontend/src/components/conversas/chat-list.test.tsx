@@ -8,6 +8,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, cleanup, fireEvent, screen, act } from "@testing-library/react";
 import type { Conversation } from "@/lib/types";
+import { limparRepassesEsperando, publicarRepassesEsperando } from "@/lib/repasses-store";
+
+// O bloco "esperando atendimento" (H1a) abre a conversa pelo roteador do Next.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+
 import { ChatList } from "./chat-list";
 
 let ioCallback: ((entries: { isIntersecting: boolean }[]) => void) | null = null;
@@ -149,18 +154,18 @@ describe("ChatList — seleção", () => {
 
   // H1(a): o contador de repasses deixou de flutuar e virou um bloco desta coluna, logo
   // acima das abas ("junto de não lidas").
-  it("mostra o bloco 'esperando atendimento' dentro da coluna, antes das abas", async () => {
-    const { publicarRepassesEsperando, limparRepassesEsperando } = await import("@/lib/repasses-store");
+  it("mostra o bloco 'esperando atendimento' dentro da coluna, antes das abas", () => {
+    limparRepassesEsperando();
     publicarRepassesEsperando([{ id: "r1", lead_id: "l-r1", primeiro_nome: "Ana", occurred_at: "2026-12-07T03:00:00-03:00" } as never], Date.now());
     const { container } = renderList();
     const bloco = screen.getByRole("button", { name: /1 esperando atendimento/ });
     const aba = screen.getByText("Não lidas");
     expect(container.contains(bloco)).toBe(true);
     expect(bloco.compareDocumentPosition(aba) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    limparRepassesEsperando();
   });
 
   it("sem repasse esperando a coluna não ganha bloco nenhum", () => {
+    limparRepassesEsperando();
     renderList();
     expect(screen.queryByText(/esperando atendimento/)).toBeNull();
   });

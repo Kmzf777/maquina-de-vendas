@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { onResubscribe } from "@/lib/realtime-resync";
+import { limparRepassesEsperando, publicarRepassesEsperando } from "@/lib/repasses-store";
 import {
   avancarEstado,
   chaveDoEstado,
@@ -138,6 +139,13 @@ export function useRepassesPendentes(): RepassesNaTela {
     return montarVisao(estado, dados?.repasses ?? [], { agora, janelas, aberturaPendente });
   }, [dados, estado, agora, aberturaPendente]);
 
+  // A lista de espera é desenhada pelo bloco da coluna de /conversas, que lê daqui.
+  const agoraMs = agora.getTime();
+  useEffect(() => {
+    publicarRepassesEsperando(visao.esperando, agoraMs);
+  }, [visao.esperando, agoraMs]);
+  useEffect(() => limparRepassesEsperando, []);
+
   // Título da aba: quem está em outra aba vê que há lead novo.
   const pendentesNoTitulo = visao.popups.length + (visao.mostrarResumo ? visao.fora : 0);
   useEffect(() => {
@@ -176,7 +184,7 @@ export function useRepassesPendentes(): RepassesNaTela {
   return {
     ...visao,
     recebeRepasse: dados?.recebe_repasse ?? false,
-    agoraMs: agora.getTime(),
+    agoraMs,
     permissao,
     adiar,
     reconhecerResumo,
