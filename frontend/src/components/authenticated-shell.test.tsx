@@ -53,16 +53,16 @@ describe("AuthenticatedShell", () => {
     const lugar = main.querySelector('[data-lugar="repasse-contador"]') as HTMLElement;
     expect(lugar).toBeTruthy();
     expect(lugar.parentElement).toBe(main);
-    expect(lugar.className).not.toMatch(/(fixed|absolute|sticky)/);
+    expect(lugar.className).not.toMatch(/\b(fixed|absolute|sticky)\b/);
 
     // O conteúdo da página vem DEPOIS do lugar, num contêiner irmão que ocupa o resto.
     const conteudo = screen.getByText("conteúdo");
     const caixa = lugar.nextElementSibling as HTMLElement;
     expect(caixa.contains(conteudo)).toBe(true);
-    expect(caixa.className).toMatch(/flex-1/);
-    expect(caixa.className).toMatch(/min-h-0/);
+    expect(caixa.className).toMatch(/\bflex-1\b/);
+    expect(caixa.className).toMatch(/\bmin-h-0\b/);
     // Em /conversas a página não rola por fora: quem corta é a caixa do conteúdo.
-    expect(caixa.className).toMatch(/overflow-hidden/);
+    expect(caixa.className).toMatch(/\boverflow-hidden\b/);
   });
 
   it("entrega o lugar do contador ao pop-up de repasse", () => {

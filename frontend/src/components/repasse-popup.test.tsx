@@ -147,7 +147,7 @@ describe("RepassePopup", () => {
   describe("contador no lugar reservado (não flutua)", () => {
     function flutua(el: HTMLElement | null, ate: HTMLElement): boolean {
       for (let no = el; no && no !== ate.parentElement; no = no.parentElement) {
-        if (/(fixed|sticky)/.test(no.className)) return true;
+        if (/\b(fixed|sticky)\b/.test(no.className)) return true;
       }
       return false;
     }
