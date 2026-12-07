@@ -537,9 +537,19 @@ def aberturas_novas_de_hoje(sb, now: datetime) -> int:
 
 
 def _segmento_do_lead(lead_id: str) -> str | None:
+    """O segmento que escolhe o template da abertura: o CARIMBO do repasse primeiro.
+
+    O repasse dos botões chama `schedule_handoff_rescue` ANTES de gravar `leads.segmento`
+    (`button_flow/effects.py`: o contato do vendedor é agendado antes de o card ir ao
+    quadro, que é onde a coluna é escrita). Nesse instante `metadata.handoff.segmento`
+    já está no banco — e é o dado mais novo: o lead de consumo que tocou "com a minha
+    marca" tem a coluna velha e o carimbo certo. Só sem carimbo vale a coluna.
+    """
     try:
         from app.leads.service import get_lead
-        return (get_lead(lead_id) or {}).get("segmento")
+        lead = get_lead(lead_id) or {}
+        carimbo = ((lead.get("metadata") or {}).get("handoff") or {}).get("segmento")
+        return carimbo or lead.get("segmento")
     except Exception as exc:
         logger.warning("[ABERTURA] não li o segmento do lead %s: %s", lead_id, exc)
         return None
@@ -2025,6 +2035,12 @@ def ultima_mensagem_do_vendedor(sb, lead_id: str) -> datetime | None:
     linhas = sb.table("messages").select("created_at").eq("lead_id", lead_id).eq(
         "sent_by", _SENT_BY_VENDEDOR).order("created_at", desc=True).limit(1).execute().data or []
     return _parse_ts(linhas[0].get("created_at")) if linhas else None
+
+
+def vendedor_escreveu_desde(ultima_do_vendedor: Any, desde: Any) -> bool:
+    """O vendedor mandou mensagem ao lead a partir de `desde` (o instante do repasse)? PURA."""
+    ultima, corte = _parse_ts(ultima_do_vendedor), _parse_ts(desde)
+    return ultima is not None and corte is not None and ultima >= corte
 
 
 def esperar_pelo_vendedor(job: Mapping[str, Any], now: datetime) -> bool:

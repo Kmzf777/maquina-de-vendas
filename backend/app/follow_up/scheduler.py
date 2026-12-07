@@ -22,6 +22,8 @@ from app.follow_up.service import (
     marcar_cobranca_pendente,
     tick_cobrancas_se_pendente,
     esperar_pelo_vendedor,
+    ultima_mensagem_do_vendedor,
+    vendedor_escreveu_desde,
     templates_do_joao_hoje,
     # Quem comprou não recebe prospecção (spec 2026-10-06, P6) — a MESMA regra da
     # matrícula, relida na hora do envio.
@@ -1194,6 +1196,8 @@ async def _fire_proactive_handoff(job: dict, lead: dict, phone: str) -> None:
 
 # `cancel_reason` do `handoff_rescue` que não saiu porque o lead já escreveu ao vendedor.
 RESCUE_CANCEL_LEAD_JA_FALOU = "lead_ja_falou_com_vendedor"
+# Abertura nova (07/12/2026): o vendedor chamou o lead pela tela entre o repasse e o envio.
+RESCUE_CANCEL_VENDEDOR_JA_ESCREVEU = "vendedor_ja_escreveu"
 
 
 def _rescue_contact_cutoff(job: dict, now: datetime) -> str:
@@ -1313,6 +1317,25 @@ async def _process_handoff_rescue(job: dict, now: datetime) -> None:
             exc_info=True,
         )
         # Segurança: se falhou a verificação, envia o template (falso negativo > falso positivo)
+
+    # "SE O JOÃO ESCREVEU, NÃO SAI" (E19; conferência de 07/12/2026). Só para a abertura
+    # nova: com o pop-up de repasse o vendedor pode chamar o lead pela tela dentro dos 1 a
+    # 5 minutos, e a abertura sairia por cima, em dobro. O contato antigo
+    # (`automacao_valeria_to_joao`) continua exatamente como era. Sem conseguir ler, a
+    # abertura fica para o próximo tick: nem envia, nem cancela.
+    if metadata.get("abertura"):
+        try:
+            if vendedor_escreveu_desde(ultima_mensagem_do_vendedor(sb, job["lead_id"]), cutoff):
+                _cancel_job(job["id"], RESCUE_CANCEL_VENDEDOR_JA_ESCREVEU)
+                logger.info(
+                    "[ABERTURA] vendedor já escreveu ao lead %s desde o repasse — abertura cancelada",
+                    job["lead_id"])
+                return
+        except Exception as exc:
+            logger.warning(
+                "[ABERTURA] não li as mensagens do vendedor para o lead %s (%s) — fica para o "
+                "próximo tick", job["lead_id"], exc)
+            return
 
     lead_name = (job.get("leads") or {}).get("name") or metadata.get("lead_name") or ""
     components = _componentes_do_resgate(metadata, job.get("leads") or {}, lead_name)
