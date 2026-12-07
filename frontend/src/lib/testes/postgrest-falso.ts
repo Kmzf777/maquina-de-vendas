@@ -91,9 +91,12 @@ export function postgrestFalso(tabelas: Record<string, Linha[]>, opcoes: OpcoesD
         limite = n;
         return consulta;
       },
-      then<R>(resolver: (r: Resposta) => R) {
+      then<R1 = Resposta, R2 = never>(
+        resolver?: ((r: Resposta) => R1 | PromiseLike<R1>) | null,
+        rejeitar?: ((motivo: unknown) => R2 | PromiseLike<R2>) | null,
+      ): Promise<R1 | R2> {
         pedidos.push(pedido);
-        return Promise.resolve(responder()).then(resolver);
+        return Promise.resolve(responder()).then(resolver, rejeitar);
       },
     };
 

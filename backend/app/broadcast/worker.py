@@ -10,6 +10,7 @@ import httpx
 
 from app.config import get_settings
 from app.db.supabase import get_supabase, db_call
+from app.db.paginacao import paginar
 from app.whatsapp.registry import get_provider
 from app.channels.service import get_channel_by_id
 from app.broadcast.service import (
@@ -629,26 +630,24 @@ def reconcile_broadcast_replies() -> None:
     batch_ceil = (max(sent_dts.values()) + timedelta(hours=48)).isoformat()
 
     # Mensagens de user desses leads, ordenadas asc — a PRIMEIRA resposta na
-    # janela é o valor gravado. O limit é a defesa explícita contra o teto
-    # server-side do PostgREST; ordenar asc é a direção segura: truncar só
-    # atrasa a reconciliação de respostas mais novas para o próximo tick.
+    # janela é o valor gravado. Lidas em páginas (`paginar`), com `id` de
+    # desempate: um pedido só era cortado em 1.000 linhas pelo PostgREST e, num
+    # lote de leads que conversam muito, a resposta de quem respondeu por último
+    # não voltava (S14, 07/12/2026).
     lead_ids = sorted({bl["lead_id"] for bl in pending.data})
     replies_by_lead: dict[str, list[str]] = {}
     for i in range(0, len(lead_ids), _RECONCILE_ID_CHUNK):
         chunk = lead_ids[i : i + _RECONCILE_ID_CHUNK]
         try:
-            rows = (
-                sb.table("messages")
+            rows = paginar(
+                lambda: sb.table("messages")
                 .select("lead_id, created_at")
                 .in_("lead_id", chunk)
                 .eq("role", "user")
                 .gt("created_at", batch_floor)
                 .lte("created_at", batch_ceil)
                 .order("created_at")
-                .limit(1000)
-                .execute()
-                .data
-                or []
+                .order("id")
             )
         except Exception as e:
             logger.warning("[BROADCAST] reconcile: falha no lote de replies: %s", e)

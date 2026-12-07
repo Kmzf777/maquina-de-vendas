@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase/api";
 import { blockedLeadIds } from "@/lib/supabase/lead-blocked";
+import { lerEmPaginas, LeituraIncompletaError } from "@/lib/ler-em-paginas";
 
 export async function GET(
   _request: NextRequest,
@@ -8,13 +9,27 @@ export async function GET(
 ) {
   const { id } = await params;
   const supabase = await getServiceSupabase();
-  const { data, error } = await supabase
-    .from("broadcast_leads")
-    .select("*, leads(id, name, phone, company)")
-    .eq("broadcast_id", id)
-    .order("sent_at", { ascending: false, nullsFirst: true });
+  // Em páginas: disparo com mais de 1.000 destinatários vinha cortado (teto do PostgREST).
+  type Destinatario = { id: string; sent_at: string | null } & Record<string, unknown>;
+  let data: Destinatario[];
+  try {
+    data = await lerEmPaginas<Destinatario>(
+      () =>
+        supabase
+          .from("broadcast_leads")
+          .select("*, leads(id, name, phone, company)")
+          .eq("broadcast_id", id)
+          .order("id", { ascending: true }),
+      { rotulo: "destinatários do disparo", chave: (l) => l.id },
+    );
+  } catch (err) {
+    if (!(err instanceof LeituraIncompletaError)) throw err;
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // Ordem da tela (a de antes): não enviados primeiro, depois os enviados mais recentes.
+  const instante = (l: Destinatario) => (l.sent_at ? Date.parse(l.sent_at) : Number.POSITIVE_INFINITY);
+  data.sort((a, b) => instante(b) - instante(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return NextResponse.json(data);
 }
 

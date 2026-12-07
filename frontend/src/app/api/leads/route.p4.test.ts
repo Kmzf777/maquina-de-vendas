@@ -23,7 +23,7 @@ function instalar(linhas: unknown[] = []) {
   const chamadas: Chamada[] = [];
   const tabelas: string[] = [];
   const builder: Record<string, unknown> = {};
-  for (const metodo of ["select", "or", "order", "limit", "in", "not", "eq", "gte", "lte"]) {
+  for (const metodo of ["select", "or", "order", "limit", "range", "in", "not", "eq", "gte", "lte"]) {
     builder[metodo] = (...args: unknown[]) => {
       chamadas.push({ metodo, args });
       return builder;

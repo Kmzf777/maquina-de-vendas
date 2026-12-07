@@ -5,6 +5,7 @@ import { CONTACT_SEARCH_MIN_LEN } from "@/lib/contact-search";
 import { normalizePhoneBR } from "@/lib/phone";
 import { findLeadByPhoneVariants } from "@/lib/lead-phone-lookup";
 import { resolverSegmentoFase } from "@/lib/segmento";
+import { lerEmPaginas, LeituraIncompletaError } from "@/lib/ler-em-paginas";
 
 /** Teto da busca `?q=`: o seletor mostra uma lista curta, não a base. */
 const BUSCA_LIMITE_MAX = 30;
@@ -20,6 +21,42 @@ function sanitizePhone(raw: unknown): { digits: string; error?: string } {
     return { digits: "", error: `Telefone inválido: ${n} dígito(s). Use DDD + número (ex.: 34 99999-9999)` };
   }
   return { digits: canonical };
+}
+
+type ServiceSupabase = Awaited<ReturnType<typeof getServiceSupabase>>;
+
+/** Lead como vai para o seletor de público: a linha inteira mais as tags. */
+type LeadDoPublico = { id: string; created_at: string; last_msg_at: string | null } & Record<string, unknown>;
+
+/**
+ * Ordem da tela: última mensagem mais recente primeiro; quem nunca recebeu mensagem, no fim.
+ * Feita em memória porque a leitura em páginas ordena por `id`: `last_msg_at` muda a cada
+ * mensagem que chega, e ordenar a leitura por ele faria lead trocar de página no meio.
+ */
+function ordenarPorUltimaMensagem<T extends LeadDoPublico>(leads: T[]): T[] {
+  const instante = (l: T) => (l.last_msg_at ? Date.parse(l.last_msg_at) : Number.NEGATIVE_INFINITY);
+  return [...leads].sort((a, b) => instante(b) - instante(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** Todos os leads (com tags) do intervalo de datas, lidos em páginas. */
+async function lerLeadsDoPublico(
+  supabase: ServiceSupabase,
+  createdAfter: string | null,
+  createdBefore: string | null,
+): Promise<LeadDoPublico[]> {
+  const leads = await lerEmPaginas<LeadDoPublico>(
+    () => {
+      let q = supabase
+        .from("leads")
+        .select("*, lead_tags(tag_id, tags(*))")
+        .order("id", { ascending: true });
+      if (createdAfter) q = q.gte("created_at", createdAfter);
+      if (createdBefore) q = q.lte("created_at", createdBefore);
+      return q;
+    },
+    { rotulo: "leads do público", chave: (l) => l.id },
+  );
+  return ordenarPorUltimaMensagem(leads);
 }
 
 export async function GET(request: NextRequest) {
@@ -61,78 +98,65 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(data ?? []);
     }
 
+    // Daqui para baixo é o público do disparo (`create-broadcast-modal`): a lista devolvida é
+    // tratada como "todo mundo que casa com o filtro". Tudo lido em páginas (`lerEmPaginas`),
+    // porque o PostgREST corta a resposta em 1.000 linhas sem avisar; erro em qualquer página
+    // vira 500, nunca lista pela metade.
     if (pipelineId || stageId || dealCategory || noDeal) {
       if (noDeal) {
-        const { data: leadsWithDeals } = await supabase
-          .from("deals")
-          .select("lead_id");
-        const excludeIds = (leadsWithDeals ?? []).map((d: { lead_id: string }) => d.lead_id);
-
-        let q = supabase
-          .from("leads")
-          .select("*, lead_tags(tag_id, tags(*))")
-          .order("last_msg_at", { ascending: false, nullsFirst: false });
-
-        if (excludeIds.length > 0) q = q.not("id", "in", `(${excludeIds.join(",")})`);
-        if (createdAfter) q = q.gte("created_at", createdAfter);
-        if (createdBefore) q = q.lte("created_at", createdBefore);
-
-        const { data, error } = await q;
-        if (error) {
-          console.error("[leads] noDeal leads query failed:", error);
-          return NextResponse.json({ error: `leads: ${error.message}` }, { status: 500 });
-        }
-        return NextResponse.json(data ?? []);
+        // Os dois lados inteiros e o cruzamento em memória. Antes a exclusão ia num
+        // `not in (...)` montado com a 1ª página de cards (1.000 de ~6 mil): lead COM card
+        // entrava no público. Com todos os ids a URL não caberia.
+        const [todos, comCard] = await Promise.all([
+          lerLeadsDoPublico(supabase, createdAfter, createdBefore),
+          lerEmPaginas<{ id: string; lead_id: string | null }>(
+            () => supabase.from("deals").select("id, lead_id").order("id", { ascending: true }),
+            { rotulo: "cards (filtro sem card)", chave: (d) => d.id },
+          ),
+        ]);
+        const idsComCard = new Set(comCard.map((d) => d.lead_id));
+        return NextResponse.json(todos.filter((l) => !idsComCard.has(l.id)));
       }
 
-      // Single query: fetch deals with embedded lead data (avoids large .in() URL)
-      let dealQuery = supabase
-        .from("deals")
-        .select("leads(*, lead_tags(tag_id, tags(*)))");
-      if (pipelineId) dealQuery = dealQuery.eq("pipeline_id", pipelineId);
-      if (stageId) dealQuery = dealQuery.eq("stage_id", stageId);
-      if (dealCategory) dealQuery = dealQuery.eq("category", dealCategory);
+      // Cards com o lead embutido (evita `.in()` gigante na URL), em páginas.
+      const dealRows = await lerEmPaginas<{ id: string; leads: LeadDoPublico | null }>(
+        () => {
+          let dealQuery = supabase
+            .from("deals")
+            .select("id, leads(*, lead_tags(tag_id, tags(*)))")
+            .order("id", { ascending: true });
+          if (pipelineId) dealQuery = dealQuery.eq("pipeline_id", pipelineId);
+          if (stageId) dealQuery = dealQuery.eq("stage_id", stageId);
+          if (dealCategory) dealQuery = dealQuery.eq("category", dealCategory);
+          return dealQuery;
+        },
+        { rotulo: "cards do público", chave: (d) => d.id },
+      );
 
-      const { data: dealRows, error: dealError } = await dealQuery;
-      if (dealError) {
-        console.error("[leads] deals+leads embedded query failed:", dealError);
-        return NextResponse.json({ error: `deals: ${dealError.message}` }, { status: 500 });
-      }
-
-      // Deduplicate leads (a lead may have multiple deals in the same pipeline)
+      // Um lead pode ter mais de um card no mesmo funil: entra uma vez.
       const seen = new Set<string>();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let leads = (dealRows ?? []).map((d: any) => d.leads).filter((l: any) => {
-        if (!l || seen.has(l.id)) return false;
+      let leads: LeadDoPublico[] = [];
+      for (const d of dealRows) {
+        const l = d.leads;
+        if (!l || seen.has(l.id)) continue;
         seen.add(l.id);
-        return true;
-      });
+        leads.push(l);
+      }
 
-      if (leads.length === 0) return NextResponse.json([]);
+      // Filtro de data em memória (é de `leads.created_at`, a consulta é em `deals`).
+      if (createdAfter) leads = leads.filter((l) => l.created_at >= createdAfter);
+      if (createdBefore) leads = leads.filter((l) => l.created_at <= createdBefore);
 
-      // Apply date filters client-side (they are on leads.created_at)
-      if (createdAfter) leads = leads.filter((l: any) => l.created_at >= createdAfter);
-      if (createdBefore) leads = leads.filter((l: any) => l.created_at <= createdBefore);
-
-      return NextResponse.json(leads);
+      return NextResponse.json(ordenarPorUltimaMensagem(leads));
     }
 
-    // No deal filter — plain leads query
-    let q = supabase
-      .from("leads")
-      .select("*, lead_tags(tag_id, tags(*))")
-      .order("last_msg_at", { ascending: false, nullsFirst: false });
-
-    if (createdAfter) q = q.gte("created_at", createdAfter);
-    if (createdBefore) q = q.lte("created_at", createdBefore);
-
-    const { data, error } = await q;
-    if (error) {
-      console.error("[leads] plain leads query failed:", error);
-      return NextResponse.json({ error: `leads: ${error.message}` }, { status: 500 });
-    }
-    return NextResponse.json(data ?? []);
+    // Sem filtro de card: a base de leads (com o filtro de data, se houver).
+    return NextResponse.json(await lerLeadsDoPublico(supabase, createdAfter, createdBefore));
   } catch (err) {
+    if (err instanceof LeituraIncompletaError) {
+      console.error("[leads] público não lido por inteiro:", err.message);
+      return NextResponse.json({ error: err.message }, { status: 500 });
+    }
     console.error("[leads] unhandled exception:", err);
     return NextResponse.json(
       { error: `Erro interno: ${err instanceof Error ? err.message : String(err)}` },
