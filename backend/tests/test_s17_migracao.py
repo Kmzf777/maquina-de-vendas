@@ -32,7 +32,7 @@ def test_tabela_e_colunas_que_o_codigo_grava():
     for coluna in ("lead_id", "deal_id", "vendedor_id", "tipo", "ocasiao", "template", "status",
                    "no_atual", "enviada_em", "respondida_em", "escolha", "motivo_code",
                    "concorrente", "nota", "faixa", "comentario", "observacao", "quer_voltar",
-                   "avisar_se_mudar", "chamar_em"):
+                   "chamar_em", "segmento", "canal"):
         assert re.search(rf"\n\s+{coluna}\s", CORPO), coluna
 
 
@@ -41,6 +41,9 @@ def test_vocabularios_batem_com_o_codigo():
         assert f"'{tipo}'" in CORPO
     for status in g.STATUS:
         assert f"'{status}'" in CORPO
+    for ocasiao in g.OCASIOES:
+        assert f"'{ocasiao}'" in CORPO
+    assert "avisar_se_mudar" not in CORPO  # H62: condição virou recontato em 15 dias
     for codigo in mp.CODIGOS:
         assert f"'{codigo}'" in CORPO
     for faixa in ("detrator", "neutro", "promotor", "serviu", "mais_ou_menos", "nao_serviu"):
@@ -83,9 +86,9 @@ def test_publico_da_perda_tem_os_filtros_do_desenho():
 
 def test_publico_do_nps_tem_os_filtros_do_desenho():
     f = CORPO[CORPO.index("function public.nps_publico"):]
-    for trecho in ("fn_bling_produto_e_kit", "'atacado', 'private_label'", "sold_by ilike 'joao%'",
-                   "14 days", "6 months", "30 days", "quotes", "opt_out", "pesquisa_respostas",
-                   "'primeira_compra'", "'semestral'"):
+    for trecho in ("fn_bling_produto_e_kit", "'atacado', 'private_label'", "l.segmento",
+                   "14 days", "45 days", "30 days", "quotes", "opt_out", "pesquisa_respostas",
+                   "'pos_venda'"):
         assert trecho in f, trecho
 
 

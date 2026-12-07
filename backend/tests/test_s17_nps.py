@@ -36,13 +36,21 @@ def test_faixa_fora_de_0_a_10_levanta():
         nps.faixa(11)
 
 
-def test_resposta_conforme_a_nota():
-    baixa = nps.resposta(3, "Ana")
-    assert baixa.startswith("Obrigado pela sinceridade, Ana. O que mais pesou para essa nota?")
-    assert "Eu vou ler pessoalmente" in baixa
-    assert nps.resposta(8, "Ana") == "Obrigado, Ana! O que faltou para ser um 10?"
-    assert nps.resposta(10, "Ana") == "Que bom saber disso, Ana! Obrigado."
-    assert nps.resposta(10, "") == "Que bom saber disso! Obrigado."
+def test_resposta_da_valeria_conforme_a_nota_e_o_segmento():
+    baixa = nps.resposta(3, "Ana", "atacado")
+    assert baixa.startswith("Obrigada pela sinceridade, Ana. O que mais pesou: o café, o preço, "
+                            "a entrega ou o atendimento?")
+    assert "Vou passar para o João, e ele te dá um retorno." in baixa
+    pl = nps.resposta(3, "Ana", "private_label")
+    assert "o café, a embalagem, o prazo ou o atendimento?" in pl
+    assert nps.resposta(8, "Ana", "atacado") == "Obrigada, Ana! O que faltou para ser um 10?"
+    assert nps.resposta(10, "Ana", "private_label") == "Que bom saber disso, Ana! Obrigada."
+    assert nps.resposta(10, "", "atacado") == "Que bom saber disso! Obrigada."
+
+
+def test_resposta_de_segmento_desconhecido_levanta():
+    with pytest.raises(ValueError):
+        nps.resposta(9, "Ana", "consumo")
 
 
 def test_so_nota_baixa_avisa_o_joao_e_espera_comentario():
@@ -71,6 +79,11 @@ def test_clique_do_kit_desconhecido():
     assert nps.faixa_do_kit(None) is None
 
 
-def test_template_do_nps_e_o_aprovado():
-    assert nps.TEMPLATE_NPS == "nps_semestral"
+def test_dois_nps_pela_valeria_com_momento_proprio():
+    assert nps.SEGMENTOS == ("atacado", "private_label")
+    assert nps.TEMPLATE_POR_SEGMENTO == {
+        "atacado": "valeria_nps_atacado", "private_label": "valeria_nps_private_label"}
+    assert nps.DIAS_DEPOIS_DA_VENDA["atacado"] == 14
+    assert nps.DIAS_DEPOIS_DA_VENDA["private_label"] == 45  # proposta; espera o Rafael
+    assert nps.TEMPLATE_SEMESTRAL == "nps_semestral"  # do João, para depois (H60: 4 C)
     assert nps.TEMPLATE_KIT == "joao_kit_serviu"

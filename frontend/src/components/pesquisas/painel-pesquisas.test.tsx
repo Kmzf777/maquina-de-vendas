@@ -8,6 +8,11 @@ import type { Pesquisas } from "@/lib/pesquisas-leitura";
 
 afterEach(cleanup);
 
+const NPS_VAZIO = {
+  enviadas: 0, respondidas: 0, nps: null, media: null, promotores: 0, neutros: 0, detratores: 0,
+  poucas: true, notas_baixas: [],
+};
+
 function dados(extra: Partial<Pesquisas> = {}): Pesquisas {
   return {
     papel: "admin",
@@ -20,11 +25,13 @@ function dados(extra: Partial<Pesquisas> = {}): Pesquisas {
       concorrentes: [{ nome: "Orfeu", n: 3 }],
       querem_comprar: [{ lead_id: "aaaa1111-x", lead_curto: "aaaa1111", nome: "Marina", data: "2026-12-02", detalhe: "Ainda quer comprar" }],
       chamar_em: [{ lead_id: "bbbb2222-x", lead_curto: "bbbb2222", nome: "Carlos", data: "2026-12-10", detalhe: "Ainda pesquisando" }],
-      avisar: [{ lead_id: "cccc3333-x", lead_curto: "cccc3333", nome: "Ana", data: "2026-12-03", detalhe: "Frete" }],
     },
     nps: {
-      enviadas: 40, respondidas: 12, nps: 25, media: 8.1, promotores: 6, neutros: 3, detratores: 3, poucas: true,
-      notas_baixas: [{ lead_id: "dddd4444-x", lead_curto: "dddd4444", nome: "Pedro", data: "2026-12-04", detalhe: "nota 4 — o frete demorou" }],
+      atacado: {
+        enviadas: 40, respondidas: 12, nps: 25, media: 8.1, promotores: 6, neutros: 3, detratores: 3, poucas: true,
+        notas_baixas: [{ lead_id: "dddd4444-x", lead_curto: "dddd4444", nome: "Pedro", data: "2026-12-04", detalhe: "nota 4 — o frete demorou" }],
+      },
+      private_label: { ...NPS_VAZIO },
     },
     kit: { serviu: 4, mais_ou_menos: 1, nao_serviu: 1, total: 6 },
     ...extra,
@@ -45,15 +52,15 @@ describe("PainelPesquisasConteudo", () => {
   it("listas de ação com primeiro nome e id curto", () => {
     render(<PainelPesquisasConteudo dados={dados()} />);
     expect(screen.getByRole("list", { name: "Querem comprar" }).textContent).toContain("Marina");
-    expect(screen.getByRole("list", { name: "Chamar em" }).textContent).toContain("10/12/2026");
-    expect(screen.getByRole("list", { name: "Avisar se a condição mudar" }).textContent).toContain("cccc3333");
+    const recontato = screen.getByRole("list", { name: "Recontato automático (joao_recontato)" });
+    expect(recontato.textContent).toContain("10/12/2026");
+    expect(recontato.textContent).toContain("bbbb2222");
   });
 
-  it("NPS: nota, faixas e notas baixas", () => {
+  it("o NPS não fica aqui: aponta para o Relatório Campanhas", () => {
     render(<PainelPesquisasConteudo dados={dados()} />);
-    const nps = screen.getByRole("region", { name: "NPS" });
-    expect(within(nps).getByText("25")).toBeTruthy();
-    expect(within(nps).getByText(/o frete demorou/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /^NPS/ })).toBeNull();
+    expect(screen.getByText(/NPS fica em Relatório Campanhas, aba NPS/i)).toBeTruthy();
   });
 
   it("poucas respostas aparece como aviso", () => {
@@ -72,12 +79,11 @@ describe("PainelPesquisasConteudo", () => {
     const vazio = dados({
       perda: { ...dados().perda, enviadas: 0, respondidas: 0, sairam: 0, sem_resposta: 0, abertas: 0,
         taxa_resposta: null, taxa_saida: null, saida_alta: false, motivos: [], concorrentes: [],
-        querem_comprar: [], chamar_em: [], avisar: [] },
-      nps: { ...dados().nps, enviadas: 0, respondidas: 0, nps: null, media: null, promotores: 0, neutros: 0,
-        detratores: 0, notas_baixas: [] },
+        querem_comprar: [], chamar_em: [] },
       kit: { serviu: 0, mais_ou_menos: 0, nao_serviu: 0, total: 0 },
     });
     render(<PainelPesquisasConteudo dados={vazio} />);
-    expect(screen.getAllByText(/nenhuma pesquisa enviada no período/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/nenhuma pesquisa enviada no período/i)).toBeTruthy();
+    expect(screen.getByText(/nenhuma resposta do kit no período/i)).toBeTruthy();
   });
 });

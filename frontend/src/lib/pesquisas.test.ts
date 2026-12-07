@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  calcularNps, primeiroNome, resumirKit, resumirNps, resumirPerda, POUCAS_RESPOSTAS,
+  calcularNps, primeiroNome, resumirKit, resumirNps, resumirNpsPorSegmento, resumirPerda, POUCAS_RESPOSTAS,
   type LinhaPesquisa,
 } from "@/lib/pesquisas";
 
@@ -13,7 +13,7 @@ function linha(p: Partial<LinhaPesquisa>): LinhaPesquisa {
     id: `p${seq}`, lead_id: `lead${String(seq).padStart(4, "0")}-aaaa-bbbb`, tipo: "perda", status: "enviada",
     enviada_em: "2026-12-01T13:00:00Z", respondida_em: null, escolha: null, motivo_code: null,
     concorrente: null, nota: null, faixa: null, comentario: null, quer_voltar: false,
-    avisar_se_mudar: false, chamar_em: null, nome: "Marina Souza", ...p,
+    chamar_em: null, segmento: null, nome: "Marina Souza", ...p,
   };
 }
 
@@ -36,7 +36,7 @@ describe("primeiroNome", () => {
 describe("resumirPerda", () => {
   const linhas = [
     linha({ status: "respondida", escolha: "quero_comprar", quer_voltar: true, respondida_em: "2026-12-02T13:00:00Z" }),
-    linha({ status: "respondida", escolha: "nao_vou_comprar", motivo_code: "frete", avisar_se_mudar: true, respondida_em: "2026-12-02T14:00:00Z" }),
+    linha({ status: "respondida", escolha: "nao_vou_comprar", motivo_code: "frete", chamar_em: "2026-12-17", respondida_em: "2026-12-02T14:00:00Z" }),
     linha({ status: "respondida", escolha: "nao_vou_comprar", motivo_code: "frete", respondida_em: "2026-12-02T15:00:00Z" }),
     linha({ status: "respondida", escolha: "nao_vou_comprar", motivo_code: "comprou_outro", concorrente: "Orfeu", respondida_em: "2026-12-02T15:00:00Z" }),
     linha({ status: "respondida", escolha: "nao_vou_comprar", motivo_code: "ainda_pesquisando", chamar_em: "2026-12-20", respondida_em: "2026-12-03T15:00:00Z" }),
@@ -68,13 +68,13 @@ describe("resumirPerda", () => {
     expect(r.concorrentes).toEqual([{ nome: "Orfeu", n: 1 }]);
   });
 
-  it("listas de ação: quer comprar, chamar em (a mais próxima primeiro), avisar", () => {
+  it("listas: quer comprar e recontato automático (o mais próximo primeiro, com o motivo)", () => {
     expect(r.querem_comprar).toHaveLength(1);
     expect(r.querem_comprar[0].nome).toBe("Marina");
     expect(r.querem_comprar[0].lead_curto).toHaveLength(8);
-    expect(r.chamar_em.map((i) => i.data)).toEqual(["2026-12-10", "2026-12-20"]);
-    expect(r.avisar).toHaveLength(1);
-    expect(r.avisar[0].detalhe).toBe("Frete");
+    expect(r.chamar_em.map((i) => i.data)).toEqual(["2026-12-10", "2026-12-17", "2026-12-20"]);
+    expect(r.chamar_em[1].detalhe).toBe("Frete");
+    expect("avisar" in r).toBe(false);
   });
 
   it("poucas respostas: indício, não medida", () => {
@@ -130,5 +130,19 @@ describe("resumirKit", () => {
       linha({ tipo: "nps", status: "respondida", faixa: "promotor" }),
     ]);
     expect(r).toEqual({ serviu: 2, mais_ou_menos: 0, nao_serviu: 1, total: 3 });
+  });
+});
+
+describe("resumirNpsPorSegmento", () => {
+  it("dois NPS: atacado e private label, cada um com a sua conta", () => {
+    const r = resumirNpsPorSegmento([
+      linha({ tipo: "nps", segmento: "atacado", status: "respondida", nota: 10 }),
+      linha({ tipo: "nps", segmento: "atacado", status: "respondida", nota: 3 }),
+      linha({ tipo: "nps", segmento: "private_label", status: "respondida", nota: 9 }),
+      linha({ tipo: "nps", segmento: null, status: "respondida", nota: 0 }),
+    ]);
+    expect(r.atacado.respondidas).toBe(2);
+    expect(r.atacado.nps).toBe(0);
+    expect(r.private_label.nps).toBe(100);
   });
 });

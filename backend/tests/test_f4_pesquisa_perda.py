@@ -93,7 +93,7 @@ def test_prefiro_nao_dizer_fica_sem_concorrente():
 def test_recontato_e_avisar():
     assert pp.decidir(pp.NO_RECONTATO, payload="recontato_sim").recontato_dias == 15
     assert pp.decidir(pp.NO_RECONTATO, payload="recontato_nao").recontato_dias is None
-    assert pp.decidir(pp.NO_AVISAR, payload="avisar_sim").avisar_se_mudar
+    assert pp.decidir(pp.NO_AVISAR, payload="avisar_sim").recontato_dias == 15  # H62: vira recontato
     assert pp.decidir(pp.NO_AVISAR, payload="avisar_nao").codigo is None  # não sobrescreve o motivo
 
 

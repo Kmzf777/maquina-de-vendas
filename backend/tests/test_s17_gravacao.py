@@ -75,10 +75,28 @@ def test_abrir_grava_linha_enviada():
     assert linha["ocasiao"] == "piloto" and linha["vendedor_id"] == "V1"
 
 
-def test_abrir_nps_comeca_esperando_a_nota():
+def test_abrir_nps_comeca_esperando_a_nota_pela_valeria():
     sb = FakeSB()
-    g.abrir("L1", "nps", template="nps_semestral", ocasiao="primeira_compra", agora=AGORA, sb=sb)
-    assert sb.de("pesquisa_respostas", "insert")[0][2]["no_atual"] == g.NO_NOTA
+    g.abrir("L1", "nps", template="valeria_nps_atacado", ocasiao="pos_venda", segmento="atacado",
+            agora=AGORA, sb=sb)
+    linha = sb.de("pesquisa_respostas", "insert")[0][2]
+    assert linha["no_atual"] == g.NO_NOTA and linha["segmento"] == "atacado"
+    assert linha["canal"] == "valeria"
+
+
+def test_abrir_perda_sai_pelo_joao():
+    sb = FakeSB()
+    g.abrir("L1", "perda", template="joao_pesquisa_perda", ocasiao="lote", agora=AGORA, sb=sb)
+    linha = sb.de("pesquisa_respostas", "insert")[0][2]
+    assert linha["canal"] == "joao" and linha["segmento"] is None
+
+
+def test_nps_sem_segmento_nao_abre():
+    sb = FakeSB()
+    assert g.abrir("L1", "nps", template="x", ocasiao="pos_venda", agora=AGORA, sb=sb) is None
+    assert g.abrir("L1", "nps", template="x", ocasiao="pos_venda", segmento="consumo",
+                   agora=AGORA, sb=sb) is None
+    assert sb.ops == []
 
 
 def test_abrir_recusa_tipo_desconhecido():
@@ -141,11 +159,12 @@ def test_motivo_grava_na_linha_e_no_card():
     assert ("eq", "id", "D1") in filtros
 
 
-def test_pode_avisar_e_chamar_em():
+def test_condicao_e_vendo_gravam_data_do_recontato():
     sb = FakeSB()
     g.gravar_perda(_aberta(no_atual=pp.NO_AVISAR, escolha="nao_vou_comprar", respondida_em="x"),
-                   pp.decidir(pp.NO_AVISAR, payload="Pode avisar"), agora=AGORA, sb=sb)
-    assert _update(sb)["avisar_se_mudar"] is True
+                   pp.decidir(pp.NO_AVISAR, payload="Pode chamar"), agora=AGORA, sb=sb)
+    up = _update(sb)
+    assert up["chamar_em"] == date(2026, 12, 22).isoformat() and "avisar_se_mudar" not in up
     sb2 = FakeSB()
     g.gravar_perda(_aberta(no_atual=pp.NO_RECONTATO, escolha="nao_vou_comprar", respondida_em="x"),
                    pp.decidir(pp.NO_RECONTATO, payload="Pode chamar"), agora=AGORA, sb=sb2)

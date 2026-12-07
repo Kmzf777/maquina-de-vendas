@@ -1,8 +1,9 @@
 """S17 (07/12/2026): pesquisa de perda no formato decidido (N48, D5).
 
 Template com 3 botões (Ainda quero comprar · Não vou comprar · Parar mensagens) e os motivos
-em LISTA na segunda mensagem, com "Não tive resposta". Ninguém promete envio automático:
-"chamar em 15 dias" e "avisar se mudar" viram dado para o João no painel.
+em LISTA na segunda mensagem, com "Não tive resposta". "Ainda estou vendo" e "condição"
+(frete, mínimo, bônus) oferecem um novo contato em 15 dias, que sai sozinho pelo
+`joao_recontato` (resposta 5 C do Rafael, H62).
 """
 from __future__ import annotations
 
@@ -102,17 +103,23 @@ def test_ainda_vendo_pergunta_se_o_joao_chama_em_15_dias():
     assert pp.decidir(pp.NO_RECONTATO, payload="Não precisa").recontato_dias is None
 
 
-def test_nenhuma_mensagem_promete_envio_automatico():
-    textos = [pp.PERGUNTA_RECONTATO, pp.PERGUNTA_AVISAR, pp.PERGUNTA_SEM_RESPOSTA,
-              pp.MSG_USO_PROPRIO, pp.MSG_FECHAMENTO]
-    assert not any("te mando" in t for t in textos)
+def test_recontato_sai_pelo_joao_recontato_com_a_data():
+    from datetime import date
+    assert pp.TEMPLATE_RECONTATO == "joao_recontato"
+    assert pp.variaveis_recontato("  Ana Souza ", date(2026, 12, 22)) == ("Ana", "22/12")
+    assert pp.variaveis_recontato("", date(2026, 1, 5)) == ("", "05/01")
 
 
-def test_condicao_frete_minimo_perguntam_se_pode_avisar():
+def test_condicao_frete_minimo_oferecem_recontato_em_15_dias():
     for rotulo, codigo in (("Frete", "frete"), ("Pedido mínimo alto", "pedido_minimo"),
                            ("Faltou condição/bônus", "condicao_bonificacao")):
         d = pp.decidir(pp.NO_MOTIVO, payload=rotulo)
         assert d.codigo == codigo and d.proximo_no == pp.NO_AVISAR
+        assert d.mensagens == ("Obrigado! Isso ajuda muito. Quer que eu te chame de novo daqui a 15 dias?",)
+        assert [o.titulo for o in d.botoes] == ["Pode chamar", "Não precisa"]
+    sim = pp.decidir(pp.NO_AVISAR, payload="Pode chamar")
+    assert sim.recontato_dias == 15 and sim.proximo_no == pp.NO_ENCERRADO
+    assert pp.decidir(pp.NO_AVISAR, payload="Não precisa").recontato_dias is None
 
 
 def test_motivo_por_payload_do_fluxo_e_por_id():

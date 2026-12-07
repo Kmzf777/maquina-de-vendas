@@ -13,7 +13,7 @@ function linhaDoBanco(i: number, vendedor = "joao") {
     id: `p${i}`, lead_id: `lead${i}-aaaa`, vendedor_id: vendedor, tipo: "perda", status: "respondida",
     enviada_em: "2026-12-01T13:00:00Z", respondida_em: "2026-12-01T14:00:00Z", escolha: "nao_vou_comprar",
     motivo_code: "frete" as string | null, concorrente: null, nota: null, faixa: null, comentario: null, quer_voltar: false,
-    avisar_se_mudar: false, chamar_em: null, leads: { name: "Carlos Souza" },
+    chamar_em: null, segmento: null as string | null, leads: { name: "Carlos Souza" },
   };
 }
 
@@ -88,6 +88,16 @@ describe("buscarPesquisas", () => {
     const { sb } = bancoFalso([{ ...linhaDoBanco(1), escolha: "quero_comprar", quer_voltar: true, motivo_code: null }]);
     const r = await buscarPesquisas(sb as never, { userId: "joao", admin: false, dias: 30, agora: AGORA });
     expect(r.perda.querem_comprar[0].nome).toBe("Carlos");
+  });
+
+  it("NPS sai separado por segmento", async () => {
+    const { sb } = bancoFalso([
+      { ...linhaDoBanco(1), tipo: "nps", segmento: "atacado", nota: 10 as unknown as null },
+      { ...linhaDoBanco(2), tipo: "nps", segmento: "private_label", nota: 2 as unknown as null },
+    ]);
+    const r = await buscarPesquisas(sb as never, { userId: "rafael", admin: true, dias: 90, agora: AGORA });
+    expect(r.nps.atacado.nps).toBe(100);
+    expect(r.nps.private_label.nps).toBe(-100);
   });
 
   it("erro do banco sobe (a rota devolve 500)", async () => {
