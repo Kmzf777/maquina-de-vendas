@@ -184,3 +184,16 @@ def test_valor_do_orcamento_nao_reescreve_card_fechado(db):
     db["card"] = {"id": "D1", "closed_at": "2026-11-01"}
     assert cc.gravar_valor_do_orcamento("D1", 10) is False
     assert db["updates"] == []
+
+
+# H37 (07/12/2026): orçamento só de kit não cria card; se o lead já tem um, vincula sem mover.
+def test_h37_orcamento_sem_criar_e_sem_card_devolve_none(db):
+    assert cc.card_para_orcamento("L1", criar=False) is None
+    assert db["criados"] == []
+
+
+def test_h37_orcamento_sem_criar_ainda_acha_o_card_aberto(db):
+    db["cards"] = [card("D1", JA)]
+    assert cc.card_para_orcamento("L1", criar=False) == "D1"
+    assert db["criados"] == []
+

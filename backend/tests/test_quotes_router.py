@@ -127,8 +127,13 @@ def db(monkeypatch):
     # os testes do vinculo trocam `estado["card_do_lead"]`.
     estado["card_do_lead"] = None
     estado["valores"] = []
-    monkeypatch.setattr(qr, "card_para_orcamento",
-                        lambda lead_id, deal_id=None: deal_id or estado["card_do_lead"])
+    estado["cards_pedidos"] = []
+
+    def _card_para_orcamento(lead_id, deal_id=None, *, criar=True):
+        # H37: registra se o router pediu para CRIAR card (orçamento só de kit não cria).
+        estado["cards_pedidos"].append((lead_id, deal_id, criar))
+        return deal_id or estado["card_do_lead"]
+    monkeypatch.setattr(qr, "card_para_orcamento", _card_para_orcamento)
     monkeypatch.setattr(qr, "gravar_valor_do_orcamento",
                         lambda deal_id, total: estado["valores"].append((deal_id, float(total))))
 
@@ -1238,3 +1243,63 @@ async def test_helpers_do_bling_router_recebem_a_conta_do_orcamento(db, monkeypa
 
     assert recebidos["seller"] == "secundaria"
     assert recebidos["produtos"] == "secundaria"
+
+
+# ---------------------------------------------------------------------------
+# H37 (Rafael, 07/12/2026, "3 A"): orçamento só de kit não move o card
+# ---------------------------------------------------------------------------
+# Caso real: 07/12 às 11h08 um orçamento de R$ 60 só com "Kit Degustação 1" levou o card de
+# "João - Atacado" para "Proposta enviada". Quem leva ao funil de Degustação é a VENDA do kit.
+KITS = [(16637692216, "default"), (16658150270, "default"), (16697411791, "secundaria"),
+        (16701798396, "secundaria"), (16719862354, "secundaria")]
+
+
+def _item(pid, descricao="Kit Degustacao 1", valor=60.0):
+    return qr.QuoteItemIn(bling_product_id=pid, descricao=descricao, unidade="UN",
+                          quantidade=1, valor_unitario=valor, desconto_percentual=0)
+
+
+@pytest.mark.parametrize("pid,conta", KITS)
+async def test_h37_orcamento_so_de_kit_nao_move_card_nem_grava_valor(db, pid, conta):
+    resp = await qr.create_quote_endpoint(corpo(account=conta, items=[_item(pid)]))
+    assert resp.status_code == 201
+    assert db["deal"] == []          # não vai para "Proposta enviada"
+    assert db["valores"] == []       # o valor do card não vira R$ 60
+    assert db["inserted"]["deal_id"] == "D1"   # o vínculo que a tela mandou continua
+
+
+async def test_h37_orcamento_com_dois_kits_tambem_nao_move(db):
+    resp = await qr.create_quote_endpoint(corpo(items=[_item(16637692216), _item(16658150270)]))
+    assert resp.status_code == 201
+    assert db["deal"] == [] and db["valores"] == []
+
+
+async def test_h37_orcamento_so_de_kit_sem_card_nao_cria_card(db):
+    """Sem card aberto, o orçamento comum cria um em "Proposta enviada". O só de kit, não."""
+    resp = await qr.create_quote_endpoint(corpo(deal_id=None, items=[_item(16637692216)]))
+    assert resp.status_code == 201
+    assert db["cards_pedidos"] == [("L1", None, False)]
+    assert db["inserted"]["deal_id"] is None
+    assert db["deal"] == [] and db["valores"] == []
+
+
+async def test_h37_kit_mais_cafe_continua_movendo_e_gravando_valor(db):
+    resp = await qr.create_quote_endpoint(corpo(items=[
+        _item(16637692216), _item(777, descricao="Cafe Classico 250g", valor=100.0)]))
+    assert resp.status_code == 201
+    assert db["deal"] == ["D1"]
+    assert db["valores"] == [("D1", 160.0)]
+    assert db["cards_pedidos"] == [("L1", "D1", True)]
+
+
+async def test_h37_orcamento_comum_continua_pedindo_card_com_criacao(db):
+    await qr.create_quote_endpoint(corpo(deal_id=None))
+    assert db["cards_pedidos"] == [("L1", None, True)]
+
+
+async def test_h37_editar_para_so_kit_nao_grava_valor_no_card(db, monkeypatch):
+    monkeypatch.setattr(qr, "_load_quote", lambda _id: dict(QUOTE_RASCUNHO))
+    resp = await qr.update_quote_endpoint("Q1", corpo(items=[_item(16637692216)]))
+    assert resp.status_code == 200
+    assert db["valores"] == []
+
