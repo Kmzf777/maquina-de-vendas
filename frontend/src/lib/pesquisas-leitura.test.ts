@@ -12,7 +12,7 @@ function linhaDoBanco(i: number, vendedor = "joao") {
   return {
     id: `p${i}`, lead_id: `lead${i}-aaaa`, vendedor_id: vendedor, tipo: "perda", status: "respondida",
     enviada_em: "2026-12-01T13:00:00Z", respondida_em: "2026-12-01T14:00:00Z", escolha: "nao_vou_comprar",
-    motivo_code: "frete", concorrente: null, nota: null, faixa: null, comentario: null, quer_voltar: false,
+    motivo_code: "frete" as string | null, concorrente: null, nota: null, faixa: null, comentario: null, quer_voltar: false,
     avisar_se_mudar: false, chamar_em: null, leads: { name: "Carlos Souza" },
   };
 }
