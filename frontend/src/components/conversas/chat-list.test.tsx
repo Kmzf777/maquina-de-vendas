@@ -164,6 +164,14 @@ describe("ChatList — seleção", () => {
     expect(bloco.compareDocumentPosition(aba) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  // H2 ("o contador abre a fila"): o bloco leva à fila do dia, primeira aba de Funis de venda.
+  it("o bloco 'esperando atendimento' tem o atalho 'Abrir a fila do dia' para /vendas", () => {
+    limparRepassesEsperando();
+    publicarRepassesEsperando([{ id: "r1", lead_id: "l-r1", primeiro_nome: "Ana", occurred_at: "2026-12-07T03:00:00-03:00" } as never], Date.now());
+    renderList();
+    expect(screen.getByRole("link", { name: "Abrir a fila do dia" }).getAttribute("href")).toBe("/vendas");
+  });
+
   it("sem repasse esperando a coluna não ganha bloco nenhum", () => {
     limparRepassesEsperando();
     renderList();

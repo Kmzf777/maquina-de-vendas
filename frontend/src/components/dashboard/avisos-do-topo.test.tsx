@@ -69,4 +69,11 @@ describe("AvisosDoTopo (Dashboard)", () => {
     const bloco = screen.getByRole("button", { name: /1 esperando atendimento/ }).closest("section") as HTMLElement;
     expect(bloco.className.split(/\s+/)).not.toContain("mx-3");
   });
+
+  // H2 ("o contador abre a fila"): no Dashboard o bloco também leva à fila do dia.
+  it("o bloco tem o atalho 'Abrir a fila do dia' para /vendas", () => {
+    publicarRepassesEsperando([repasse("a", "Ana")], AGORA);
+    render(<AvisosDoTopo />);
+    expect(screen.getByRole("link", { name: "Abrir a fila do dia" }).getAttribute("href")).toBe("/vendas");
+  });
 });
