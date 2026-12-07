@@ -261,10 +261,9 @@ _LISTA: tuple[TemplateJoao, ...] = (
         "que você recebeu: o café serviu para o seu negócio?",
         quando="Dia 18 da venda do kit.",
         botoes=_b("Serviu", "Mais ou menos", "Não serviu"),
-        cabecalho=CABECALHO_IMAGEM, imagem=None,
-        imagem_descricao="FALTA: espera a foto REAL do Kit Degustação (pacotes de 40 g e 100 g e os "
-                         "drips). A do kit de 3 × 250 g NÃO serve: é outro produto. Sem a foto "
-                         "o pós-kit não liga.",
+        cabecalho=CABECALHO_IMAGEM, imagem=f"{_NOVAS}/kit_serviu-a.jpg",
+        imagem_descricao="As três amostras do Kit Degustação (Clássico, Canela, Suave) em pé, de "
+                         "frente; gerada com as fotos reais do Rafael como referência (H53).",
         o_que_o_codigo_faz=_SAI + " Pedido como marketing: a Meta trocaria (pergunta de venda).",
     ),
     TemplateJoao(
