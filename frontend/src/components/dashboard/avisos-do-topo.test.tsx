@@ -10,6 +10,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn() }) }));
+const adminBloco = vi.hoisted(() => ({ mostrar: false }));
+vi.mock("@/components/aviso-joao/pendencias-admin-bloco", () => ({
+  PendenciasAdminBloco: () => (adminBloco.mostrar ? <section data-testid="pendencias-admin">João, leia</section> : null),
+}));
 
 import { AvisosDoTopo } from "./avisos-do-topo";
 import { limparRepassesEsperando, publicarRepassesEsperando } from "@/lib/repasses-store";
@@ -24,6 +28,7 @@ const repasse = (id: string, nome: string) =>
 
 afterEach(() => {
   cleanup();
+  adminBloco.mostrar = false;
   limparRepassesEsperando();
   vi.clearAllMocks();
 });
@@ -75,5 +80,12 @@ describe("AvisosDoTopo (Dashboard)", () => {
     publicarRepassesEsperando([repasse("a", "Ana")], AGORA);
     render(<AvisosDoTopo />);
     expect(screen.getByRole("link", { name: "Abrir a fila do dia" }).getAttribute("href")).toBe("/vendas");
+  });
+
+  // S12 (H31, resposta 14 A): o bloco de administrador do aviso "João, leia" é mais um filho.
+  it("monta o bloco de administrador do aviso 'João, leia' ao lado", () => {
+    adminBloco.mostrar = true;
+    render(<AvisosDoTopo />);
+    expect(screen.getByTestId("pendencias-admin")).toBeTruthy();
   });
 });

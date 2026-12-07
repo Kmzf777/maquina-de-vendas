@@ -25,6 +25,10 @@ vi.mock("@/components/repasse-popup", () => ({
   RepassePopup: () => <div data-testid="repasse-popup" />,
 }));
 
+vi.mock("@/components/aviso-joao/aviso-joao", () => ({
+  AvisoJoao: () => <div data-testid="aviso-joao" />,
+}));
+
 import { AuthenticatedShell } from "./authenticated-shell";
 
 afterEach(() => cleanup());
@@ -40,6 +44,14 @@ describe("AuthenticatedShell", () => {
   it("monta o pop-up de repasse", () => {
     render(<AuthenticatedShell><p>conteúdo</p></AuthenticatedShell>);
     expect(screen.getByTestId("repasse-popup")).toBeTruthy();
+  });
+
+  // S12 (H5, H31): o aviso de tela inteira "João, leia" fica montado em toda tela logada,
+  // fora do <main> (cobre a tela por cima, numa camada abaixo do pop-up de repasse).
+  it("monta o aviso 'João, leia' fora do main", () => {
+    render(<AuthenticatedShell><p>conteúdo</p></AuthenticatedShell>);
+    const aviso = screen.getByTestId("aviso-joao");
+    expect(screen.getByRole("main").contains(aviso)).toBe(false);
   });
 
   // H1(a), palavra do Rafael em 06/12/2026: nada de contador fixado na tela. O shell não
