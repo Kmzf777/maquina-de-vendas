@@ -21,6 +21,7 @@ from app.campaigns.traffic_attribution import (
     AtribuicaoInvalida, LeadNaoEncontrado, atribuir_campanha, campanhas_com_gasto,
 )
 from app.campaigns.traffic_report import traffic_report, campaign_leads, campaign_detail
+from app.campaigns.traffic_coorte import traffic_cohort
 from app.campaigns.ad_spend_sync import sync_all_ad_spend, ultimas_rodadas
 
 router = APIRouter(prefix="/api/traffic", tags=["traffic"])
@@ -56,6 +57,14 @@ def traffic_report_endpoint(period: str = "30d", mode: str = MODO_PADRAO,
                                   _admin: str = Depends(exigir_admin)):
     """Relatório agregado por canal+campanha."""
     return traffic_report(period=period, mode=_modo(mode), date_from=date_from, date_to=date_to)
+
+
+@router.get("/coorte")
+def traffic_coorte_endpoint(period: str = "30d", date_from: str | None = None,
+                            date_to: str | None = None, _admin: str = Depends(exigir_admin)):
+    """Visão por coorte (S15, A5/H43): leads que entraram no período e as vendas deles até 90
+    dias, com kit separado de pedido e segmento dentro da campanha. A tabela de /report não muda."""
+    return traffic_cohort(period=period, date_from=date_from, date_to=date_to)
 
 
 @router.get("/leads")

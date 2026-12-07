@@ -17,6 +17,9 @@ import { AtribuicaoSelect } from "@/components/trafego/atribuicao-select";
 import { JornadasMulticanal } from "@/components/trafego/jornadas-multicanal";
 import { SemRastreioDetalhe } from "@/components/trafego/sem-rastreio-detalhe";
 import { escolherAtribuicao, type Atribuicao, type JornadasResumo, type ParteAtribuida, type SemRastreioResumo } from "@/lib/traffic-jornada";
+// S15 (decisões A5 e H43): visão por coorte numa aba própria; a tabela por campanha não muda.
+import { CoorteTable } from "@/components/trafego/coorte-table";
+import { ATRIBUICAO_PADRAO_COORTE, type CoorteResposta } from "@/lib/traffic-coorte";
 
 type Report = { mode: string; period: string; rows: CampaignRow[]; total: ReportTotal; channel_subtotals: ChannelSubtotals; summary?: ReportSummary;
   por_atribuicao?: Partial<Record<Atribuicao, ParteAtribuida<CampaignRow, ReportTotal, ChannelSubtotals, ReportSummary>>>;
@@ -34,7 +37,11 @@ export default function TrafegoPage() {
   const [mode, setMode] = useState<TrafficMode>(MODO_PADRAO);
   // Padrão: última origem, como a Tati trabalha. Troca sem nova consulta (o backend manda as duas).
   const [atribuicao, setAtribuicao] = useState<Atribuicao>("ultima");
-  const [view, setView] = useState<"campanhas" | "conversoes">("campanhas");
+  const [view, setView] = useState<"campanhas" | "coorte" | "conversoes">("campanhas");
+  // A coorte tem a própria atribuição: abre pela primeira origem (o anúncio que trouxe o lead).
+  const [atribuicaoCoorte, setAtribuicaoCoorte] = useState<Atribuicao>(ATRIBUICAO_PADRAO_COORTE);
+  const [coorte, setCoorte] = useState<CoorteResposta | null>(null);
+  const [coorteLoading, setCoorteLoading] = useState(false);
   const router = useRouter();
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
@@ -110,7 +117,22 @@ export default function TrafegoPage() {
       .finally(() => setLoading(false));
   }, [period, mode, dateFrom, dateTo, role, roleLoading, refreshTick, view]);
 
+  // Coorte: busca só quando a aba está na tela. As duas atribuições vêm juntas (troca sem consulta).
+  useEffect(() => {
+    if (roleLoading || role !== "admin" || view !== "coorte") return;
+    setCoorteLoading(true);
+    const q = (dateFrom || dateTo)
+      ? `${dateFrom ? `date_from=${dateFrom}` : ""}${dateFrom && dateTo ? "&" : ""}${dateTo ? `date_to=${dateTo}` : ""}`
+      : `period=${period}`;
+    fetch(`/api/traffic/coorte?${q}`)
+      .then((r) => r.json())
+      .then((d: CoorteResposta) => setCoorte(d))
+      .catch(() => setCoorte(null))
+      .finally(() => setCoorteLoading(false));
+  }, [period, dateFrom, dateTo, role, roleLoading, refreshTick, view]);
+
   const parte = report ? escolherAtribuicao(report, atribuicao) : null;
+  const parteCoorte = coorte?.por_atribuicao?.[atribuicaoCoorte] ?? null;
   // "Ver leads" do Sem rastreio abre a maior linha dele (a lista vem com o motivo provável).
   const semRastreio = (parte?.rows ?? []).filter((r) => r.channel === "Sem rastreio")
     .sort((a, b) => b.leads - a.leads)[0];
@@ -140,7 +162,7 @@ export default function TrafegoPage() {
         </div>
         <div className="flex items-center gap-4 flex-wrap">
           <div className="inline-flex gap-1">
-            {([["campanhas", "Campanhas"], ["conversoes", "Conversões enviadas"]] as const).map(([v, label]) => (
+            {([["campanhas", "Campanhas"], ["coorte", "Por coorte"], ["conversoes", "Conversões enviadas"]] as const).map(([v, label]) => (
               <button
                 key={v}
                 type="button"
@@ -164,6 +186,7 @@ export default function TrafegoPage() {
             </div>
           )}
           {view === "campanhas" && <AtribuicaoSelect value={atribuicao} onChange={setAtribuicao} />}
+          {view === "coorte" && <AtribuicaoSelect value={atribuicaoCoorte} onChange={setAtribuicaoCoorte} />}
           <Select value={dateMode} onValueChange={(v) => {
             setDateMode(v as "preset" | "mes" | "custom");
             setDateFrom(""); setDateTo("");
@@ -225,6 +248,19 @@ export default function TrafegoPage() {
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 px-4 md:px-8 py-4 md:py-8 bg-[#faf9f6]">
         {view === "conversoes" ? (
           <ConversoesEnviadas period={period} dateFrom={dateFrom} dateTo={dateTo} refreshTick={refreshTick} />
+        ) : view === "coorte" ? (
+          coorteLoading ? (
+            <div className="bg-white border border-[#dedbd6] rounded-[8px] p-4 md:p-5 space-y-2">
+              {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}
+            </div>
+          ) : coorte && !coorte.erro && parteCoorte ? (
+            <div className="bg-white border border-[#dedbd6] rounded-[8px] flex-1 min-h-[420px] flex flex-col overflow-hidden">
+              <CoorteTable rows={parteCoorte.rows} total={parteCoorte.total}
+                subtotals={parteCoorte.channel_subtotals} coorte={coorte.coorte} />
+            </div>
+          ) : (
+            <p className="text-[14px] text-[#7b7b78] py-8 text-center">Não foi possível montar a coorte agora.</p>
+          )
         ) : loading ? (
           <>
             <Skeleton className="h-[220px] w-full flex-shrink-0 rounded-[8px]" />

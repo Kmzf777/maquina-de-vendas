@@ -504,6 +504,52 @@ def _index_campaigns(spend):
     return out
 
 
+def resolver_campanha(lead: dict[str, Any], campaigns_by_channel: dict[str, dict[str, Any]],
+                      campaign_id_by_lead: dict[str, str],
+                      resolved_cache: dict[tuple[str, str, str], str | None],
+                      ) -> tuple[str, tuple[str, str], str, str | None]:
+    """(canal, chave da linha, rótulo, campaign_id ou None) de um lead. Puro.
+
+    Mesma regra da tabela por campanha (anúncio → manual → UTM), em função própria para a visão
+    por coorte (S15) agrupar exatamente como a tabela. `campaigns_by_channel` vem de
+    `_index_campaigns`; `resolved_cache` evita repetir o casamento de slug."""
+    lead_id = lead.get("id")
+    manual = manual_attribution(lead)
+    channel = lead_channel(lead)
+    raw_campaign = _s(lead.get("utm_campaign"))
+    campaigns = campaigns_by_channel.get(channel)
+    cid = None
+    label = None
+    if manual:
+        # A resposta do admin vence anúncio e UTM. Campanha sem gasto na janela vira linha
+        # própria com o nome gravado (investimento 0), sem se misturar com o "não atribuído".
+        cid = manual[1]
+        label = campaigns[cid]["name"] if campaigns and cid in campaigns else manual[2]
+    elif campaigns:
+        platform_cid = _s(lead.get("_campanha_id")) or campaign_id_by_lead.get(lead_id)
+        if platform_cid and platform_cid in campaigns:
+            cid = platform_cid
+        else:
+            medium = _s(lead.get("utm_medium"))
+            ck = (channel, raw_campaign.lower(), medium.lower())
+            if ck not in resolved_cache:
+                resolved_cache[ck] = resolve_campaign_id(raw_campaign, medium, campaigns)
+            cid = resolved_cache[ck]
+    if cid:
+        key = (channel, "id:" + cid)
+        if label is None:
+            label = campaigns[cid]["name"]
+    elif campaigns:
+        # Canal pago sem campanha resolvida: não se mistura com uma campanha real, mas
+        # mantém o slug no rótulo quando existe — é a pista p/ corrigir o tagueamento.
+        key = (channel, "un:" + raw_campaign.lower())
+        label = (_UNATTRIBUTED + " · " + raw_campaign) if raw_campaign else _UNATTRIBUTED
+    else:
+        key = (channel, raw_campaign.lower() or _NO_CAMPAIGN)
+        label = raw_campaign or _NO_CAMPAIGN
+    return channel, key, label, cid
+
+
 def _new_row(channel, campaign):
     return {"channel": channel, "campaign": campaign, "leads": 0, "conversas": 0, "closer": 0,
             "clientes": 0, "pedidos": 0, "receita": 0.0, "frete": 0.0, "investimento": 0.0}
@@ -554,39 +600,8 @@ def build_campaign_report(
 
     for lead in leads:
         lead_id = lead.get("id")
-        manual = manual_attribution(lead)
-        channel = lead_channel(lead)
-        raw_campaign = _s(lead.get("utm_campaign"))
-        campaigns = campaigns_by_channel.get(channel)
-        cid = None
-        label = None
-        if manual:
-            # A resposta do admin vence anúncio e UTM. Campanha sem gasto na janela vira linha
-            # própria com o nome gravado (investimento 0), sem se misturar com o "não atribuído".
-            cid = manual[1]
-            label = campaigns[cid]["name"] if campaigns and cid in campaigns else manual[2]
-        elif campaigns:
-            platform_cid = _s(lead.get("_campanha_id")) or campaign_id_by_lead.get(lead_id)
-            if platform_cid and platform_cid in campaigns:
-                cid = platform_cid
-            else:
-                medium = _s(lead.get("utm_medium"))
-                ck = (channel, raw_campaign.lower(), medium.lower())
-                if ck not in resolved_cache:
-                    resolved_cache[ck] = resolve_campaign_id(raw_campaign, medium, campaigns)
-                cid = resolved_cache[ck]
-        if cid:
-            key = (channel, "id:" + cid)
-            if label is None:
-                label = campaigns[cid]["name"]
-        elif campaigns:
-            # Canal pago sem campanha resolvida: não se mistura com uma campanha real, mas
-            # mantém o slug no rótulo quando existe — é a pista p/ corrigir o tagueamento.
-            key = (channel, "un:" + raw_campaign.lower())
-            label = (_UNATTRIBUTED + " · " + raw_campaign) if raw_campaign else _UNATTRIBUTED
-        else:
-            key = (channel, raw_campaign.lower() or _NO_CAMPAIGN)
-            label = raw_campaign or _NO_CAMPAIGN
+        channel, key, label, cid = resolver_campanha(lead, campaigns_by_channel,
+                                                     campaign_id_by_lead, resolved_cache)
         row = groups.get(key)
         if row is None:
             row = _new_row(channel, label)
