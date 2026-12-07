@@ -33,7 +33,7 @@ export const ROTULO_GRUPO: Record<GrupoCiclo, string> = {
 
 /** A régua automática cobre até isto de pedidos no atacado (backend: REPOSICAO_MAX_PEDIDOS_NA_REGUA). */
 export const MAX_PEDIDOS_NA_REGUA = 2;
-/** Ciclo do segmento, para quem não tem 3 dias de pedido (mediana medida pela F7, 30/11/2026). */
+/** Ciclo do segmento, para quem só tem 1 dia de pedido (H55; mediana medida pela F7, 30/11/2026). */
 export const CICLO_PADRAO = { private_label: 36, atacado: 42 } as const;
 /** Ciclo nunca menor que isto: pedidos colados não viram alerta toda semana. */
 export const CICLO_MINIMO_DIAS = 14;
@@ -46,8 +46,6 @@ export const JANELA_MAXIMA_DIAS = 180;
 /** Contato do João silencia o alerta por um ciclo, entre estes limites. */
 export const SILENCIO_MINIMO_DIAS = 14;
 export const SILENCIO_MAXIMO_DIAS = 30;
-/** O João vê no máximo isto de abertos de uma vez; o resto espera, contado. */
-export const TETO_ABERTOS = 10;
 
 const DIA = 86_400_000;
 
@@ -103,10 +101,8 @@ export interface ItemCiclo {
 }
 
 export interface AlertasMontados {
-  /** Os abertos que o João vê agora, na ordem de atender (no máximo TETO_ABERTOS). */
+  /** Todos os abertos, na ordem de atender (H54: de uma vez, sem teto). */
   abertos: ItemCiclo[];
-  /** Abertos além do teto, que entram conforme os de cima saem. */
-  na_espera: number;
   contagem: Record<EstadoCiclo, number>;
   /** Clientes no alerta (todos os estados). */
   total: number;
@@ -169,13 +165,14 @@ function mediana(valores: number[]): number {
 }
 
 /**
- * O ciclo de recompra do cliente. Com 3 ou mais dias de pedido: a mediana dos intervalos entre
- * eles (ciclo próprio). Sem isso: o do segmento (private label e Praça da Moça 36, atacado 42).
+ * O ciclo de recompra do cliente (H55: medido por cliente para quem já recomprou). Com 2 ou mais
+ * dias de pedido: a mediana dos intervalos entre eles (com 2 dias, o único intervalo). Com 1 dia
+ * só: o do segmento (private label e Praça da Moça 36, atacado 42).
  * Nunca abaixo de CICLO_MINIMO_DIAS.
  */
 export function cicloDoCliente(l: LinhaCiclo): { dias: number; proprio: boolean } {
   const dias = [...new Set(l.dias_pedido ?? [])].sort();
-  if (dias.length >= 3) {
+  if (dias.length >= 2) {
     const intervalos = dias.slice(1).map((d, i) => diasEntreDatas(dias[i], d));
     return { dias: Math.max(CICLO_MINIMO_DIAS, Math.round(mediana(intervalos))), proprio: true };
   }
@@ -257,8 +254,7 @@ export function montarAlertas(linhas: LinhaCiclo[], agora: Date): AlertasMontado
   for (const i of itens) contagem[i.estado] += 1;
   const todosAbertos = itens.filter((i) => i.estado === "aberto");
   return {
-    abertos: todosAbertos.slice(0, TETO_ABERTOS),
-    na_espera: Math.max(0, todosAbertos.length - TETO_ABERTOS),
+    abertos: todosAbertos,
     contagem,
     total: itens.length,
     itens,
