@@ -55,7 +55,9 @@ def test_uma_pesquisa_aberta_por_lead_e_tipo():
 
 def test_so_o_servidor_le_e_grava():
     assert "alter table public.pesquisa_respostas enable row level security" in CORPO
-    assert "revoke all on public.pesquisa_respostas from anon, authenticated" in CORPO
+    # service_role herda DELETE das permissões padrão do schema (ensaio de 07/12): tirar tudo
+    # e devolver só o que o código usa. Resposta de pesquisa não se apaga.
+    assert "revoke all on public.pesquisa_respostas from anon, authenticated, service_role" in CORPO
     assert "grant select, insert, update on public.pesquisa_respostas to service_role" in CORPO
 
 
