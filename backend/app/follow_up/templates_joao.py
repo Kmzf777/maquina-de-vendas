@@ -79,7 +79,6 @@ def _b(*textos: str) -> tuple[Botao, ...]:
 
 
 _SAI = "Qualquer resposta encerra a régua e o João assume."
-_GRID = "saida-teste/catalogo-estudio/_grid-ml-2026-11/suave-500-graos"
 # Fotos geradas pela sessão de fotos em 06/12/2026 (ChatGPT, padrão do catálogo, 1200 x 628)
 # e escolhidas pelo Rafael ("1 A 2 A 3 B").
 _NOVAS = "relatorios/crm-investigacao-2026-11-30/previa-templates-joao/fotos-novas"
@@ -134,8 +133,8 @@ _LISTA: tuple[TemplateJoao, ...] = (
         "montar uma sugestão de primeiro pedido para o seu negócio, para você ver como fica?",
         quando="Atacado, etapa Novo: 2 dias depois do 1º toque.",
         botoes=_b("Quero a sugestão", "Tenho uma dúvida", "Não tenho interesse"),
-        cabecalho=CABECALHO_IMAGEM, imagem=f"{_GRID}/07-origem-v3.jpg",
-        imagem_descricao="Origem: fazenda em Pratinha e torra em Uberlândia (existe).",
+        cabecalho=CABECALHO_IMAGEM, imagem=f"{_NOVAS}/novo_atacado_2-recorte.jpg",
+        imagem_descricao="Colhedor peneirando o café na lavoura; recorte deitado, sem a faixa de texto da original.",
         o_que_o_codigo_faz=_SAI + ' "Não tenho interesse" fecha o card como Perdido.',
     ),
     TemplateJoao(
@@ -166,8 +165,8 @@ _LISTA: tuple[TemplateJoao, ...] = (
         quando="Atacado, etapa Em conversa: 3 dias depois do 1º toque.",
         botoes=_b("Quero a sugestão", "Ainda estou vendo", "Não tenho interesse"),
         cabecalho=CABECALHO_IMAGEM,
-        imagem="saida-teste/catalogo-estudio/32-kit-3-sabores-250g/32.1-kit-frente-branco.png",
-        imagem_descricao="Os três cafés juntos (Suave, Clássico e Canela 250 g) em fundo branco (existe).",
+        imagem=f"{_NOVAS}/conversa_atacado_2-recorte.jpg",
+        imagem_descricao="Os três cafés juntos (Suave, Clássico e Canela 250 g) em fundo branco; recorte deitado.",
         o_que_o_codigo_faz=_SAI + " Quem monta a sugestão e calcula o frete é o João.",
     ),
     TemplateJoao(
@@ -200,8 +199,8 @@ _LISTA: tuple[TemplateJoao, ...] = (
         quando="Etapa Proposta Enviada: 3 dias depois do 1º toque.",
         variaveis=(VAR_PRIMEIRO_NOME, VAR_NUMERO_ORCAMENTO),
         botoes=_b("O valor", "O prazo ou o frete", "Não tenho interesse"),
-        cabecalho=CABECALHO_IMAGEM, imagem=f"{_GRID}/04-xicara.png",
-        imagem_descricao="Xícara servida com o pacote ao lado (existe).",
+        cabecalho=CABECALHO_IMAGEM, imagem=f"{_NOVAS}/proposta_2-recorte.jpg",
+        imagem_descricao="Pacote de 500 g com a xícara da marca e grãos; recorte deitado.",
         o_que_o_codigo_faz=_SAI + " O motivo que o lead tocar aparece na conversa; o card não "
                            "é marcado sozinho.",
     ),
