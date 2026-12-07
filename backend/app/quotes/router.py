@@ -78,6 +78,7 @@ from app.bling.router import _load_lead, _products_by_id, _seller_id_for
 from app.bling import config
 from app.db.supabase import get_supabase
 from app.leads.card_comercial import card_para_orcamento, gravar_valor_do_orcamento
+from app.follow_up.kit import item_e_kit
 from app.quotes.pdf import build_quote_pdf, formatar_endereco
 from app.quotes.proposals import (STATUS_SITUACAO, create_proposal,
                                   normalize_discount_input, normalize_freight,
@@ -92,6 +93,13 @@ router = APIRouter(prefix="/api/quotes", tags=["quotes"])
 # (é única por pipeline, não global), o que torna o filtro por pipeline_id
 # obrigatório — mesma armadilha do `fechado_ganho` em `orders.py`.
 _PROPOSAL_STAGE_KEY = "proposta_enviada"
+
+
+def orcamento_so_de_kit(itens: list[dict]) -> bool:
+    """H37 (Rafael, 07/12/2026, "3 A"): orçamento cujos itens são TODOS kit degustação (os ids
+    de `follow_up/kit.py`) não move o card, não cria card e não grava valor no card. Quem leva
+    o lead ao funil de Degustação é a venda do kit. Kit junto com café continua movendo."""
+    return bool(itens) and all(item_e_kit(i) for i in itens)
 
 # `convertido` não entra: quem o grava é o endpoint de conversão, que também
 # grava `sale_id`. Deixar o PATCH marcá-lo produziria um orçamento "vendido"
@@ -484,7 +492,9 @@ async def create_quote_endpoint(body: QuoteIn):
     # F8 (decisao 45): a tela quase nunca manda `deal_id` (o orcamento nasce na
     # conversa). Sem ele, 145 orcamentos de out-nov ficaram soltos do funil. O card
     # e resolvido aqui: o aberto do lead nos funis do Joao, ou um novo em Proposta.
-    deal_id = await asyncio.to_thread(card_para_orcamento, body.lead_id, body.deal_id)
+    so_kit = orcamento_so_de_kit(itens)
+    deal_id = await asyncio.to_thread(card_para_orcamento, body.lead_id, body.deal_id,
+                                      criar=not so_kit)
     linha = {
         "lead_id": body.lead_id,
         "deal_id": deal_id,
@@ -537,7 +547,10 @@ async def create_quote_endpoint(body: QuoteIn):
         logger.exception("[QUOTES] orcamento %s gravado, mas falhou ao gravar "
                          "os itens", quote_id)
 
-    if deal_id:
+    if deal_id and so_kit:
+        logger.info("[QUOTES] orcamento %s so de kit: card %s fica onde esta (H37)",
+                    quote_id, deal_id)
+    elif deal_id:
         try:
             await asyncio.to_thread(_move_deal_to_proposal, deal_id)
         except Exception:
@@ -655,7 +668,9 @@ async def update_quote_endpoint(quote_id: str, body: QuoteIn):
         logger.exception("[QUOTES] orcamento %s atualizado, mas falhou ao "
                          "regravar os itens", quote_id)
 
-    await asyncio.to_thread(gravar_valor_do_orcamento, deal_id, numeros["total"])
+    # H37: orçamento só de kit não reescreve o valor do card.
+    if not orcamento_so_de_kit(itens):
+        await asyncio.to_thread(gravar_valor_do_orcamento, deal_id, numeros["total"])
 
     return JSONResponse({"id": quote_id, "total": float(numeros["total"])},
                         status_code=200)

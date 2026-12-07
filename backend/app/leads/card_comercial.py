@@ -215,7 +215,8 @@ def fechar_card_por_venda(sale_id: str | None) -> dict[str, Any]:
 
 
 # ── Decisão 45: orçamento vincula o card ─────────────────────────────────────────────
-def card_para_orcamento(lead_id: str | None, deal_id: str | None = None) -> str | None:
+def card_para_orcamento(lead_id: str | None, deal_id: str | None = None, *,
+                        criar: bool = True) -> str | None:
     """O card que o orçamento deve vincular. `deal_id` informado pela tela manda.
 
     Sem ele: o card aberto do lead nos funis do João (prospecção antes de Reposição).
@@ -223,6 +224,9 @@ def card_para_orcamento(lead_id: str | None, deal_id: str | None = None) -> str 
     Lead sem segmento B2B e sem card → card em "João - Atacado" (decisão N8 do Rafael,
     30/11/2026): orçamento do João é B2B por definição, e em out–nov 63 de 124 leads com
     orçamento não tinham segmento. Se for private label, o João arrasta.
+
+    `criar=False` (H37, 07/12/2026: orçamento só de kit): vincula o card aberto, se houver,
+    mas não cria nenhum.
     """
     if deal_id:
         return deal_id
@@ -232,6 +236,8 @@ def card_para_orcamento(lead_id: str | None, deal_id: str | None = None) -> str 
         card = escolher_card_aberto(_cards_do_lead(lead_id), FUNIS_ORCAMENTO)
         if card:
             return card["id"]
+        if not criar:
+            return None
         from app.leads.service import segmento_do_lead
         lead = _lead(lead_id) or {}
         segmento = segmento_do_lead(lead)
