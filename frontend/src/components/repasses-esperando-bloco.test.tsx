@@ -115,4 +115,25 @@ describe("RepassesEsperandoBloco", () => {
     act(() => publicarRepassesEsperando([repasse("b")], AGORA + 20_000));
     expect(screen.getByRole("button", { name: /1 esperando atendimento/ })).toBeTruthy();
   });
+
+  // H10: o mesmo bloco também vai no Dashboard, sem a margem lateral da coluna de conversas.
+  it("variante 'painel' não leva a margem da coluna; a padrão ('coluna') leva", () => {
+    publicarRepassesEsperando([repasse("a")], AGORA);
+    const { container, unmount } = render(<RepassesEsperandoBloco />);
+    expect((container.querySelector("section") as HTMLElement).className.split(" ")).toContain("mx-3");
+    unmount();
+    const painel = render(<RepassesEsperandoBloco variante="painel" />);
+    expect((painel.container.querySelector("section") as HTMLElement).className.split(" ")).not.toContain("mx-3");
+  });
+
+  // Previsto para a fila do dia (S11): um atalho no pé do bloco. Ninguém passa ainda.
+  it("atalho: não aparece por padrão; aparece quando alguém passa", () => {
+    publicarRepassesEsperando([repasse("a")], AGORA);
+    const { unmount } = render(<RepassesEsperandoBloco />);
+    expect(screen.queryByRole("link")).toBeNull();
+    unmount();
+    render(<RepassesEsperandoBloco atalho={{ rotulo: "Abrir a fila do dia", href: "/fila" }} />);
+    const link = screen.getByRole("link", { name: "Abrir a fila do dia" });
+    expect(link.getAttribute("href")).toBe("/fila");
+  });
 });
