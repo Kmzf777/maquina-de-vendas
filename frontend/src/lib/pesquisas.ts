@@ -24,8 +24,10 @@ export interface LinhaPesquisa {
   faixa: string | null;
   comentario: string | null;
   quer_voltar: boolean;
-  avisar_se_mudar: boolean;
+  /** Data do novo contato pedido na perda; sai sozinho pelo `joao_recontato` (H62). */
   chamar_em: string | null;
+  /** NPS: atacado ou private_label (são dois NPS, H59). Perda e kit: null. */
+  segmento: string | null;
   /** Nome do lead (vem de `leads.name`); a tela mostra só o primeiro. */
   nome: string | null;
 }
@@ -58,8 +60,8 @@ export interface ResumoPerda {
   motivos: Array<{ code: string; label: string; n: number }>;
   concorrentes: Array<{ nome: string; n: number }>;
   querem_comprar: ItemLista[];
+  /** Recontato automático (`joao_recontato`), o mais próximo primeiro. */
   chamar_em: ItemLista[];
-  avisar: ItemLista[];
 }
 
 export interface ResumoNps {
@@ -147,10 +149,6 @@ export function resumirPerda(todas: LinhaPesquisa[]): ResumoPerda {
       .filter((l) => l.chamar_em)
       .sort((a, b) => (a.chamar_em as string).localeCompare(b.chamar_em as string))
       .map((l) => item(l, l.chamar_em as string, rotuloMotivo(l.motivo_code))),
-    avisar: linhas
-      .filter((l) => l.avisar_se_mudar)
-      .sort((a, b) => dia(b.respondida_em).localeCompare(dia(a.respondida_em)))
-      .map((l) => item(l, dia(l.respondida_em), rotuloMotivo(l.motivo_code))),
   };
 }
 
@@ -172,6 +170,18 @@ export function resumirNps(todas: LinhaPesquisa[]): ResumoNps {
       .sort((a, b) => (b.respondida_em ?? "").localeCompare(a.respondida_em ?? ""))
       .map((l) => item(l, dia(l.respondida_em),
         l.comentario ? `nota ${l.nota} — ${l.comentario}` : `nota ${l.nota}`)),
+  };
+}
+
+/** Os dois NPS (H59): atacado e private label, cada um com a sua conta. Sem segmento não entra. */
+export const SEGMENTOS_NPS = ["atacado", "private_label"] as const;
+export type SegmentoNps = (typeof SEGMENTOS_NPS)[number];
+export type NpsPorSegmento = Record<SegmentoNps, ResumoNps>;
+
+export function resumirNpsPorSegmento(todas: LinhaPesquisa[]): NpsPorSegmento {
+  return {
+    atacado: resumirNps(todas.filter((l) => l.segmento === "atacado")),
+    private_label: resumirNps(todas.filter((l) => l.segmento === "private_label")),
   };
 }
 

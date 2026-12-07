@@ -7,8 +7,8 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  resumirKit, resumirNps, resumirPerda,
-  type LinhaPesquisa, type ResumoKit, type ResumoNps, type ResumoPerda,
+  resumirKit, resumirNpsPorSegmento, resumirPerda,
+  type LinhaPesquisa, type NpsPorSegmento, type ResumoKit, type ResumoPerda,
 } from "@/lib/pesquisas";
 
 export const PERIODOS = [30, 90, 180] as const;
@@ -22,7 +22,8 @@ export interface Pesquisas {
   papel: "admin" | "vendedor";
   dias: Periodo;
   perda: ResumoPerda;
-  nps: ResumoNps;
+  /** Dois NPS (H59). A tela deles é a aba NPS do /trafego (H57), não /pesquisas. */
+  nps: NpsPorSegmento;
   kit: ResumoKit;
   gerada_em: string;
 }
@@ -39,7 +40,7 @@ interface LinhaDoBanco extends Omit<LinhaPesquisa, "nome"> {
 
 const COLUNAS =
   "id, lead_id, vendedor_id, tipo, status, enviada_em, respondida_em, escolha, motivo_code, concorrente, " +
-  "nota, faixa, comentario, quer_voltar, avisar_se_mudar, chamar_em, leads(name)";
+  "nota, faixa, comentario, quer_voltar, chamar_em, segmento, leads(name)";
 
 function nomeDoLead(leads: LinhaDoBanco["leads"]): string | null {
   if (Array.isArray(leads)) return leads[0]?.name ?? null;
@@ -75,7 +76,7 @@ export async function buscarPesquisas(
     papel: admin ? "admin" : "vendedor",
     dias,
     perda: resumirPerda(linhas),
-    nps: resumirNps(linhas),
+    nps: resumirNpsPorSegmento(linhas),
     kit: resumirKit(linhas),
     gerada_em: agora.toISOString(),
   };

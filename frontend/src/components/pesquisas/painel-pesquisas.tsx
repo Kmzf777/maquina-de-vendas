@@ -1,94 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import type { ItemLista } from "@/lib/pesquisas";
 import { PERIODOS, type Periodo, type Pesquisas } from "@/lib/pesquisas-leitura";
+import { AvisoPoucas, Barras, cartao, Lista, Numero, pct, titulo, Vazio } from "@/components/pesquisas/partes";
 
 /**
- * Painel "Pesquisas" (S17, 07/12/2026): pesquisa de perda, NPS e kit, para o João e o Rafael.
- * Só leitura. Desenho: Canastra-Content-Creator/relatorios/crm-investigacao-2026-11-30/S17-desenho-perda-nps.md §6.
+ * Painel "Pesquisas" (S17, 07/12/2026): pesquisa de perda e kit, para o João e o Rafael.
+ * O NPS fica na aba NPS do Relatório Campanhas (/trafego), por decisão do Rafael (H57).
+ * Só leitura. Desenho: Canastra-Content-Creator/relatorios/crm-investigacao-2026-11-30/S17-desenho-perda-nps.md.
  */
 
-const cartao = "bg-white border border-[#dedbd6] rounded-[8px] p-4";
-const titulo = "text-[13px] uppercase tracking-[0.6px] text-[#313130] mb-3";
-const rotuloNumero = "text-[12px] text-[#7b7b78]";
-const numero = "text-[22px] text-[#111111] tabular-nums";
-
-function pct(v: number | null): string {
-  return v === null ? "—" : `${Math.round(v * 100)}%`;
-}
-
-function dataBr(iso: string): string {
-  const [a, m, d] = iso.split("-");
-  return a && m && d ? `${d}/${m}/${a}` : iso;
-}
-
-function Numero({ rotulo, valor }: { rotulo: string; valor: string | number }) {
-  return (
-    <div>
-      <div className={numero}>{valor}</div>
-      <div className={rotuloNumero}>{rotulo}</div>
-    </div>
-  );
-}
-
-function AvisoPoucas() {
-  return (
-    <p className="text-[12px] text-[#7b7b78] mt-3">Poucas respostas: indício, não medida.</p>
-  );
-}
-
-function Lista({ nome, itens, vazio }: { nome: string; itens: ItemLista[]; vazio: string }) {
-  return (
-    <div>
-      <h3 className="text-[13px] text-[#111111] mb-2">
-        {nome} <span className="text-[#7b7b78]">({itens.length})</span>
-      </h3>
-      {itens.length === 0 ? (
-        <p className="text-[12px] text-[#7b7b78]">{vazio}</p>
-      ) : (
-        <ul aria-label={nome} className="flex flex-col gap-1">
-          {itens.map((i) => (
-            <li key={`${i.lead_id}-${i.data}`} className="text-[13px] text-[#313130]">
-              <Link href={`/conversas?lead_id=${i.lead_id}`} className="hover:underline">
-                {`${dataBr(i.data)} · ${i.nome} · ${i.lead_curto} · ${i.detalhe}`}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function Barras({ itens }: { itens: Array<{ chave: string; rotulo: string; n: number }> }) {
-  const maior = Math.max(1, ...itens.map((i) => i.n));
-  return (
-    <ul className="flex flex-col gap-1.5">
-      {itens.map((i) => (
-        <li key={i.chave} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-[13px]">
-          <div className="min-w-0">
-            <span className="text-[#313130]">{i.rotulo}</span>
-            <div className="h-1.5 bg-[#f1efec] rounded-full mt-0.5">
-              <div className="h-1.5 bg-[#111111] rounded-full" style={{ width: `${(100 * i.n) / maior}%` }} />
-            </div>
-          </div>
-          <span className="tabular-nums text-[#111111]">{i.n}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export function PainelPesquisasConteudo({ dados }: { dados: Pesquisas }) {
-  const { perda, nps, kit } = dados;
+  const { perda, kit } = dados;
   return (
     <div className="flex flex-col gap-4">
       <section aria-label="Pesquisa de perda" className={cartao}>
         <h2 className={titulo}>Pesquisa de perda</h2>
         {perda.enviadas === 0 ? (
-          <p className="text-[13px] text-[#7b7b78]">Nenhuma pesquisa enviada no período.</p>
+          <Vazio />
         ) : (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -119,37 +48,15 @@ export function PainelPesquisasConteudo({ dados }: { dados: Pesquisas }) {
         )}
       </section>
 
-      <section aria-label="Quem chamar" className={`${cartao} grid gap-4 md:grid-cols-3`}>
+      <section aria-label="Quem chamar" className={`${cartao} grid gap-4 md:grid-cols-2`}>
         <Lista nome="Querem comprar" itens={perda.querem_comprar} vazio="Ninguém por enquanto." />
-        <Lista nome="Chamar em" itens={perda.chamar_em} vazio="Nenhuma data pedida." />
-        <Lista nome="Avisar se a condição mudar" itens={perda.avisar} vazio="Ninguém por enquanto." />
-      </section>
-
-      <section aria-label="NPS" className={cartao}>
-        <h2 className={titulo}>NPS</h2>
-        {nps.enviadas === 0 ? (
-          <p className="text-[13px] text-[#7b7b78]">Nenhuma pesquisa enviada no período.</p>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              <Numero rotulo="NPS (−100 a 100)" valor={nps.nps ?? "—"} />
-              <Numero rotulo="nota média" valor={nps.media === null ? "—" : nps.media.toFixed(1).replace(".", ",")} />
-              <Numero rotulo="respostas" valor={`${nps.respondidas} de ${nps.enviadas}`} />
-              <Numero rotulo="promotores (9–10)" valor={nps.promotores} />
-              <Numero rotulo="detratores (0–6)" valor={nps.detratores} />
-            </div>
-            <div className="mt-4">
-              <Lista nome="Notas de 0 a 6" itens={nps.notas_baixas} vazio="Nenhuma nota baixa." />
-            </div>
-            {nps.poucas && <AvisoPoucas />}
-          </>
-        )}
+        <Lista nome="Recontato automático (joao_recontato)" itens={perda.chamar_em} vazio="Nenhuma data pedida." />
       </section>
 
       <section aria-label="Kit Degustação" className={cartao}>
         <h2 className={titulo}>Kit Degustação: o café serviu?</h2>
         {kit.total === 0 ? (
-          <p className="text-[13px] text-[#7b7b78]">Nenhuma resposta do kit no período.</p>
+          <Vazio texto="Nenhuma resposta do kit no período." />
         ) : (
           <div className="grid grid-cols-3 gap-3">
             <Numero rotulo="Serviu" valor={kit.serviu} />
@@ -158,6 +65,8 @@ export function PainelPesquisasConteudo({ dados }: { dados: Pesquisas }) {
           </div>
         )}
       </section>
+
+      <p className="text-[12px] text-[#7b7b78]">NPS fica em Relatório Campanhas, aba NPS.</p>
     </div>
   );
 }
