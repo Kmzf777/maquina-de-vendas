@@ -38,7 +38,7 @@ export default function TrafegoPage() {
   // Padrão: última origem, como a Tati trabalha. Troca sem nova consulta (o backend manda as duas).
   const [atribuicao, setAtribuicao] = useState<Atribuicao>("ultima");
   const [view, setView] = useState<"campanhas" | "coorte" | "conversoes">("campanhas");
-  // A coorte tem a própria atribuição: abre pela primeira origem (o anúncio que trouxe o lead).
+  // A coorte tem a própria atribuição: abre pela última origem, como a tabela (H47).
   const [atribuicaoCoorte, setAtribuicaoCoorte] = useState<Atribuicao>(ATRIBUICAO_PADRAO_COORTE);
   const [coorte, setCoorte] = useState<CoorteResposta | null>(null);
   const [coorteLoading, setCoorteLoading] = useState(false);

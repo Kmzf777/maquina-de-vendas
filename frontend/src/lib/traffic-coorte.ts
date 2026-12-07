@@ -33,9 +33,9 @@ export type CoorteResposta = {
   por_atribuicao: Partial<Record<Atribuicao, CoorteParte>>;
 };
 
-/** A coorte abre pela primeira origem: a venda fica com o anúncio que trouxe o lead (pergunta 2
- *  do desenho S15; a última origem fica no seletor). */
-export const ATRIBUICAO_PADRAO_COORTE: Atribuicao = "primeira";
+/** A coorte abre pela última origem, como a tabela de hoje (H47, Rafael em 07/12/2026); a primeira
+ *  origem (o anúncio que trouxe o lead) fica no seletor. */
+export const ATRIBUICAO_PADRAO_COORTE: Atribuicao = "ultima";
 
 export const SEGMENTOS_COORTE: { value: string; label: string }[] = [
   { value: "atacado", label: "Atacado" },

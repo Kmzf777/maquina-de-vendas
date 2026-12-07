@@ -16,7 +16,7 @@ Fora da conta:
   retorno e aparece contado à parte (`clientes_antigos`).
 
 A campanha de cada lead sai da mesma regra da tabela por campanha (`resolver_campanha`), com o
-mesmo gasto, nas duas atribuições. A tabela por campanha (traffic_report) não muda (H43).
+mesmo gasto, nas duas atribuições (padrão: a última, H47). A tabela por campanha (traffic_report) não muda (H43).
 Segmento: `leads.segmento` de agora; o gatilho da S5 já impede o automático de vencer o manual.
 """
 from __future__ import annotations
@@ -40,7 +40,8 @@ IDADE_MINIMA_DIAS = 60
 # Primeiro dia de gasto gravado em ad_spend (respostas da Tati, 02/12/2026). Coorte que começa
 # antes disso tem gasto parcial e retorno maior do que foi.
 GASTO_DESDE = {"Google Ads": "2026-07-10", "Meta Ads": "2026-07-18"}
-ATRIBUICAO_PADRAO = "primeira"
+# H47 (Rafael, 07/12/2026): última origem, como a tabela de hoje; a primeira fica no seletor.
+ATRIBUICAO_PADRAO = "ultima"
 SEGMENTOS_COORTE = ("atacado", "private_label", "consumo", "exportacao", "sem_segmento")
 
 _REPETIDA_DIAS = 15
