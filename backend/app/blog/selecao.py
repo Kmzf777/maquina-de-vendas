@@ -3,6 +3,10 @@ proposta de ATUALIZAÇÃO (nunca post novo: o Google pune conteúdo em escala e 
 
 "Bom" é relativo à própria rede: acima da mediana em views OU em engajamento por view. Salvar e compartilhar
 pesam 3, comentário 2, curtida 1.
+
+O mesmo vídeo postado em várias redes (grupos.py) é UM conteúdo: conta uma vez para o mínimo de vídeos, vale a soma
+das métricas das redes, é bom se for bom em alguma delas e entra na proposta pelo representante (YouTube, senão o de
+mais views).
 """
 from __future__ import annotations
 
@@ -10,6 +14,7 @@ from datetime import datetime, timedelta
 from statistics import median
 
 from app.blog.avaliacao import serve_para_blog
+from app.blog.grupos import grupos, representante
 from app.blog.tipos import Guia, Proposta, Video
 
 MIN_VIDEOS = 3
@@ -32,6 +37,10 @@ def _taxa(v: Video) -> float | None:
 
 def _pontos(v: Video) -> float:
     return _interacoes(v) + _n(v.views) / 100
+
+
+def _pontos_grupo(g: list[Video]) -> float:
+    return sum(_pontos(v) for v in g)
 
 
 def _dt(s: str | None) -> datetime | None:
@@ -63,10 +72,11 @@ def propor_guias(videos: list[Video], guias: list[Guia], agora: datetime, *, min
     # Só vídeo avaliado como conteúdo de valor (educativo, dica, fazenda…) entra; afiliado/produto/promoção não.
     videos = [v for v in videos if serve_para_blog(v)]
     bons = videos_bons(videos)
-    por_tema: dict[str, list[Video]] = {}
-    for v in videos:
-        if v.tema and v.id in bons:
-            por_tema.setdefault(v.tema, []).append(v)
+    por_tema: dict[str, list[list[Video]]] = {}
+    for gr in grupos(videos):
+        tema = representante(gr).tema or next((v.tema for v in gr if v.tema), None)
+        if tema and any(v.id in bons for v in gr):
+            por_tema.setdefault(tema, []).append(gr)
     mes = agora.strftime("%Y-%m")
     novos_no_mes = sum(1 for g in guias if g.tipo == "novo" and g.estado != "descartado" and g.criado_em[:7] == mes)
     guias = [g for g in guias if g.tipo in ("novo", "atualizacao")]  # em alta e receita não bloqueiam tema de vídeo
@@ -77,13 +87,14 @@ def propor_guias(videos: list[Video], guias: list[Guia], agora: datetime, *, min
         do_tema = [g for g in guias if g.tema == tema]
         if any(g.estado not in ("descartado", "publicado") for g in do_tema):
             continue
-        ordenados = sorted(vs, key=_pontos, reverse=True)
+        ordenados = sorted(vs, key=_pontos_grupo, reverse=True)
         publicados = sorted((g for g in do_tema if g.estado == "publicado"), key=lambda g: g.publicado_em or "", reverse=True)
         if publicados:
             pub = publicados[0]
             ja = {v for g in do_tema for v in g.videos}
             desde = _dt(pub.publicado_em or pub.criado_em)
-            frescos = [v for v in ordenados if v.id not in ja and _dt(v.publicado_em) and _dt(v.publicado_em) > desde]
+            frescos = [representante(gr) for gr in ordenados if not any(v.id in ja for v in gr)]
+            frescos = [v for v in frescos if _dt(v.publicado_em) and _dt(v.publicado_em) > desde]
             if frescos:
                 atualizacoes.append(Proposta(tema, "atualizacao", [v.id for v in frescos[:max_videos]], pub.id))
             continue
@@ -91,7 +102,7 @@ def propor_guias(videos: list[Video], guias: list[Guia], agora: datetime, *, min
         if quarentena or len(ordenados) < min_videos:
             continue
         esc = ordenados[:max_videos]
-        novos.append((sum(_pontos(v) for v in esc), Proposta(tema, "novo", [v.id for v in esc])))
+        novos.append((sum(_pontos_grupo(gr) for gr in esc), Proposta(tema, "novo", [representante(gr).id for gr in esc])))
 
     r = list(atualizacoes)
     for _, p in sorted(novos, key=lambda x: x[0], reverse=True):

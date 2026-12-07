@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Callable, Protocol
 
 from app.blog.coleta import reclassificar
+from app.blog.grupos import grupos, representante
 from app.blog.regras import contar_verificar, descrever, montar_corpo, problemas_do_texto, validar_rascunho
 from app.blog.shopify import ErroShopify, entrada_artigo, url_admin_artigo, url_publica_artigo
 from app.blog.temas import tema_por_id
@@ -57,8 +58,17 @@ class FluxoBlog:
         return novo
 
     async def _videos_do(self, g: Guia) -> list[Video]:
-        todos = {v.id: v for v in await self.repo.videos()}
-        return [todos[i] for i in g.videos if i in todos]
+        """Os vídeos do guia, um por conteúdo: irmãos do mesmo vídeo em outra rede (grupos.py) viram o representante
+        (YouTube, senão o de mais views), mesmo em guia antigo que listou os dois."""
+        todos = await self.repo.videos()
+        do_grupo = {v.id: gr for gr in grupos(todos) for v in gr}
+        r: list[Video] = []
+        for i in g.videos:
+            if i in do_grupo:
+                rep = representante(do_grupo[i])
+                if rep not in r:
+                    r.append(rep)
+        return r
 
     async def criar_guia(self, p: Proposta) -> Guia:
         id_ = f"{p.tema[:28]}-{secrets.token_hex(3)}"
@@ -121,11 +131,19 @@ class FluxoBlog:
         return Resultado(True, f'Tentando de novo a partir de "{volta}".')
 
     async def _transcrever(self, g: Guia) -> Guia:
+        """Uma transcrição por conteúdo: se um irmão em outra rede já tem a fala, ela é copiada; a nova vai para todos."""
+        do_grupo = {v.id: gr for gr in grupos(await self.repo.videos()) for v in gr}
         for v in await self._videos_do(g):
-            if v.transcricao:
-                continue
-            texto, segs = await self.transcritor.transcrever(v)
-            await self.repo.gravar_videos([reclassificar(v.copiar(transcricao=texto, segmentos=segs, transcrito_em=self._iso()))])
+            gr = do_grupo.get(v.id, [v])
+            feito = next((x for x in gr if x.transcricao), None)
+            if feito:
+                texto, segs, quando = feito.transcricao, feito.segmentos, feito.transcrito_em
+            else:
+                texto, segs = await self.transcritor.transcrever(v)
+                quando = self._iso()
+            faltam = [x for x in gr if not x.transcricao]
+            if faltam:
+                await self.repo.gravar_videos([reclassificar(x.copiar(transcricao=texto, segmentos=segs, transcrito_em=quando)) for x in faltam])
         return await self._salvar(g, estado="pesquisando")
 
     async def aprovar_esboco(self, id_: str) -> Resultado:

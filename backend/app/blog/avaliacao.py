@@ -3,10 +3,12 @@
 A Canastra vai postar de tudo no Instagram e no TikTok: vídeo de afiliado, alguém só segurando o pacote e comentando,
 promoção. Isso não vale um guia de blog. O Gemini lê a legenda (e a fala, se já houver transcrição) e dá um tipo e
 uma nota de 0 a 10 de "quanto ensina algo útil e duradouro para quem busca no Google". Só vídeo de tipo com valor e
-nota ≥ MIN_VALOR entra na seleção. O vídeo é avaliado uma vez (os campos ficam em blog_videos).
+nota ≥ MIN_VALOR entra na seleção. O vídeo é avaliado uma vez (os campos ficam em blog_videos), e o mesmo vídeo
+postado em outra rede (grupos.py) não é avaliado de novo: herda a avaliação do irmão.
 """
 from __future__ import annotations
 
+from app.blog.grupos import grupos, representante
 from app.blog.tipos import Video
 
 TIPOS_COM_VALOR = ("educativo", "dica", "preparo", "fazenda", "processo", "receita", "bastidor")
@@ -44,6 +46,22 @@ def serve_para_blog(v: Video) -> bool:
 
 def precisa_avaliar(videos: list[Video]) -> list[Video]:
     return [v for v in videos if v.tipo_conteudo is None]
+
+
+def para_avaliar(videos: list[Video]) -> list[Video]:
+    """Um vídeo por conteúdo ainda sem avaliação nenhuma (o representante: YouTube, senão o de mais views)."""
+    return [representante(gr) for gr in grupos(videos) if all(v.tipo_conteudo is None for v in gr)]
+
+
+def herdar_avaliacao(videos: list[Video]) -> list[Video]:
+    """Os vídeos sem avaliação que têm um irmão avaliado em outra rede, com a avaliação dele copiada."""
+    r = []
+    for gr in grupos(videos):
+        feito = next((v for v in gr if v.tipo_conteudo is not None), None)
+        if feito:
+            r += [v.copiar(tipo_conteudo=feito.tipo_conteudo, valor_blog=feito.valor_blog, avaliacao=feito.avaliacao)
+                  for v in gr if v.tipo_conteudo is None]
+    return r
 
 
 def montar_prompt(videos: list[Video]) -> str:

@@ -24,6 +24,19 @@ Testes: `backend/tests/test_blog_*.py`.
 | 8 | Prévia | Foto do guia (Chromium, com `[VERIFICAR]` em amarelo) + link do admin + **Publicar / Agendar / Descartar**. Escrever = ajuste. |
 | 9 | Publicação | Confere o texto **que está na loja** (sem `[VERIFICAR]` nem palavra proibida), publica ou agenda, e põe "Guia completo: <link>" na descrição do vídeo do YouTube. |
 
+### O mesmo vídeo em várias redes (`grupos.py`)
+O mesmo Reel postado no TikTok e no YouTube é **um conteúdo só** (caso real de 06/12/2026: "Fruta verde não é café
+ruim. É café cedo…" saiu no IG e no TikTok e caiu em duas propostas). Dois vídeos são o mesmo quando são de redes
+diferentes, a legenda é parecida (sem hashtag, menção, link e emoji; mínimo de 20 letras; vale também a legenda curta
+ser o começo da descrição do YouTube), a postagem fica a até 7 dias e a duração bate quando as duas são conhecidas
+(o IG não dá duração). Um vídeo por rede em cada grupo. O grupo é calculado na hora, sem coluna nova.
+- **Seleção:** o grupo conta **uma vez** para os 3 vídeos bons, vale a **soma** das métricas e é bom se for bom em
+  alguma rede. Irmão novo de vídeo já usado num guia não vira atualização; o mesmo vale para a receita.
+- **Avaliação:** um vídeo por grupo vai ao Gemini; os irmãos herdam tipo, nota e motivo.
+- **Transcrição:** uma por grupo; a fala vai para todos os irmãos, e quem já tem fala num irmão não transcreve.
+- **Guia** (`custom.videos`, texto, capa e link no YouTube): um vídeo por grupo, o do **YouTube** se houver, senão o
+  da rede com mais views. Guia antigo que listou os dois irmãos também passa a mostrar um só.
+
 ### WhatsApp
 - **Desvio (2A)**, em `app/webhook/meta_router.py`, depois do Dev Router e antes de virar lead: do `BLOG_ADMIN_PHONE`,
   vão para o robô só o clique num botão `blog:*` e o texto que ele está esperando (ajuste depois de uma prévia, a data

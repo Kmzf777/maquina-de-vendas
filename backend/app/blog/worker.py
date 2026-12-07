@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 import redis.asyncio as aioredis
 
 from app.blog import janela, roteador
-from app.blog.avaliacao import LOTE as LOTE_AVALIACAO, aplicar_avaliacoes, precisa_avaliar
+from app.blog.avaliacao import LOTE as LOTE_AVALIACAO, aplicar_avaliacoes, herdar_avaliacao, para_avaliar
 from app.blog.coleta import coletar_videos
 from app.blog.custos import Medidor, texto_custo_guia, texto_resumo_mes
 from app.blog.em_alta import filtrar_em_alta, precisa_em_alta
@@ -197,11 +197,12 @@ class Robo:
         await self.m.botoes(*msg_proposta(g, vs))
 
     async def avaliar_novos(self) -> int:
-        """Cada vídeo novo ganha tipo e nota (só uma vez); afiliado/produto/promoção ficam fora dos guias."""
+        """Cada vídeo novo ganha tipo e nota (só uma vez); afiliado/produto/promoção ficam fora dos guias. O mesmo vídeo
+        em várias redes é avaliado uma vez só e a avaliação vai para os irmãos."""
         if not self.agente:
             return 0
-        pendentes = precisa_avaliar(await self.repo.videos())
-        n = 0
+        n = await self._herdar_avaliacoes()
+        pendentes = para_avaliar(await self.repo.videos())
         for i in range(0, len(pendentes), LOTE_AVALIACAO):
             lote = pendentes[i:i + LOTE_AVALIACAO]
             try:
@@ -211,7 +212,13 @@ class Robo:
                 continue
             await self.repo.gravar_videos(mudados)
             n += len(mudados)
-        return n
+        return n + await self._herdar_avaliacoes()
+
+    async def _herdar_avaliacoes(self) -> int:
+        herdados = herdar_avaliacao(await self.repo.videos())
+        if herdados:
+            await self.repo.gravar_videos(herdados)
+        return len(herdados)
 
     async def em_alta_da_semana(self) -> None:
         guias = await self.repo.guias()
