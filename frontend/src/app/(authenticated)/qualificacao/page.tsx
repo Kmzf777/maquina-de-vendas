@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRealtimeLeads } from "@/hooks/use-realtime-leads";
 import { useDragScroll } from "@/hooks/use-drag-scroll";
 import { AGENT_STAGES } from "@/lib/constants";
@@ -10,6 +10,8 @@ import { KanbanMetricsBar } from "@/components/kanban-metrics-bar";
 import { KanbanFilters } from "@/components/kanban-filters";
 import { QuickAddLead } from "@/components/quick-add-lead";
 import { ChatPanel } from "@/components/chat-panel";
+import { lerLeadTags, type LeadTag } from "@/lib/mapa-de-tags";
+import { lerUltimasMensagens } from "@/lib/ultima-mensagem";
 import { createClient } from "@/lib/supabase/client";
 import type { Lead, Tag } from "@/lib/types";
 
@@ -22,6 +24,8 @@ export default function QualificacaoPage() {
   const [leadTagsMap, setLeadTagsMap] = useState<Record<string, Tag[]>>({});
   const [lastMessagesMap, setLastMessagesMap] = useState<Record<string, string>>({});
   const supabase = createClient();
+  /** lead → `last_msg_at` da última leitura da prévia. */
+  const ultimaLidaRef = useRef(new Map<string, string>());
   const { ref: kanbanRef, onMouseDown: kanbanMouseDown, onMouseMove: kanbanMouseMove, onMouseUp: kanbanMouseUp, onMouseLeave: kanbanMouseLeave } = useDragScroll();
 
   useEffect(() => {
@@ -30,11 +34,17 @@ export default function QualificacaoPage() {
       if (!tagsData) return;
       setTags(tagsData);
 
-      const { data: ltData } = await supabase.from("lead_tags").select("lead_id, tag_id");
-      if (!ltData) return;
+      // Em páginas (S14): `lead_tags` tem mais de 1.000 linhas e vinha cortada.
+      let ltData: LeadTag[];
+      try {
+        ltData = await lerLeadTags(supabase);
+      } catch (err) {
+        console.error("[qualificacao] tags dos leads não lidas:", err);
+        return;
+      }
 
       const map: Record<string, Tag[]> = {};
-      ltData.forEach((row: { lead_id: string; tag_id: string }) => {
+      ltData.forEach((row) => {
         const tag = tagsData.find((t: Tag) => t.id === row.tag_id);
         if (tag) {
           if (!map[row.lead_id]) map[row.lead_id] = [];
@@ -49,21 +59,19 @@ export default function QualificacaoPage() {
   useEffect(() => {
     if (leads.length === 0) return;
     async function loadLastMessages() {
-      const leadIds = leads.map((l) => l.id);
-      const { data } = await supabase
-        .from("messages")
-        .select("lead_id, content, role")
-        .in("lead_id", leadIds)
-        .neq("role", "system")
-        .order("created_at", { ascending: false })
-        .limit(leadIds.length * 5);
-
-      if (!data) return;
-      const map: Record<string, string> = {};
-      data.forEach((msg: { lead_id: string; content: string }) => {
-        if (!map[msg.lead_id]) map[msg.lead_id] = msg.content;
-      });
-      setLastMessagesMap(map);
+      // S14: uma linha por lead, pela função do banco `ultima_mensagem_por_lead`. Antes era um
+      // pedido só com "5 mensagens por lead", cortado em 1.000 mensagens no total.
+      // Só pede os leads cuja última mensagem mudou desde a leitura anterior: `leads` muda a
+      // cada mensagem que chega, e reler a base inteira a cada vez seria uma rajada de pedidos.
+      const mudaram = leads.filter((l) => ultimaLidaRef.current.get(l.id) !== (l.last_msg_at ?? ""));
+      if (mudaram.length === 0) return;
+      try {
+        const novas = await lerUltimasMensagens(supabase, mudaram.map((l) => l.id));
+        for (const l of mudaram) ultimaLidaRef.current.set(l.id, l.last_msg_at ?? "");
+        setLastMessagesMap((atual) => ({ ...atual, ...novas }));
+      } catch (err) {
+        console.error("[qualificacao] última mensagem não lida:", err);
+      }
     }
     loadLastMessages();
   }, [leads]);
