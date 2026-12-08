@@ -1460,14 +1460,36 @@ def carregar_dias_sem_prospeccao_apos_venda(sb=None) -> int:
     return DIAS_SEM_PROSPECCAO_PADRAO
 
 
+_ETAPAS_FECHADAS = frozenset({"fechado_ganho", "fechado_perdido"})
+
+
+def _etapas_fechadas_do_private_label(sb) -> frozenset[str]:
+    """Os `stage_id` de fechado_ganho/fechado_perdido do funil de Reposição Private Label."""
+    linhas = sb.table("pipeline_stages").select("id, key").eq(
+        "pipeline_id", PIPELINE_REPOSICAO_PRIVATE_LABEL).execute().data or []
+    return frozenset(e["id"] for e in linhas if e.get("id") and e.get("key") in _ETAPAS_FECHADAS)
+
+
+def card_private_label_aberto(card: Mapping[str, Any], etapas_fechadas: frozenset[str]) -> bool:
+    """Card ABERTO no funil de Reposição Private Label, decidido pela ETAPA. PURA.
+
+    Nunca por `closed_at`: o Kanban não o limpa quando o card volta a uma etapa aberta
+    (achado da S19, 08/12/2026; o alerta da S16 decide igual, a00408af). Card sem etapa
+    conta como aberto, que é o lado seguro: o cliente fica fora da mensagem automática.
+    """
+    return (card.get("pipeline_id") == PIPELINE_REPOSICAO_PRIVATE_LABEL
+            and card.get("stage_id") not in etapas_fechadas)
+
+
 def motivo_grupo_no_envio(sb, lead_id: str, vendas: list[dict]) -> str | None:
     """O cliente é do grupo do alerta (private label ou Praça da Moça)? Erro PROPAGA."""
     lead = sb.table("leads").select("id, segmento").eq("id", lead_id).limit(1).execute().data or []
-    cards = sb.table("deals").select("id, closed_at").eq("lead_id", lead_id).eq(
+    cards = sb.table("deals").select("id, lead_id, pipeline_id, stage_id").eq("lead_id", lead_id).eq(
         "pipeline_id", PIPELINE_REPOSICAO_PRIVATE_LABEL).execute().data or []
+    fechadas = _etapas_fechadas_do_private_label(sb)
     motivo = motivo_grupo_reposicao(
         segmento=(lead[0].get("segmento") if lead else None),
-        card_private_label=any(not c.get("closed_at") for c in cards))
+        card_private_label=any(card_private_label_aberto(c, fechadas) for c in cards))
     if motivo:
         return motivo
     ids = [v["id"] for v in _vendas_validas(vendas) if v.get("id")]
@@ -1482,15 +1504,16 @@ def _grupo_do_alerta(sb, lead_ids: list[str]) -> dict[str, str] | None:
     """`{lead_id: motivo}` dos candidatos que são do grupo do private label. Fail-closed (None)."""
     fora: dict[str, str] = {}
     try:
+        fechadas = _etapas_fechadas_do_private_label(sb)
         for lote in _lotes(lead_ids):
             for l in _ler_todas_as_paginas(lambda lote=lote: sb.table("leads").select(
                     "id, segmento").in_("id", lote).order("id")):
                 if motivo_grupo_reposicao(segmento=l.get("segmento"), card_private_label=False):
                     fora[l["id"]] = MOTIVO_PRIVATE_LABEL
             for d in _ler_todas_as_paginas(lambda lote=lote: sb.table("deals").select(
-                    "id, lead_id, closed_at").in_("lead_id", lote).eq(
+                    "id, lead_id, pipeline_id, stage_id").in_("lead_id", lote).eq(
                     "pipeline_id", PIPELINE_REPOSICAO_PRIVATE_LABEL).order("id")):
-                if not d.get("closed_at"):
+                if card_private_label_aberto(d, fechadas):
                     fora[d["lead_id"]] = MOTIVO_PRIVATE_LABEL
     except Exception as exc:
         logger.error("[JOAO_CADENCIA] falha ao ler o grupo do alerta dos candidatos: %s", exc)
