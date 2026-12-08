@@ -84,6 +84,13 @@ def test_dois_nps_pela_valeria_com_momento_proprio():
     assert nps.TEMPLATE_POR_SEGMENTO == {
         "atacado": "valeria_nps_atacado", "private_label": "valeria_nps_private_label"}
     assert nps.DIAS_DEPOIS_DA_VENDA["atacado"] == 14
-    assert nps.DIAS_DEPOIS_DA_VENDA["private_label"] == 45  # proposta; espera o Rafael
-    assert nps.TEMPLATE_SEMESTRAL == "nps_semestral"  # do João, para depois (H60: 4 C)
+    assert nps.DIAS_DEPOIS_DA_VENDA["private_label"] == 45  # H66: "9 A"
     assert nps.TEMPLATE_KIT == "joao_kit_serviu"
+
+
+def test_nps_sempre_pelo_numero_da_valeria():
+    # H65: "sempre pelo numero da VALERIA". O nps_semestral está no número do João: não serve.
+    assert nps.CANAL == "valeria"
+    assert set(nps.TEMPLATES_VALERIA) == {"valeria_nps_atacado", "valeria_nps_private_label"}
+    assert "nps_semestral" not in nps.TEMPLATES_VALERIA
+    assert not hasattr(nps, "TEMPLATE_SEMESTRAL")

@@ -91,6 +91,16 @@ def test_abrir_perda_sai_pelo_joao():
     assert linha["canal"] == "joao" and linha["segmento"] is None
 
 
+def test_nps_com_template_do_joao_nao_abre():
+    sb = FakeSB()
+    assert g.abrir("L1", "nps", template="nps_semestral", ocasiao="pos_venda", segmento="atacado",
+                   agora=AGORA, sb=sb) is None
+    assert g.abrir("L1", "nps", template="valeria_nps_atacado", ocasiao="pos_venda",
+                   segmento="private_label", agora=AGORA, sb=sb) is None  # template do outro segmento
+    assert sb.ops == []
+    assert g.CANAL_POR_TIPO["nps"] == "valeria"
+
+
 def test_nps_sem_segmento_nao_abre():
     sb = FakeSB()
     assert g.abrir("L1", "nps", template="x", ocasiao="pos_venda", agora=AGORA, sb=sb) is None
