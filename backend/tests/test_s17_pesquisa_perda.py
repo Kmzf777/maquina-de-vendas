@@ -47,12 +47,15 @@ def test_todo_no_tem_rotulos_nos_limites():
 
 
 # ── Primeiro clique ─────────────────────────────────────────────────────────
-@pytest.mark.parametrize("dentro,trecho", [
-    (True, "te chamo em seguida"),
-    (False, "próximo dia útil, a partir das 10h"),
+@pytest.mark.parametrize("dentro,quando,trecho", [
+    (True, "", "te chamo em seguida"),
+    # Fora do horário: a hora vem do perfil do João (sla_seller_config), nunca do código (S4).
+    (False, "amanhã a partir das 10h", "Te chamo amanhã a partir das 10h."),
+    (False, "", "Te chamo no próximo dia útil."),
 ])
-def test_ainda_quero_comprar_volta_ao_joao(dentro, trecho):
-    d = pp.decidir(pp.NO_INICIO, payload="Ainda quero comprar", nome="Ana", no_horario=dentro)
+def test_ainda_quero_comprar_volta_ao_joao(dentro, quando, trecho):
+    d = pp.decidir(pp.NO_INICIO, payload="Ainda quero comprar", nome="Ana", no_horario=dentro,
+                   quando=quando)
     assert d.proximo_no == pp.NO_ENCERRADO
     assert d.quer_voltar and not d.saiu and d.codigo is None
     assert d.mensagens[0].startswith("Que bom, Ana!") and trecho in d.mensagens[0]
@@ -136,3 +139,14 @@ def test_ninguem_importa_o_modulo_ainda():
         if p.name != "pesquisa_perda.py" and "pesquisa_perda" in p.read_text(encoding="utf-8")
     )
     assert quem == ["pesquisas/gravacao.py"]
+
+
+@pytest.mark.parametrize("frase,quando", [
+    ("ele te chama amanhã a partir das 10h", "amanhã a partir das 10h"),
+    ("ele te chama hoje a partir das 14h", "hoje a partir das 14h"),
+    ("", ""),
+    ("frase que não é do formato", ""),
+])
+def test_quando_do_joao_vira_a_frase_da_politica_em_primeira_pessoa(frase, quando):
+    # A frase vem de valeria_politica.quando_o_vendedor_chama (terceira pessoa).
+    assert pp.quando_do_joao(frase) == quando
