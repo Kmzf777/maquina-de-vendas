@@ -130,7 +130,7 @@ describe("botões de cada item", () => {
     fireEvent.change(within(caixa).getByLabelText("Motivo"), { target: { value: "frete" } });
     fireEvent.click(within(caixa).getByRole("button", { name: "Encerrar" }));
     expect(await within(caixa).findByText(/Mova no quadro/)).toBeTruthy();
-    expect(screen.getByText("Carlos Dias", { exact: false })).toBeTruthy();
+    expect(within(screen.getByRole("list")).getByText("Carlos Dias", { exact: false })).toBeTruthy();
   });
 
   it("Cancelar fecha a caixa sem gravar nada", () => {
@@ -149,7 +149,7 @@ describe("retorno marcado na tela", () => {
         agora={AGORA}
         fila={fila([item({
           lead_id: "ret", grupo: "retorno", acao: "ligar", nome: "Rita Alves", desde: "2026-12-07T13:00:00.000Z",
-          acao_anterior: { tipo: "nao_atendeu", em: "2026-12-05T17:00:00.000Z" }, retorno_por_ligacao: true,
+          acao_anterior: { tipo: "nao_atendeu", em: "2026-12-05T13:00:00.000Z" }, retorno_por_ligacao: true,
         })])}
       />,
     );
