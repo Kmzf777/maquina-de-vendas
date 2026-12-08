@@ -52,6 +52,8 @@ export function useAvisoJoao() {
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [ultima, setUltima] = useState<UltimaResposta | null>(null);
+  // H70: conversa aberta pelo próprio aviso ("Abrir a conversa"). Saindo dela, as perguntas voltam.
+  const [conversa, setConversa] = useState<{ lead: string; chegou: boolean } | null>(null);
   const vivo = useRef(true);
 
   const carregar = useCallback(async () => {
@@ -105,6 +107,45 @@ export function useAvisoJoao() {
     setLicenca(ate);
     setAgora(new Date());
   }, []);
+
+  /** "Preciso atender um cliente": CRM livre por 15 minutos, em qualquer página. */
+  const atender = useCallback(() => {
+    setConversa(null);
+    liberar();
+  }, [liberar]);
+
+  /** "Abrir a conversa": CRM livre enquanto ele estiver naquela conversa (H70). */
+  const abrirConversa = useCallback(
+    (leadId: string) => {
+      liberar();
+      setConversa({ lead: leadId, chegou: false });
+    },
+    [liberar],
+  );
+
+  /** "Voltar às perguntas" (ou saiu da conversa aberta pelo aviso): a tela volta na mesma pergunta. */
+  const voltarAsPerguntas = useCallback(() => {
+    try {
+      localStorage.removeItem(CHAVE_LICENCA);
+    } catch {
+      // sem armazenamento: basta o estado
+    }
+    setConversa(null);
+    setLicenca(null);
+    setAgora(new Date());
+  }, []);
+
+  // H70: chegou na conversa aberta pelo aviso? Saiu dela (voltar do navegador, outra página ou
+  // /conversas sem cliente)? Trocar para outro cliente dentro de /conversas continua livre.
+  useEffect(() => {
+    if (!conversa) return;
+    const numaConversa = pathname === "/conversas" && !!leadNaUrl;
+    if (numaConversa) {
+      if (!conversa.chegou && leadNaUrl === conversa.lead) setConversa({ lead: conversa.lead, chegou: true });
+      return;
+    }
+    if (conversa.chegou) voltarAsPerguntas();
+  }, [pathname, leadNaUrl, conversa, voltarAsPerguntas]);
 
   // "Atender agora" do pop-up de lead novo e o clique no aviso de mensagem nova levam a
   // /conversas?lead_id=…: o CRM fica livre. Depende do lead_id também, porque estando já em
@@ -190,5 +231,10 @@ export function useAvisoJoao() {
     responder,
     desfazer,
     liberar,
+    atender,
+    abrirConversa,
+    voltarAsPerguntas,
+    /** Botão "Voltar às perguntas": só na conversa aberta pelo aviso, com o aviso recolhido. */
+    podeVoltar: !!conversa?.chegou && modo === "faixa" && (fila?.total ?? 0) > 0,
   };
 }

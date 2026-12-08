@@ -12,8 +12,10 @@ import { TelaPendencia } from "./tela-pendencia";
  * (tudo de uma vez, H31). Nunca impede de atender:
  * - fica na camada `z-40`, ABAIXO do pop-up de lead novo e do aviso de mensagem (`z-50`):
  *   o cartão do lead aparece por cima e o "Atender agora" dele libera o CRM;
- * - "Preciso atender um cliente" e "Abrir a conversa" dão 15 minutos de CRM livre
- *   (licença guardada no navegador, vale em todas as abas); depois a tela volta.
+ * - "Preciso atender um cliente" dá 15 minutos de CRM livre (licença guardada no navegador,
+ *   vale em todas as abas); depois a tela volta.
+ * - "Abrir a conversa" libera enquanto ele estiver naquela conversa (H70): o voltar do navegador
+ *   ou o botão "Voltar às perguntas" reabre a tela na mesma pergunta.
  * Recolhido, nada fica fixo na tela (H9): só o título da aba lembra quantas faltam.
  */
 export function AvisoJoao() {
@@ -26,7 +28,8 @@ export function AvisoJoao() {
 }
 
 function AvisoJoaoNaTela() {
-  const { modo, atual, faltam, enviando, erro, ultima, responder, desfazer, liberar } = useAvisoJoao();
+  const { modo, atual, faltam, enviando, erro, ultima, responder, desfazer, atender, abrirConversa, voltarAsPerguntas, podeVoltar } =
+    useAvisoJoao();
   const router = useRouter();
 
   const recolhido = modo === "faixa" && faltam > 0;
@@ -39,8 +42,8 @@ function AvisoJoaoNaTela() {
     };
   }, [recolhido, faltam]);
 
-  function abrirConversa(leadId: string) {
-    liberar();
+  function irParaConversa(leadId: string) {
+    abrirConversa(leadId);
     router.push(`/conversas?lead_id=${encodeURIComponent(leadId)}`);
   }
 
@@ -59,10 +62,19 @@ function AvisoJoaoNaTela() {
             enviando={enviando}
             erro={erro}
             onResponder={(v) => void responder(v)}
-            onAtender={liberar}
-            onAbrirConversa={abrirConversa}
+            onAtender={atender}
+            onAbrirConversa={irParaConversa}
           />
         </div>
+      )}
+      {podeVoltar && (
+        <button
+          type="button"
+          onClick={voltarAsPerguntas}
+          className="fixed bottom-4 left-4 z-40 rounded-[10px] bg-[#ffd21f] px-4 py-3 text-[15px] font-black text-[#1c120b] shadow-lg"
+        >
+          Voltar às perguntas · faltam {faltam}
+        </button>
       )}
       {ultima && (
         <div
