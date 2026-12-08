@@ -14,6 +14,7 @@ export const ROLE_PAGES: Record<UserRole, string[]> = {
     "/canais",
     "/estatisticas",
     "/trafego",
+    "/representantes",
     "/config",
   ],
   vendedor: [

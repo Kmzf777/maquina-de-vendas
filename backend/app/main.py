@@ -126,6 +126,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# CORS próprio do webhook de representantes (formulário do site). Adicionado DEPOIS do global
+# para rodar antes dele: o global recusaria o preflight da origem do site.
+from app.representantes.router import RepresentanteCorsMiddleware
+from app.representantes.router import router as representantes_router
+
+app.add_middleware(RepresentanteCorsMiddleware)
+
 # --- Routers ---
 from app.webhook.router import router as webhook_router
 from app.webhook.meta_router import router as meta_webhook_router
@@ -183,6 +190,7 @@ app.include_router(bling_router)
 app.include_router(agente_pedidos_router)
 app.include_router(quotes_router)
 app.include_router(valeria_flow_router)
+app.include_router(representantes_router)
 
 
 @app.get("/health")
