@@ -71,7 +71,20 @@ BOTOES_INICIO: tuple[Opcao, ...] = (
 )
 
 MSG_QUERO_COMPRAR = "Que bom, {nome}! Já estou com a nossa conversa aqui e te chamo em seguida."
-MSG_QUERO_COMPRAR_FORA = "Que bom, {nome}! Te chamo no próximo dia útil, a partir das 10h."
+# Fora do horário: a hora vem do perfil do João (`sla_seller_config`), nunca escrita aqui
+# (regra da S4, `test_nenhum_horario_fixo_no_fluxo_de_botoes`). Sem horário legível, só o dia.
+MSG_QUERO_COMPRAR_FORA = "Que bom, {nome}! Te chamo {quando}."
+QUANDO_SEM_HORARIO = "no próximo dia útil"
+_PREFIXO_POLITICA = "ele te chama "
+
+
+def quando_do_joao(frase_da_politica: str | None) -> str:
+    """A frase de `valeria_politica.quando_o_vendedor_chama` ("ele te chama amanhã a partir
+    das ...") sem o sujeito, para o João falar em primeira pessoa. Outro formato: ""."""
+    frase = (frase_da_politica or "").strip()
+    if not frase.startswith(_PREFIXO_POLITICA):
+        return ""
+    return frase[len(_PREFIXO_POLITICA):].strip()
 
 # ── Mensagem 2: lista de motivos ────────────────────────────────────────────
 PERGUNTA_MOTIVO = "Obrigado por responder! O que pesou mais?"
@@ -219,11 +232,13 @@ def _fechamento(nome: str) -> str:
 
 
 def decidir(no: str, *, payload: str | None = None, titulo: str | None = None,
-            texto: str | None = None, nome: str = "", no_horario: bool = True) -> Decisao:
+            texto: str | None = None, nome: str = "", no_horario: bool = True,
+            quando: str = "") -> Decisao:
     """Função pura: estado + evento → Decisao. Nunca levanta.
 
     `no_horario`: o clique em "Ainda quero comprar" chegou dentro do horário do João?
-    Quem chama decide (perfil em `sla_seller_config`); aqui só muda o texto.
+    `quando`: fora do horário, quando ele chama ("amanhã a partir das ..."), de
+    `quando_do_joao(valeria_politica.quando_o_vendedor_chama())`. Quem chama decide os dois.
     """
     if no == NO_CONCORRENTE_TEXTO:
         marca = mp.normalizar_concorrente(texto)
@@ -238,7 +253,11 @@ def decidir(no: str, *, payload: str | None = None, titulo: str | None = None,
 
     if no == NO_INICIO:
         if opcao.id == "quero_comprar":
-            modelo = MSG_QUERO_COMPRAR if no_horario else MSG_QUERO_COMPRAR_FORA
+            if no_horario:
+                modelo = MSG_QUERO_COMPRAR
+            else:
+                modelo = MSG_QUERO_COMPRAR_FORA.replace(
+                    "{quando}", (quando or "").strip() or QUANDO_SEM_HORARIO)
             return Decisao(proximo_no=NO_ENCERRADO, mensagens=(_com_nome(modelo, nome),),
                            quer_voltar=True)
         if opcao.id == "parar":
