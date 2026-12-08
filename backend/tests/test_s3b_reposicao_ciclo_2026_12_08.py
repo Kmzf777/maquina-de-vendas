@@ -167,7 +167,7 @@ def test_no_envio_segmento_private_label_cancela_o_toque():
 
 
 def test_no_envio_card_aberto_no_funil_de_private_label_cancela():
-    sb = _sb_envio(vendas=[], cards_pl=[{"id": "d-pl"}])
+    sb = _sb_envio(vendas=[], cards_pl=[{"id": "d-pl", "closed_at": None}])
     assert svc.motivo_venda_no_envio(sb, "reposicao", lead_id="lead-1", deal_id="deal-1",
                                      matricula_em=(AGORA - timedelta(days=1)).isoformat(),
                                      now=AGORA) == svc.MOTIVO_PRIVATE_LABEL
