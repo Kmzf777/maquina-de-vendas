@@ -162,7 +162,7 @@ def _sb_envio(*, vendas, segmento=None, cards_pl=(), itens=()):
                  "deals": list(cards_pl), "sale_items": list(itens),
                  "pipeline_stages": ETAPAS_PL}[nome]
         cadeia = t.select.return_value
-        for metodo in ("eq", "in_", "is_", "neq", "limit", "order"):
+        for metodo in ("eq", "in_", "is_", "neq", "limit", "order", "range"):
             getattr(cadeia, metodo).return_value = cadeia
         cadeia.execute.return_value.data = dados
         return t
