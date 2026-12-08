@@ -12,6 +12,10 @@
 -- não cancelada e sem item de kit de degustação (`fn_bling_produto_e_kit`). `n_pedidos` conta
 -- vendas (como a régua); `dias_pedido` são os dias distintos (Brasília), de onde sai o ciclo.
 --
+-- Card "aberto" é decidido pela ETAPA (não está em fechado_ganho nem fechado_perdido), nunca por
+-- `deals.closed_at`: o Kanban não limpa `closed_at` quando o card volta a uma etapa aberta (achado
+-- da S19, 08/12/2026: 14 cards de Reposição nessa situação).
+--
 -- Candidato: cliente B2B (`fn_lead_b2b`) ou da Praça da Moça, fora de consumo e exportação, sem
 -- card aberto na Blacklist, e que seja recorrente (3+ pedidos), private label (segmento ou card
 -- aberto em "João - Reposição Private Label") ou Praça da Moça (pedido com produto "Praça da Moça").
@@ -78,8 +82,9 @@ as $$
            case when p.name = 'João - Reposição Private Label' then 'private_label' else 'atacado' end as card_funil
     from deals d
     join pipelines p on p.id = d.pipeline_id
+    join pipeline_stages ps on ps.id = d.stage_id
     where p.name in ('João - Reposição Atacado', 'João - Reposição Private Label')
-      and d.closed_at is null
+      and coalesce(ps.key, '') not in ('fechado_ganho', 'fechado_perdido')
     order by d.lead_id, (p.name = 'João - Reposição Private Label') desc, d.updated_at desc
   ),
   cand as (
@@ -95,8 +100,11 @@ as $$
       and (pdm.lead_id is not null or fn_lead_b2b(pl.lead_id))
       and coalesce(l.segmento, '') not in ('consumo', 'exportacao')
       and not exists (
-            select 1 from deals d join pipelines p on p.id = d.pipeline_id
-            where d.lead_id = pl.lead_id and p.name = 'Blacklist' and d.closed_at is null)
+            select 1 from deals d
+            join pipelines p on p.id = d.pipeline_id
+            join pipeline_stages ps on ps.id = d.stage_id
+            where d.lead_id = pl.lead_id and p.name = 'Blacklist'
+              and coalesce(ps.key, '') not in ('fechado_ganho', 'fechado_perdido'))
   )
   select
     k.lead_id,
