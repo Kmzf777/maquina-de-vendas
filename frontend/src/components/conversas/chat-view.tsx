@@ -936,7 +936,6 @@ export function ChatView({ conversation, tags, aiEnabled, togglingAi, onToggleAi
 
       <QuickRepliesModal
         open={qrModalOpen}
-        initialCreate
         onClose={() => { setQrModalOpen(false); fetchQuickReplies(); }}
       />
     </div>

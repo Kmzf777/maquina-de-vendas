@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { AcaoDialog, type ModoAcao } from "@/components/fila-do-dia/acao-dialog";
 import { GRUPOS, ROTULO_GRUPO, type Grupo, type ItemFila } from "@/lib/fila-do-dia";
 import type { FilaDoDia as Fila } from "@/lib/fila-do-dia-leitura";
 import { rotuloSegmento } from "@/lib/repasse-popup";
@@ -11,11 +12,12 @@ import { PassouDoCiclo } from "@/components/alerta-ciclo/passou-do-ciclo";
 
 /**
  * Fila do dia (decisões 28, 30, N53, H13): uma lista só, na ordem em que o vendedor deve atender.
- * Esta primeira fatia só mostra e abre a conversa; adiar, "liguei" e encerrar vêm na seguinte.
+ * Cada item abre a conversa e tem "Adiar", "Encerrar" e, quando é para ligar, "Liguei" (fatia 2, H2).
  */
 
 const COR_GRUPO: Record<Grupo, string> = {
   cliente_esperando: "#ff5600",
+  retorno: "#8a3ffc",
   repasse_novo: "#0b6bdf",
   repasse_atrasado: "#c41c1c",
   preso: "#7b7b78",
@@ -29,7 +31,18 @@ const botaoCheio =
 const botaoVazado =
   "inline-flex items-center justify-center border border-[#dedbd6] text-[#313130] px-[14px] py-2 rounded-[4px] text-[14px] min-h-[40px] hover:border-[#111111] transition-colors";
 
-function Item({ item, posicao, agora, nomeVendedor }: { item: ItemFila; posicao: number; agora: Date; nomeVendedor?: string }) {
+const botaoAcao =
+  "inline-flex items-center justify-center text-[13px] text-[#313130] px-3 py-1.5 min-h-[36px] rounded-[4px] border border-transparent hover:border-[#dedbd6] transition-colors";
+
+function Item({
+  item, posicao, agora, nomeVendedor, onAcao,
+}: {
+  item: ItemFila;
+  posicao: number;
+  agora: Date;
+  nomeVendedor?: string;
+  onAcao?: (modo: ModoAcao) => void;
+}) {
   const conversa = `/conversas?lead_id=${item.lead_id}`;
   const discar = telefoneParaDiscar(item.telefone);
   const nome = item.nome ?? "Lead sem nome";
@@ -69,6 +82,15 @@ function Item({ item, posicao, agora, nomeVendedor }: { item: ItemFila; posicao:
         ) : (
           <Link href={conversa} className={botaoCheio}>{ROTULO_ACAO[item.acao]}</Link>
         )}
+        {onAcao && (
+          <span className="inline-flex flex-wrap items-center gap-1">
+            {item.acao === "ligar" && (
+              <button type="button" className={botaoAcao} onClick={() => onAcao("liguei")}>Liguei</button>
+            )}
+            <button type="button" className={botaoAcao} onClick={() => onAcao("adiar")}>Adiar</button>
+            <button type="button" className={botaoAcao} onClick={() => onAcao("encerrar")}>Encerrar</button>
+          </span>
+        )}
       </div>
     </li>
   );
@@ -84,6 +106,11 @@ export function FilaDoDiaLista({
 }) {
   const admin = fila.papel === "admin";
   const nomes = new Map(fila.vendedores.map((v) => [v.id, v.nome]));
+  // Item em que o vendedor acabou de agir sai na hora, sem esperar a fila reler.
+  const [feitos, setFeitos] = useState<Set<string>>(() => new Set());
+  const [caixa, setCaixa] = useState<{ item: ItemFila; modo: ModoAcao } | null>(null);
+  const chave = (i: ItemFila) => `${i.vendedor_id}:${i.lead_id}`;
+  const itens = fila.itens.filter((i) => !feitos.has(chave(i)));
   const mostrarVendedor = admin && fila.vendedor_id === null && fila.vendedores.length > 1;
 
   return (
@@ -91,10 +118,10 @@ export function FilaDoDiaLista({
       <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
         <div>
           <h2 style={{ letterSpacing: "-0.4px" }} className="text-[20px] font-normal text-[#111111]">
-            Fila do dia <span className="text-[#7b7b78]">({fila.itens.length})</span>
+            Fila do dia <span className="text-[#7b7b78]">({itens.length})</span>
           </h2>
           <p className="text-[13px] text-[#7b7b78] mt-0.5">
-            Atenda de cima para baixo. O item sai sozinho quando você responde.
+            Atenda de cima para baixo. O item sai sozinho quando você responde, adia ou encerra.
             {fila.atrasados > 0 && <span className="text-[#c41c1c]"> {fila.atrasados} fora do prazo.</span>}
           </p>
         </div>
@@ -135,27 +162,42 @@ export function FilaDoDiaLista({
         </p>
       )}
 
-      {fila.itens.length === 0 ? (
+      {itens.length === 0 ? (
         <div className="bg-white border border-[#dedbd6] rounded-[8px] p-8 text-center">
           <p className="text-[15px] text-[#111111]">Fila em dia.</p>
           <p className="text-[13px] text-[#7b7b78] mt-1">Ninguém esperando resposta, nenhum repasse parado, nenhuma proposta para ligar.</p>
         </div>
       ) : (
         <ol className="space-y-2">
-          {fila.itens.map((item, i) => (
+          {itens.map((item, i) => (
             <Item
-              key={`${item.vendedor_id}:${item.lead_id}`}
+              key={chave(item)}
               item={item}
               posicao={i + 1}
               agora={agora}
               nomeVendedor={mostrarVendedor ? nomes.get(item.vendedor_id) : undefined}
+              onAcao={(modo) => setCaixa({ item, modo })}
             />
           ))}
         </ol>
       )}
 
+      {caixa && (
+        <AcaoDialog
+          key={`${chave(caixa.item)}:${caixa.modo}`}
+          item={caixa.item}
+          modoInicial={caixa.modo}
+          agora={agora}
+          onFechar={() => setCaixa(null)}
+          onFeito={() => {
+            setFeitos((atual) => new Set(atual).add(chave(caixa.item)));
+            setCaixa(null);
+          }}
+        />
+      )}
+
       <p className="text-[12px] text-[#7b7b78] mt-4">
-        Ficam fora da fila: repasses com mais de 14 dias e cards parados em &quot;Em atenção&quot; (são da cadência
+        Item adiado volta sozinho no dia marcado, em &quot;Retorno marcado&quot;. Ficam fora da fila: repasses com mais de 14 dias e cards parados em &quot;Em atenção&quot; (são da cadência
         automática), quem pediu para não receber mensagem e a Blacklist.
       </p>
     </div>

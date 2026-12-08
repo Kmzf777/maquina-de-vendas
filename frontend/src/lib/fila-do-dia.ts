@@ -7,20 +7,28 @@
  *
  * Grupos, na ordem da fila:
  *   1. cliente_esperando  cliente escreveu por último no número do vendedor
- *   2. repasse_novo       repassado há até 96 h, sem resposta humana
- *   3. repasse_atrasado   idem, de 4 a 14 dias
- *   4. preso              ficou preso nos botões e foi trazido ao quadro sem contato
- *   5. proposta           orçamento de 3+ dias sem venda; janela fechada = ligar (N52)
+ *   2. retorno            o dia que o vendedor marcou ("Adiar", "Liguei") chegou (fatia 2)
+ *   3. repasse_novo       repassado há até 96 h, sem resposta humana
+ *   4. repasse_atrasado   idem, de 4 a 14 dias
+ *   5. preso              ficou preso nos botões e foi trazido ao quadro sem contato
+ *   6. proposta           orçamento de 3+ dias sem venda; janela fechada = ligar (N52)
+ *
+ * Depois que o vendedor age (fatia 2): adiado some até a data e volta como "retorno";
+ * encerrado some; se o cliente escreve depois da ação, o item volta na hora.
  */
 import { dentroDaJanela, type Janela } from "@/lib/repasse-popup";
 
-export type Grupo = "cliente_esperando" | "repasse_novo" | "repasse_atrasado" | "preso" | "proposta";
+export type Grupo = "cliente_esperando" | "retorno" | "repasse_novo" | "repasse_atrasado" | "preso" | "proposta";
+export type TipoAcao = "adiado" | "nao_atendeu" | "encerrado";
 export type Acao = "responder" | "abrir_conversa" | "ligar";
 
-export const GRUPOS: readonly Grupo[] = ["cliente_esperando", "repasse_novo", "repasse_atrasado", "preso", "proposta"];
+export const GRUPOS: readonly Grupo[] = [
+  "cliente_esperando", "retorno", "repasse_novo", "repasse_atrasado", "preso", "proposta",
+];
 
 export const ROTULO_GRUPO: Record<Grupo, string> = {
   cliente_esperando: "Cliente esperando",
+  retorno: "Retorno marcado",
   repasse_novo: "Repasse novo",
   repasse_atrasado: "Repasse atrasado",
   preso: "Preso nos botões",
@@ -60,6 +68,13 @@ export interface LinhaFila {
   orcamento_em: string | null;
   orcamento_valor: number | null;
   orcamento_numero: number | null;
+  /** Última ação do vendedor neste item (fatia 2). Ausente na função de 07/12. */
+  acao_tipo?: TipoAcao | null;
+  acao_em?: string | null;
+  /** Quando o item volta (adiado, não atendeu). */
+  acao_retornar_em?: string | null;
+  /** Última mensagem do vendedor ao lead, em qualquer conversa: diz se o retorno foi cumprido. */
+  ultima_do_vendedor_em?: string | null;
 }
 
 export interface ItemFila {
@@ -83,6 +98,10 @@ export interface ItemFila {
   /** Só os grupos com prazo (cliente esperando e repasse novo) têm prazo. */
   prazo_em: string | null;
   atrasado: boolean;
+  /** O que o vendedor fez antes com este item, se fez ("não atendeu ontem"). */
+  acao_anterior: { tipo: TipoAcao; em: string } | null;
+  /** Retorno que veio de uma ligação sem resposta. */
+  retorno_por_ligacao: boolean;
 }
 
 export interface ContextoFila {
@@ -118,6 +137,78 @@ function proximaAbertura(desde: Date, janela: Janela): Date | null {
   return new Date(t);
 }
 
+// ── Datas em São Paulo ─────────────────────────────────────────────────────
+
+/** São Paulo está em UTC−3 o ano todo (o horário de verão acabou em 2019). */
+const OFFSET_SP_MIN = -180;
+const fmtDiaSP = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
+const DIA_SEMANA_SP = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short" });
+const NUM_DIA: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+/** 'AAAA-MM-DD' do instante, em São Paulo. */
+export function diaEmSaoPaulo(data: Date): string {
+  return fmtDiaSP.format(data);
+}
+
+/** Soma dias corridos a um 'AAAA-MM-DD'. */
+export function somarDias(dia: string, dias: number): string {
+  const [a, m, d] = dia.split("-").map(Number);
+  return new Date(Date.UTC(a, m - 1, d + dias)).toISOString().slice(0, 10);
+}
+
+/**
+ * O instante em que um item adiado para `dia` volta: a abertura do horário do vendedor naquele
+ * dia (J2: lido da configuração; sem configuração, 10h). Dia inválido lança erro.
+ */
+export function instanteDoRetorno(dia: string, janela: Janela | undefined): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dia);
+  if (!m) throw new Error(`dia inválido: ${dia}`);
+  const [a, mes, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const meiaNoite = Date.UTC(a, mes - 1, d);
+  if (new Date(meiaNoite).toISOString().slice(0, 10) !== dia) throw new Error(`dia inválido: ${dia}`);
+  const abertura = janela?.startMin ?? 600;
+  return new Date(meiaNoite + (abertura - OFFSET_SP_MIN) * MINUTO);
+}
+
+/** Abertura do `n`-ésimo dia de trabalho do vendedor depois de `agora` ("não atendeu": 2). */
+export function proximoDiaUtil(agora: Date, janela: Janela | undefined, n: number): Date {
+  const dias = janela?.weekdays?.length ? janela.weekdays : [1, 2, 3, 4, 5];
+  const folgas = new Set(janela?.excludedDates ?? []);
+  let dia = diaEmSaoPaulo(agora);
+  let contados = 0;
+  for (let i = 0; i < 60 && contados < n; i++) {
+    dia = somarDias(dia, 1);
+    const semana = NUM_DIA[DIA_SEMANA_SP.format(new Date(instanteDoRetorno(dia, undefined).getTime()))] ?? -1;
+    if (dias.includes(semana) && !folgas.has(dia)) contados++;
+  }
+  return instanteDoRetorno(dia, janela);
+}
+
+// ── Ações do vendedor ──────────────────────────────────────────────────────
+
+export type EstadoDaAcao = "normal" | "oculto" | "retorno";
+
+/**
+ * O que a última ação do vendedor faz com o item agora.
+ *   sem ação, ou o cliente escreveu depois dela  → normal
+ *   encerrado                                     → oculto
+ *   adiado / não atendeu, antes da data           → oculto
+ *   adiado / não atendeu, data chegou             → retorno, até o vendedor escrever ao lead
+ */
+export function estadoDaAcao(l: LinhaFila, agora: Date): EstadoDaAcao {
+  const em = ms(l.acao_em ?? null);
+  if (!l.acao_tipo || em === null) return "normal";
+  const cliente = ms(l.ultima_do_cliente_em);
+  if (cliente !== null && cliente > em) return "normal";
+  if (l.acao_tipo === "encerrado") return "oculto";
+  const volta = ms(l.acao_retornar_em ?? null);
+  if (volta === null) return "normal";
+  if (volta > agora.getTime()) return "oculto";
+  const vendedor = ms(l.ultima_do_vendedor_em ?? null);
+  if (vendedor !== null && vendedor > volta) return "normal";
+  return "retorno";
+}
+
 // ── Classificação ──────────────────────────────────────────────────────────
 
 const ms = (iso: string | null): number | null => {
@@ -133,11 +224,18 @@ function classificar(l: LinhaFila, { agora, janelas }: ContextoFila): ItemFila |
   const orcamento = ms(l.orcamento_em);
   const fechaEm = ultimaCliente === null ? null : ultimaCliente + JANELA_WHATSAPP_HORAS * HORA;
   const janelaAberta = fechaEm !== null && fechaEm > agoraMs;
+  const estado = estadoDaAcao(l, agora);
+  if (estado === "oculto") return null;
 
   let grupo: Grupo;
   let acao: Acao;
   let desde: number;
-  if (l.cliente_por_ultimo && ultimaCliente !== null) {
+  if (estado === "retorno") {
+    // O vendedor marcou o dia: é compromisso dele, vem antes dos repasses.
+    grupo = "retorno";
+    acao = janelaAberta ? "responder" : "ligar";
+    desde = ms(l.acao_retornar_em ?? null) ?? agoraMs;
+  } else if (l.cliente_por_ultimo && ultimaCliente !== null) {
     grupo = "cliente_esperando";
     acao = "responder";
     desde = ultimaCliente;
@@ -177,6 +275,8 @@ function classificar(l: LinhaFila, { agora, janelas }: ContextoFila): ItemFila |
     janela_fecha_em: janelaAberta && fechaEm !== null ? new Date(fechaEm).toISOString() : null,
     prazo_em: prazo ? prazo.toISOString() : null,
     atrasado: prazo !== null && prazo.getTime() < agoraMs,
+    acao_anterior: l.acao_tipo && l.acao_em ? { tipo: l.acao_tipo, em: l.acao_em } : null,
+    retorno_por_ligacao: grupo === "retorno" && l.acao_tipo === "nao_atendeu",
   };
 }
 
@@ -213,7 +313,7 @@ export function montarFila(linhas: LinhaFila[], ctx: ContextoFila): ItemFila[] {
 
 export function contarPorGrupo(itens: ItemFila[]): Record<Grupo, number> {
   const contagem: Record<Grupo, number> = {
-    cliente_esperando: 0, repasse_novo: 0, repasse_atrasado: 0, preso: 0, proposta: 0,
+    cliente_esperando: 0, retorno: 0, repasse_novo: 0, repasse_atrasado: 0, preso: 0, proposta: 0,
   };
   for (const item of itens) contagem[item.grupo] += 1;
   return contagem;

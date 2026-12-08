@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FilaDoDia } from "@/lib/fila-do-dia-leitura";
+import { EVENTO_FILA_MUDOU } from "@/components/fila-do-dia/acoes-cliente";
 
 /** A fila se atualiza sozinha: o item sai quando o vendedor responde, sem ele recarregar. */
 const INTERVALO_MS = 60_000;
@@ -47,12 +48,16 @@ export function useFilaDoDia(vendedor: string | null): EstadoDaFila {
     const aoVoltar = () => {
       if (document.visibilityState === "visible") void buscar();
     };
+    // Depois de "Adiar", "Liguei" ou "Encerrar", relê na hora (contagem e retornos).
+    const aoMudar = () => void buscar();
     document.addEventListener("visibilitychange", aoVoltar);
     window.addEventListener("focus", aoVoltar);
+    window.addEventListener(EVENTO_FILA_MUDOU, aoMudar);
     return () => {
       clearInterval(relogio);
       document.removeEventListener("visibilitychange", aoVoltar);
       window.removeEventListener("focus", aoVoltar);
+      window.removeEventListener(EVENTO_FILA_MUDOU, aoMudar);
     };
   }, [buscar]);
 

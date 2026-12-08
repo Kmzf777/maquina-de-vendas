@@ -25,6 +25,14 @@ export function linhaDoMotivo(item: ItemFila, agora: Date): string {
         : "janela fechada";
       return `${fala} · ${idade} · ${janela}`;
     }
+    case "retorno": {
+      const antes = item.acao_anterior;
+      if (antes?.tipo === "nao_atendeu") {
+        return `não atendeu a ligação · ${haQuanto(agora.getTime() - new Date(antes.em).getTime())} · dia de ligar de novo`;
+      }
+      const quando = antes ? `adiado ${haQuanto(agora.getTime() - new Date(antes.em).getTime())}` : "adiado";
+      return `você marcou para hoje · ${quando}`;
+    }
     case "preso":
       return `ficou preso nos botões, nunca foi chamado · trazido ${idade}`;
     case "proposta": {
