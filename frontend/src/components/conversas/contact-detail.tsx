@@ -9,6 +9,7 @@ import { useLeadQuotes } from "@/hooks/use-lead-quotes";
 import { useCurrentUserEmail } from "@/hooks/use-current-user";
 import { WhatsappWindowIndicator } from "@/components/conversas/whatsapp-window-indicator";
 import { LeadCabecalho } from "@/components/sales/lead-cabecalho";
+import { MarcarPerdido } from "@/components/conversas/marcar-perdido";
 import { PainelAcopladoContext } from "@/components/sales/painel-lateral";
 import { CrmPerfilTab } from "./tabs/crm-perfil-tab";
 import { CrmNotasTab } from "./tabs/crm-notas-tab";
@@ -277,6 +278,9 @@ export function ContactDetail({
           onSaveField={updateLeadField}
         />
       )}
+
+      {/* H69: o João marca o card do lead como perdido sem ir ao quadro. */}
+      {lead && <MarcarPerdido deals={deals} onMudou={fetchDeals} />}
 
       <div className="flex border-b border-[#dedbd6] flex-shrink-0">
         {TABS.map((tab) => (
