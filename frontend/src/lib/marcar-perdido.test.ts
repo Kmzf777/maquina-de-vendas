@@ -9,21 +9,21 @@ import type { LeadDeal, StagesByPipeline } from "./deal-rows";
 const deal = (id: string, pipeline: string, stageKey: string, extra: Partial<LeadDeal> = {}): LeadDeal => ({
   id, title: `card ${id}`, value: 0, category: null, stage_id: `st-${stageKey}-${pipeline}`, pipeline_id: pipeline,
   updated_at: "2026-12-07T12:00:00Z", lost_reason: null,
-  pipeline_stages: { id: `st-${stageKey}-${pipeline}`, label: stageKey, dot_color: null, key: stageKey, is_protected: false },
+  pipeline_stages: { id: `st-${stageKey}-${pipeline}`, label: stageKey, dot_color: "#dedbd6", key: stageKey, is_protected: false },
   pipelines: { id: pipeline, name: `Funil ${pipeline}` },
   ...extra,
 } as LeadDeal);
 
 const etapas = (pipeline: string, keys: string[]) =>
-  keys.map((key, i) => ({ id: `st-${key}-${pipeline}`, label: key, dot_color: null, order_index: i, is_protected: key.startsWith("fechado"), key }));
+  keys.map((key, i) => ({ id: `st-${key}-${pipeline}`, label: key, dot_color: "#dedbd6", order_index: i, is_protected: key.startsWith("fechado"), key }));
 
 describe("cardsParaPerder", () => {
   it("só cards abertos; o mais recente primeiro", () => {
     const deals = [
       deal("a", "p1", "novo", { updated_at: "2026-12-01T00:00:00Z" }),
-      deal("b", "p2", "fechado_ganho", { pipeline_stages: { id: "x", label: "Ganho", dot_color: null, key: "fechado_ganho", is_protected: true } }),
+      deal("b", "p2", "fechado_ganho", { pipeline_stages: { id: "x", label: "Ganho", dot_color: "#dedbd6", key: "fechado_ganho", is_protected: true } }),
       deal("c", "p3", "em_conversa", { updated_at: "2026-12-05T00:00:00Z" }),
-      deal("d", "p1", "perdido", { pipeline_stages: { id: "y", label: "Perdido", dot_color: null, key: "perdido", is_protected: false } }),
+      deal("d", "p1", "perdido", { pipeline_stages: { id: "y", label: "Perdido", dot_color: "#dedbd6", key: "perdido", is_protected: false } }),
     ];
     expect(cardsParaPerder(deals).map((d) => d.id)).toEqual(["c", "a"]);
   });

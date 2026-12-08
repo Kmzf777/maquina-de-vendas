@@ -16,12 +16,12 @@ import { MarcarPerdido } from "./marcar-perdido";
 import type { LeadDeal } from "@/lib/deal-rows";
 
 const etapas = (p: string) => [
-  { id: `novo-${p}`, label: "Novo", dot_color: null, order_index: 0, is_protected: false, key: "novo" },
-  { id: `perdido-${p}`, label: "Perdido", dot_color: null, order_index: 9, is_protected: true, key: "fechado_perdido" },
+  { id: `novo-${p}`, label: "Novo", dot_color: "#dedbd6", order_index: 0, is_protected: false, key: "novo" },
+  { id: `perdido-${p}`, label: "Perdido", dot_color: "#dedbd6", order_index: 9, is_protected: true, key: "fechado_perdido" },
 ];
 const deal = (id: string, p: string, nome: string, updated = "2026-12-07T12:00:00Z"): LeadDeal => ({
   id, title: "t", value: 0, category: null, stage_id: `novo-${p}`, pipeline_id: p, updated_at: updated, lost_reason: null,
-  pipeline_stages: { id: `novo-${p}`, label: "Novo", dot_color: null, key: "novo", is_protected: false },
+  pipeline_stages: { id: `novo-${p}`, label: "Novo", dot_color: "#dedbd6", key: "novo", is_protected: false },
   pipelines: { id: p, name: nome },
 } as LeadDeal);
 
