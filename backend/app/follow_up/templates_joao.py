@@ -221,7 +221,8 @@ _LISTA: tuple[TemplateJoao, ...] = (
         "Olá, {{1}}! É o João, do Café Canastra. O seu último pedido com a gente foi em {{2}}. "
         "Como está o estoque de café por aí?\n\nSe quiser, eu repito o mesmo pedido ou ajusto "
         "as quantidades com você. É só me responder.",
-        quando="Atacado com 1 ou 2 pedidos: 45 dias depois do último pedido.",
+        quando="Atacado com 1 ou 2 pedidos: no ciclo do cliente + 10 dias depois do último pedido "
+               "(sem ciclo próprio: dia 52). H56/H64.",
         variaveis=(VAR_PRIMEIRO_NOME, VAR_DATA_ULTIMO_PEDIDO),
         o_que_o_codigo_faz=_SAI + ' O card vai a "Já chamado". Sem botão: a saída é o texto digitado.',
     ),
@@ -230,7 +231,7 @@ _LISTA: tuple[TemplateJoao, ...] = (
         "Olá, {{1}}! João, do Café Canastra. A tabela de atacado atual está no botão abaixo, "
         "para você montar o próximo pedido com calma. Para quem já é cliente não tem pedido "
         "mínimo.\n\nQuando quiser, é só me dizer as quantidades.",
-        quando="75 dias depois do último pedido.",
+        quando="30 dias depois do 1º toque.",
         botoes=(Botao("Preciso repor"), Botao("Ainda tenho estoque"), Botao("Parar mensagens"),
                 Botao("Ver a tabela", BOTAO_LINK, "https://tabela.cafecanastra.com")),
         cabecalho=CABECALHO_IMAGEM, imagem=f"{_NOVAS}/reposicao_75-b.jpg",
@@ -242,7 +243,8 @@ _LISTA: tuple[TemplateJoao, ...] = (
         "Olá, {{1}}! João, do Café Canastra. Esta é a minha última mensagem sobre reposição "
         "por enquanto, para não te incomodar.\n\nQuando precisar de café, é só me responder "
         "aqui que eu monto o pedido com você.",
-        quando="105 dias depois do último pedido.",
+        quando="60 dias depois do 1º toque. Nenhum toque depois de 3 ciclos ou 180 dias do último "
+               "pedido.",
         botoes=_b("Parar mensagens"),
         o_que_o_codigo_faz="Um dia depois, sem resposta, o card vai a Em atenção da Reposição.",
     ),

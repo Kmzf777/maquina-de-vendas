@@ -457,6 +457,11 @@ class Cadencia(_VidaNaEtapa):
     # prazo de etapa e quem decide é a regra de venda (`service.motivo_venda_para_matricula`);
     # `gatilho_dias` passa a contar da venda, e os toques são ancorados nela.
     gatilho_por_venda: bool = False
+    # A régua é a do CICLO de cada cliente (H56/H64, 08/12/2026): o 1º toque sai no ciclo do
+    # cliente + 10 dias depois do último pedido e os seguintes de 30 em 30, contados do 1º.
+    # Os dias declarados aqui são só os do cliente sem ciclo próprio (1 pedido, ciclo 42 do
+    # atacado); os de cada cliente saem de `service.regua_de_reposicao` na matrícula.
+    regua_por_ciclo: bool = False
     # Texto NÃO vazio = esta cadência NÃO pode ser ligada, por decisão. O agendador a
     # ignora mesmo com `ativa = true` gravado no banco, e a API recusa ligar dizendo o
     # motivo. É como a A4 (04/12/2026) fica em código: private label e recorrentes só
@@ -523,9 +528,10 @@ class CadenciaResolvida(_VidaNaEtapa):
     # do envio, e ele só tem a resolvida na mão — ter que voltar ao código para
     # buscá-la seria a segunda fonte que a decisão 6 existe para evitar.
     etapas_vivas: tuple[str, ...] = ()
-    # Os dois de 05/12/2026 — ver `Cadencia`.
+    # Os de 05/12 e 08/12/2026 — ver `Cadencia`.
     gatilho_por_venda: bool = False
     bloqueio: str | None = None
+    regua_por_ciclo: bool = False
 
     @property
     def intervalo_repeticao(self) -> timedelta | None:
@@ -789,8 +795,11 @@ _REPOSICAO_ATACADO = Cadencia(
     rotulo="Reposição",
     gatilho_stage_key="novo",
     gatilho_stage_rotulo="Cliente Ativo",
-    gatilho_dias=45,
+    # H56/H64 (08/12/2026): o dia do 1º toque é o ciclo do cliente + 10. Declarado: 42 + 10 = 52,
+    # o do cliente de 1 pedido. Os toques seguintes, 30 e 60 dias depois do 1º, não mudam.
+    gatilho_dias=52,
     gatilho_por_venda=True,
+    regua_por_ciclo=True,
     touches=_toques(_REPOSICAO_ATACADO_OFFSETS, _REPOSICAO_ATACADO_TEMPLATES,
                      _REPOSICAO_ATACADO_ADIAMENTO, _REPOSICAO_MOVE),
     etapas_vivas=_REPOSICAO_ETAPAS_VIVAS,
@@ -1072,6 +1081,7 @@ def resolver(
         etapas_vivas=cadencia.etapas_vivas,
         gatilho_por_venda=cadencia.gatilho_por_venda,
         bloqueio=cadencia.bloqueio,
+        regua_por_ciclo=cadencia.regua_por_ciclo,
     )
 
 

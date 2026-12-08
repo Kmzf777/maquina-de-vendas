@@ -2,6 +2,7 @@ import dataclasses
 import logging
 import os
 import random
+import re
 import uuid
 from datetime import datetime, timezone, timedelta, time
 from typing import Any, Mapping
@@ -17,6 +18,7 @@ from app.follow_up.cadence_joao import (
     ADIAMENTO_ESTOQUE,
     ADIAMENTO_RESPOSTA,
     FUNIS,
+    PIPELINE_REPOSICAO_PRIVATE_LABEL,
     # TODOS: as 5 da tela + as complementares (o `kit`). Ver `cadence_joao.JOB_TYPES_TODOS`.
     JOB_TYPES_TODOS as JOAO_JOB_TYPES,
     RESPOSTA_ADIAR,
@@ -1458,6 +1460,44 @@ def carregar_dias_sem_prospeccao_apos_venda(sb=None) -> int:
     return DIAS_SEM_PROSPECCAO_PADRAO
 
 
+def motivo_grupo_no_envio(sb, lead_id: str, vendas: list[dict]) -> str | None:
+    """O cliente é do grupo do alerta (private label ou Praça da Moça)? Erro PROPAGA."""
+    lead = sb.table("leads").select("id, segmento").eq("id", lead_id).limit(1).execute().data or []
+    cards = sb.table("deals").select("id, closed_at").eq("lead_id", lead_id).eq(
+        "pipeline_id", PIPELINE_REPOSICAO_PRIVATE_LABEL).execute().data or []
+    motivo = motivo_grupo_reposicao(
+        segmento=(lead[0].get("segmento") if lead else None),
+        card_private_label=any(not c.get("closed_at") for c in cards))
+    if motivo:
+        return motivo
+    ids = [v["id"] for v in _vendas_validas(vendas) if v.get("id")]
+    if ids:
+        itens = sb.table("sale_items").select("sale_id, descricao").in_("sale_id", ids).execute().data or []
+        if any(item_e_praca_da_moca(i) for i in itens):
+            return MOTIVO_PRACA_DA_MOCA
+    return None
+
+
+def _grupo_do_alerta(sb, lead_ids: list[str]) -> dict[str, str] | None:
+    """`{lead_id: motivo}` dos candidatos que são do grupo do private label. Fail-closed (None)."""
+    fora: dict[str, str] = {}
+    try:
+        for lote in _lotes(lead_ids):
+            for l in _ler_todas_as_paginas(lambda lote=lote: sb.table("leads").select(
+                    "id, segmento").in_("id", lote).order("id")):
+                if motivo_grupo_reposicao(segmento=l.get("segmento"), card_private_label=False):
+                    fora[l["id"]] = MOTIVO_PRIVATE_LABEL
+            for d in _ler_todas_as_paginas(lambda lote=lote: sb.table("deals").select(
+                    "id, lead_id, closed_at").in_("lead_id", lote).eq(
+                    "pipeline_id", PIPELINE_REPOSICAO_PRIVATE_LABEL).order("id")):
+                if not d.get("closed_at"):
+                    fora[d["lead_id"]] = MOTIVO_PRIVATE_LABEL
+    except Exception as exc:
+        logger.error("[JOAO_CADENCIA] falha ao ler o grupo do alerta dos candidatos: %s", exc)
+        return None
+    return fora
+
+
 def motivo_venda_no_envio(
     sb, codigo: str, *, lead_id: str | None, deal_id: str | None,
     matricula_em: Any, now: datetime,
@@ -1483,8 +1523,13 @@ def motivo_venda_no_envio(
         referencia = _parse_ts(matricula_em)
         if referencia is None:
             return "kit_sem_matricula"
-        return (MOTIVO_LEAD_COMPROU
-                if comprou_depois_da_matricula(vendas, matricula_em=referencia) else None)
+        if comprou_depois_da_matricula(vendas, matricula_em=referencia):
+            return MOTIVO_LEAD_COMPROU
+        if codigo in CADENCIAS_COM_GRUPO_DO_ALERTA:
+            # S16: o cliente pode ter mudado de grupo depois da matrícula (o João reclassificou,
+            # abriu card de private label, entrou pedido da Praça da Moça). Aí só o alerta.
+            return motivo_grupo_no_envio(sb, lead_id, vendas)
+        return None
 
     deal_criado_em = None
     if deal_id:
@@ -1885,6 +1930,7 @@ def _vendas_dos_leads(
                     itens.setdefault(item.get("sale_id"), []).append(item)
             for sale_id, venda in por_id.items():
                 venda["kit"] = venda_e_kit(itens.get(sale_id))
+                venda["praca"] = any(item_e_praca_da_moca(i) for i in itens.get(sale_id) or [])
     except Exception as exc:
         logger.error("[JOAO_CADENCIA] falha ao ler as vendas dos candidatos: %s", exc)
         return None
@@ -1980,6 +2026,19 @@ MOTIVO_LEAD_COMPROU = "lead_comprou"
 MOTIVO_KIT_ANTIGO = "kit_antigo"
 MOTIVO_INATIVO = "cliente_inativo"
 MOTIVO_ALERTA_DE_CICLO = "cliente_de_alerta_de_ciclo"
+MOTIVO_PRIVATE_LABEL = "cliente_de_private_label"
+MOTIVO_PRACA_DA_MOCA = "cliente_praca_da_moca"
+# As cadências que pulam o "grupo do alerta" (S16): private label (segmento ou card aberto no funil
+# de Reposição Private Label) e Praça da Moça. Lido em lote na varredura e de novo no envio.
+CADENCIAS_COM_GRUPO_DO_ALERTA: frozenset[str] = frozenset({"reposicao"})
+# A régua pelo ciclo (H56/H64): 1º toque no ciclo + 10, depois de 30 em 30, 3 toques; nada depois
+# de 3 ciclos ou 180 dias do último pedido (o mesmo "parado" do alerta ao João).
+REPOSICAO_DEPOIS_DO_CICLO = 10
+REPOSICAO_ENTRE_TOQUES = 30
+REPOSICAO_TOQUES = 3
+REPOSICAO_CORTE_CICLOS = 3
+REPOSICAO_CORTE_MAX_DIAS = 180
+_RE_PRACA_DA_MOCA = re.compile(r"pra[çc]a da mo[çc]a", re.IGNORECASE)
 CLIENTE_NA_REGUA = "regua_automatica"
 CLIENTE_DE_ALERTA_DE_CICLO = "alerta_de_ciclo"
 # A4: a régua automática é só para quem tem 1 ou 2 pedidos. Do 3º em diante o cliente
@@ -2264,7 +2323,67 @@ def _ultimo_dia_da_regua(cadencia: CadenciaResolvida) -> int:
     return int(cadencia.gatilho_dias or 0) + ultimo
 
 
+def item_e_praca_da_moca(item: Mapping[str, Any]) -> bool:
+    """O item de venda é produto "Praça da Moça" (conta-chave, fora da régua)? PURA."""
+    return bool(_RE_PRACA_DA_MOCA.search(str(item.get("descricao") or "")))
+
+
+def motivo_grupo_reposicao(*, segmento: Any, card_private_label: bool) -> str | None:
+    """O cliente é do grupo do private label (só alerta ao João, sem régua)? PURA."""
+    if str(segmento or "").strip().lower() == "private_label" or card_private_label:
+        return MOTIVO_PRIVATE_LABEL
+    return None
+
+
+@dataclasses.dataclass(frozen=True)
+class ReguaReposicao:
+    ciclo: int                 # dias, o mesmo número do alerta ao João
+    proprio: bool              # True = medido pelos pedidos do cliente; False = o do atacado
+    base: tuple[int, ...]      # dias dos toques contados do último pedido, sem deslizar
+    dias: tuple[int, ...]      # os que saem de fato (deslizados para agora e cortados)
+
+
+def regua_de_reposicao(vendas, *, now: datetime) -> tuple[str | None, ReguaReposicao | None]:
+    """`(motivo, régua)`: por que o cliente não entra, ou a régua dele. PURA. (H56/H64)
+
+    Se a régua já devia ter começado (cliente varrido tarde), o bloco desliza para começar
+    agora e o corte de 3 ciclos ou 180 dias vale sobre os dias deslizados.
+    """
+    from app.utils.ciclo_recompra import ciclo_do_cliente, dias_de_pedido, dias_dos_toques
+
+    pedidos = _pedidos(vendas)
+    if not pedidos:
+        return "sem_pedido", None
+    if any(v.get("praca") for v in _vendas_validas(vendas)):
+        return MOTIVO_PRACA_DA_MOCA, None
+    if classificar_cliente_de_reposicao(vendas) == CLIENTE_DE_ALERTA_DE_CICLO:
+        return MOTIVO_ALERTA_DE_CICLO, None
+    momentos = [_momento_da_venda(v) for v in pedidos]
+    if any(m is None for m in momentos):
+        return "venda_sem_data", None
+    ciclo, proprio = ciclo_do_cliente(dias_de_pedido(momentos), private_label=False)
+    base = tuple(dias_dos_toques(ciclo, depois_do_ciclo=REPOSICAO_DEPOIS_DO_CICLO,
+                                 entre_toques=REPOSICAO_ENTRE_TOQUES, toques=REPOSICAO_TOQUES))
+    idade = (now - max(momentos)) / timedelta(days=1)
+    if idade < base[0]:
+        return "pedido_recente", None
+    desliza = idade - base[0]
+    corte = min(REPOSICAO_CORTE_CICLOS * ciclo, REPOSICAO_CORTE_MAX_DIAS)
+    dias = tuple(int(round(d + desliza)) for d in base if d + desliza <= corte + 1e-9)
+    if not dias:
+        return MOTIVO_INATIVO, None
+    return None, ReguaReposicao(ciclo=ciclo, proprio=proprio, base=base[:len(dias)], dias=dias)
+
+
 def motivo_reposicao_para_matricula(
+    vendas, *, now: datetime, gatilho_dias: int | None = None, limite_dias: int | None = None,
+) -> str | None:
+    """A regra de VENDA da reposição do atacado pelo CICLO do cliente (H56/H64). PURA.
+    `gatilho_dias`/`limite_dias` ficaram sem uso: os dias são os do ciclo de cada cliente."""
+    return regua_de_reposicao(vendas, now=now)[0]
+
+
+def _motivo_reposicao_por_numero_fixo(
     vendas, *, now: datetime, gatilho_dias: int, limite_dias: int,
 ) -> str | None:
     """A regra de VENDA da reposição do atacado (A4). PURA.
@@ -2333,7 +2452,9 @@ def motivo_venda_para_matricula(
     if cadencia.codigo == CADENCIA_REPOSICAO and cadencia.gatilho_por_venda:
         if vendas is None:
             return "vendas_desconhecidas"
-        return motivo_reposicao_para_matricula(
+        if cadencia.regua_por_ciclo:
+            return motivo_reposicao_para_matricula(vendas, now=now)
+        return _motivo_reposicao_por_numero_fixo(
             vendas, now=now, gatilho_dias=int(cadencia.gatilho_dias or 0),
             limite_dias=_ultimo_dia_da_regua(cadencia))
     if cadencia.codigo in CADENCIAS_DE_PROSPECCAO and vendas is not None:
@@ -2494,6 +2615,17 @@ def _montar_jobs_da_matricula(
     último job da matrícula é o de MOVER o card (spec 2026-09-23 §3) — ver
     `_job_de_mover` logo abaixo.
     """
+    if cadencia.regua_por_ciclo and vendas is not None:
+        # H56/H64: os dias desta matrícula são os do ciclo DESTE cliente. O 1º toque vira o
+        # "gatilho" e os seguintes, offsets a partir dele; toques que passam do corte saem.
+        _motivo, regua = regua_de_reposicao(vendas, now=now)
+        if regua is None:
+            return []
+        cadencia = dataclasses.replace(
+            cadencia, gatilho_dias=regua.base[0],
+            touches=tuple(
+                dataclasses.replace(t, offset=timedelta(days=b - regua.base[0]))
+                for t, b in zip(cadencia.touches, regua.base)))
     matricula_id = str(uuid.uuid4())
     matricula_em = now.isoformat()
     lead_id = linha_rpc.get("lead_id")
@@ -2756,6 +2888,12 @@ def _varrer_cadencia_joao(
             orcamento_por_lead = lidos
     else:
         usa_numero = False
+    grupo_do_alerta: dict[str, str] = {}
+    if cadencia.codigo in CADENCIAS_COM_GRUPO_DO_ALERTA:
+        lido = _grupo_do_alerta(sb, sorted({l["lead_id"] for l in linhas if l.get("lead_id")}))
+        if lido is None:
+            return 0, 0
+        grupo_do_alerta = lido
     base_fria_dias = int((ajustes or AJUSTES_PADRAO).get(
         "base_fria_dias", AJUSTES_PADRAO["base_fria_dias"]))
 
@@ -2807,6 +2945,8 @@ def _varrer_cadencia_joao(
                 venda_em=venda_de_referencia(
                     cadencia, None if vendas_por_lead is None
                     else vendas_por_lead.get(lead_id, [])))
+        if not motivo and lead_id in grupo_do_alerta:
+            motivo = grupo_do_alerta[lead_id]
         if not motivo and usa_numero:
             motivo = motivo_orcamento(
                 orcamento_por_lead.get(lead_id),
