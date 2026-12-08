@@ -1,6 +1,6 @@
 # Política comercial B2B do Café Canastra, resumo para a Valéria responder texto digitado
 
-Derivado de `Canastra-Content-Creator/produtos/POLITICA-B2B.md`, versão 3 (05/12/2026).
+Derivado de `Canastra-Content-Creator/produtos/POLITICA-B2B.md`, versão 3.1 (06/12/2026).
 Quando a política mudar, este arquivo muda junto. Só entra aqui o que a Valéria pode dizer.
 
 ## Quem compra por onde
@@ -25,8 +25,8 @@ Quando a política mudar, este arquivo muda junto. Só entra aqui o que a Valér
 - Blend arábica das variedades Catucaí 2SL, Arara, Paraíso e 24137.
 - Clássico: torra escura, notas amadeiradas e caramelizadas; café forte, tradicional. Moído e em grãos.
 - Suave: torra média, notas achocolatadas; mais suave. Moído e em grãos.
-- Canela: o Clássico com canela natural moída. Só moído, só em 250 g e 500 g.
-- Tamanhos: 250 g e 500 g para os três. 1 kg e granel de 2 kg (em grãos) só Clássico e Suave.
+- Canela: o Clássico com canela natural moída. Só moído e só no pacote de 250 g; não tem outro tamanho.
+- Tamanhos: Clássico e Suave em 250 g, 500 g, 1 kg e granel de 2 kg (1 kg e granel só em grãos).
 - O granel de 2 kg é o mesmo café de 84 pontos do pacote de 1 kg.
 
 ## Se o lead achar caro: linha Néctar de Minas
