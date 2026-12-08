@@ -142,13 +142,25 @@ def test_matricula_cortada_tem_menos_toques_e_o_move_conta_do_ultimo():
 
 # ── na hora de enviar ────────────────────────────────────────────────────────────
 
+ETAPA_PL_ABERTA, ETAPA_PL_PERDIDO = "st-pl-novo", "st-pl-perdido"
+ETAPAS_PL = [{"id": ETAPA_PL_ABERTA, "key": "novo"},
+             {"id": ETAPA_PL_PERDIDO, "key": "fechado_perdido"},
+             {"id": "st-pl-ganho", "key": "fechado_ganho"}]
+
+
+def _card_pl(stage_id=ETAPA_PL_ABERTA, closed_at=None):
+    return {"id": "d-pl", "lead_id": "lead-1", "pipeline_id": svc.PIPELINE_REPOSICAO_PRIVATE_LABEL,
+            "stage_id": stage_id, "closed_at": closed_at}
+
+
 def _sb_envio(*, vendas, segmento=None, cards_pl=(), itens=()):
     sb = MagicMock()
 
     def tabela(nome):
         t = MagicMock()
         dados = {"sales": vendas, "leads": [{"id": "lead-1", "segmento": segmento}],
-                 "deals": list(cards_pl), "sale_items": list(itens)}[nome]
+                 "deals": list(cards_pl), "sale_items": list(itens),
+                 "pipeline_stages": ETAPAS_PL}[nome]
         cadeia = t.select.return_value
         for metodo in ("eq", "in_", "is_", "neq", "limit", "order"):
             getattr(cadeia, metodo).return_value = cadeia
@@ -167,7 +179,7 @@ def test_no_envio_segmento_private_label_cancela_o_toque():
 
 
 def test_no_envio_card_aberto_no_funil_de_private_label_cancela():
-    sb = _sb_envio(vendas=[], cards_pl=[{"id": "d-pl", "closed_at": None}])
+    sb = _sb_envio(vendas=[], cards_pl=[_card_pl()])
     assert svc.motivo_venda_no_envio(sb, "reposicao", lead_id="lead-1", deal_id="deal-1",
                                      matricula_em=(AGORA - timedelta(days=1)).isoformat(),
                                      now=AGORA) == svc.MOTIVO_PRIVATE_LABEL
@@ -203,3 +215,31 @@ def test_terceiro_pedido_depois_da_matricula_cancela():
 def test_a_varredura_pula_o_grupo_do_alerta():
     """Segmento e card de private label lidos em lote, uma vez por passagem."""
     assert svc.CADENCIA_REPOSICAO in svc.CADENCIAS_COM_GRUPO_DO_ALERTA
+
+
+# ── card aberto pela ETAPA, nunca por closed_at (achado da S19, 08/12/2026) ──────────
+# O Kanban não limpa `closed_at` quando o card volta a uma etapa aberta: 14 cards de
+# Reposição estavam assim. O alerta da S16 já decide pela etapa (a00408af); a régua também.
+
+def _envio(cards):
+    sb = _sb_envio(vendas=[{"id": "s1", "sold_at": (AGORA - timedelta(days=60)).isoformat(),
+                            "created_at": (AGORA - timedelta(days=60)).isoformat(), "status": None}],
+                   segmento="atacado", cards_pl=cards)
+    return svc.motivo_venda_no_envio(sb, "reposicao", lead_id="lead-1", deal_id="deal-1",
+                                     matricula_em=(AGORA - timedelta(days=1)).isoformat(), now=AGORA)
+
+
+def test_no_envio_card_reaberto_com_closed_at_antigo_ainda_e_private_label():
+    assert _envio([_card_pl(closed_at="2026-10-01T12:00:00+00:00")]) == svc.MOTIVO_PRIVATE_LABEL
+
+
+def test_no_envio_card_na_etapa_perdido_sem_closed_at_nao_e_private_label():
+    assert _envio([_card_pl(stage_id=ETAPA_PL_PERDIDO)]) is None
+
+
+def test_na_varredura_o_card_aberto_tambem_e_decidido_pela_etapa():
+    sb = _sb_envio(vendas=[], segmento="atacado", cards_pl=[
+        _card_pl(closed_at="2026-10-01T12:00:00+00:00")])
+    assert svc._grupo_do_alerta(sb, ["lead-1"]) == {"lead-1": svc.MOTIVO_PRIVATE_LABEL}
+    sb = _sb_envio(vendas=[], segmento="atacado", cards_pl=[_card_pl(stage_id=ETAPA_PL_PERDIDO)])
+    assert svc._grupo_do_alerta(sb, ["lead-1"]) == {}
