@@ -224,13 +224,13 @@ describe("prazo da primeira resposta (N49, J2: horário lido da configuração)"
 });
 
 describe("contarPorGrupo", () => {
-  it("conta os cinco grupos, com zero onde não há item", () => {
+  it("conta os seis grupos, com zero onde não há item", () => {
     const fila = montarFila(
       [linha({ lead_id: "a", repasse_em: horasAtras(1) }), linha({ lead_id: "b", repasse_em: horasAtras(2) })],
       CTX,
     );
     expect(contarPorGrupo(fila)).toEqual({
-      cliente_esperando: 0, repasse_novo: 2, repasse_atrasado: 0, preso: 0, proposta: 0,
+      cliente_esperando: 0, retorno: 0, repasse_novo: 2, repasse_atrasado: 0, preso: 0, proposta: 0,
     });
   });
 });

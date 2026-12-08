@@ -23,7 +23,7 @@ function item(parcial: Partial<ItemFila> & Pick<ItemFila, "lead_id" | "grupo" | 
 }
 
 function fila(itens: ItemFila[], extra: Partial<FilaDoDia> = {}): FilaDoDia {
-  const contagem = { cliente_esperando: 0, repasse_novo: 0, repasse_atrasado: 0, preso: 0, proposta: 0 };
+  const contagem = { cliente_esperando: 0, retorno: 0, repasse_novo: 0, repasse_atrasado: 0, preso: 0, proposta: 0 };
   for (const i of itens) contagem[i.grupo] += 1;
   return {
     papel: "vendedor", vendedor_id: "joao", vendedores: [{ id: "joao", nome: "João Brás" }], itens, contagem,
