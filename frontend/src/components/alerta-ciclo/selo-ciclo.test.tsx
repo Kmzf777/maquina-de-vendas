@@ -23,7 +23,7 @@ const card = (leadId: string): Deal =>
     id: "D1", lead_id: leadId, pipeline_id: "p", stage_id: "S1", title: "Carlos", value: 0, stage: "novo",
     category: null, expected_close_date: null, assigned_to: null, closed_at: null, lost_reason: null,
     created_at: "2026-12-06T12:00:00Z", updated_at: new Date().toISOString(),
-    leads: { id: leadId, name: "Carlos", company: null, phone: null, nome_fantasia: null, notes: null },
+    leads: { id: leadId, name: "Carlos", company: null, phone: "5534999990000", nome_fantasia: null, notes: null },
   }) as Deal;
 
 describe("SeloCiclo", () => {
