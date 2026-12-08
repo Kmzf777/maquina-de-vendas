@@ -136,8 +136,9 @@ OFFSETS = {
 }
 
 # Desde 05/12/2026 os funis-irmãos de Reposição NÃO têm mais os mesmos offsets
-# (decisão A4): o Atacado lembra aos 45, 75 e 105 dias do último pedido (gatilho 45 +
-# 0/30/60), o Private Label segue declarado como era. O par vence o código.
+# (decisão A4): o Atacado lembra em 3 toques, 0/30/60 dias depois do 1º; o Private Label
+# segue declarado como era. O par vence o código. Régua de 08/12/2026 (H56/H64): o 1º
+# toque do Atacado é no ciclo do cliente + 10 (declarado: 42 + 10 = 52).
 OFFSETS_POR_PAR = {
     ("reposicao_atacado", "reposicao"): [0, 30, 60],
 }
@@ -155,6 +156,16 @@ GATILHO_DIAS = {
     "em_atencao": 90,   # 38:08, 41:12
     "kit": 14,          # N43 (05/12/2026): dia 14 depois da VENDA do kit
 }
+
+# Régua de 08/12/2026 (H56/H64): a Reposição do ATACADO declara 52 (ciclo 42 do atacado + 10,
+# o cliente de 1 pedido); a de cada cliente sai do ciclo dele. A do Private Label segue 45.
+GATILHO_DIAS_POR_PAR = {
+    ("reposicao_atacado", "reposicao"): 52,
+}
+
+
+def _gatilho(funil_codigo: str, codigo: str) -> int:
+    return GATILHO_DIAS_POR_PAR.get((funil_codigo, codigo), GATILHO_DIAS[codigo])
 
 # O SEGUNDO relógio do gatilho (spec 23/09 §5): dias sem NENHUMA conversa, em AND
 # com o de etapa. 0 = filtro desligado, e é o que as duas de Reposição sempre
@@ -509,7 +520,7 @@ class TestParesFunilCadencia:
     @pytest.mark.parametrize("funil_codigo,codigo", PARES)
     def test_o_prazo_do_gatilho_e_o_da_ata(self, funil_codigo, codigo):
         assert cj.cadencia_do_funil(funil_codigo, codigo).gatilho_dias == \
-            GATILHO_DIAS[codigo]
+            _gatilho(funil_codigo, codigo)
 
     @pytest.mark.parametrize("funil_codigo,codigo", PARES)
     def test_a_contagem_de_toques_e_a_da_ata(self, funil_codigo, codigo):
@@ -792,8 +803,9 @@ class TestATabelaDePrazosDaReuniao:
 
     def test_os_prazos_da_reposicao_sao_os_da_a4(self):
         # Substitui `test_os_prazos_da_reposicao_nao_foram_tocados`: a decisão A4
-        # (04/12/2026) TOCOU a Reposição do Atacado — 45, 75 e 105 dias do último
-        # pedido (gatilho 45 + 0/30/60), pelo relógio da VENDA. A do Private Label e as
+        # (04/12/2026) TOCOU a Reposição do Atacado — 3 toques (0/30/60), pelo relógio da
+        # VENDA. Régua de 08/12/2026 (H56/H64): o 1º toque é no ciclo do cliente + 10; o
+        # declarado é o do cliente de 1 pedido (ciclo 42): 52, 82 e 112. A do Private Label e as
         # duas "Em atenção" seguem declaradas com os números da ata de 10/09, e as três
         # estão bloqueadas (nenhuma mensagem automática).
         esperado = {
@@ -809,9 +821,10 @@ class TestATabelaDePrazosDaReuniao:
             eh_a_regua_viva = (funil_codigo, codigo) == ("reposicao_atacado", "reposicao")
             assert bool(cadencia.bloqueio) is (not eh_a_regua_viva)
             assert cadencia.gatilho_por_venda is eh_a_regua_viva
+            assert cadencia.regua_por_ciclo is eh_a_regua_viva
         atacado = cj.cadencia_do_funil("reposicao_atacado", "reposicao")
         assert [atacado.gatilho_dias + t.offset.days for t in atacado.touches] == \
-            [45, 75, 105]
+            [52, 82, 112]
 
 
 class TestHelpersDeFunil:
@@ -1015,15 +1028,18 @@ class TestOsTemplatesSaoOsReais:
             assert toque.template_name.endswith(f"_t{toque.sequence}"), toque
 
     def test_o_template_da_reposicao_do_atacado_leva_o_dia_do_ultimo_pedido(self):
-        # A4 (05/12/2026): os nomes passaram a dizer o DIA contado do último pedido
-        # (`joao_reposicao_45/_75/_105`). O nome tem de bater com gatilho + offset:
-        # mexer num sem mexer no outro mandaria o texto "45 dias" no dia 75.
+        # A4 (05/12/2026): os nomes `joao_reposicao_45/_75/_105` diziam o dia contado do
+        # último pedido. Régua de 08/12/2026 (H56/H64): os dias passaram a ser os do ciclo
+        # de cada cliente (declarado 52/82/112), mas os nomes são os dos templates aprovados
+        # na Meta e NÃO mudam (o mesmo que `test_s3b_reposicao_2026_12_05` fixa). O que
+        # continua valendo: o 1º, o 2º e o 3º toque usam, nessa ordem, o _45, o _75 e o
+        # _105 — trocar a ordem mandaria a "última mensagem" no lugar da primeira.
         cadencia = cj.cadencia_do_funil("reposicao_atacado", "reposicao")
-        for toque in cadencia.touches:
-            dia = cadencia.gatilho_dias + toque.offset.days
-            assert toque.template_name == f"joao_reposicao_{dia}", toque
+        assert [t.sequence for t in cadencia.touches] == [1, 2, 3]
         assert [t.template_name for t in cadencia.touches] == [
             "joao_reposicao_45", "joao_reposicao_75", "joao_reposicao_105"]
+        assert [cadencia.gatilho_dias + t.offset.days for t in cadencia.touches] == \
+            [52, 82, 112]
 
     def test_o_funil_do_template_bate_com_o_funil_da_cadencia(self):
         # Trocar Atacado por Private Label mandaria a cadência inteira com o texto
@@ -1822,11 +1838,13 @@ class TestResolverCadenciaCompleta:
                             {"gatilho_dias": 60}).gatilho_dias == 60
 
     def test_gatilho_sem_override_vale_o_codigo(self):
-        assert cj.resolver("reposicao_atacado", "reposicao", {}).gatilho_dias == 45
+        # Régua de 08/12/2026 (H56/H64): o declarado da Reposição do Atacado é 52 (42 + 10).
+        assert cj.resolver("reposicao_atacado", "reposicao", {}).gatilho_dias == 52
 
     def test_gatilho_nulo_vale_o_codigo(self):
+        # Régua de 08/12/2026 (H56/H64): o declarado da Reposição do Atacado é 52 (42 + 10).
         assert cj.resolver("reposicao_atacado", "reposicao",
-                            {"gatilho_dias": None}).gatilho_dias == 45
+                            {"gatilho_dias": None}).gatilho_dias == 52
 
     def test_ativa_vem_do_banco(self):
         assert cj.resolver("reposicao_atacado", "reposicao",

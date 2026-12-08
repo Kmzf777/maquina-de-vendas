@@ -75,13 +75,16 @@ def test_reposicao_nao_usa_a_regra_da_prospeccao_tem_a_sua():
     """Substitui "a reposição ignora a regra de venda" (revogada pela A4, 04/12/2026).
 
     Cliente que comprou NÃO é pulado com `lead_comprou` — comprar é a condição de
-    entrada da Reposição. Mas a do Atacado passou a ter regra de venda PRÓPRIA: entra
-    com o último pedido entre 45 e 105 dias. A do Private Label segue pelo relógio de
-    etapa (e é bloqueada no agendador), então para ela a venda continua sem efeito aqui.
+    entrada da Reposição. Mas a do Atacado passou a ter regra de venda PRÓPRIA. Régua de
+    08/12/2026 (H56/H64): pelo ciclo do cliente — com 1 pedido (ciclo 42 do atacado) entra
+    do dia 52 (42 + 10) até o corte de 3 ciclos (126); antes de 52 é `pedido_recente`.
+    A do Private Label segue pelo relógio de etapa (e é bloqueada no agendador), então para
+    ela a venda continua sem efeito aqui.
     """
     rep = S.resolver_para_agendar("reposicao_atacado", "reposicao", {})
     assert _pular(rep, [_venda(1, kit=False)], deal_dias=1) == "pedido_recente"
-    assert _pular(rep, [_venda(50, kit=False)], deal_dias=1) is None
+    assert _pular(rep, [_venda(51, kit=False)], deal_dias=1) == "pedido_recente"
+    assert _pular(rep, [_venda(52, kit=False)], deal_dias=1) is None
     assert _pular(rep, None, deal_dias=1) == "vendas_desconhecidas"
 
     rep_pl = S.resolver_para_agendar("reposicao_private_label", "reposicao", {})

@@ -267,6 +267,8 @@ def _rodar(fake, overrides, *, teto=None, now=NOW, canal=JOAO_CHANNEL,
       · as VENDAS: a Reposição do Atacado entra pela regra de venda (A4) — todo lead
         tem UM pedido, sem kit, há `dias_do_pedido` dias. A prospecção lê as vendas
         sem kit e ninguém comprou (`com_kit=False` -> `{}`).
+      · o GRUPO DO ALERTA da Reposição (`_grupo_do_alerta`, régua de 08/12/2026, H56/H64):
+        ninguém é private label nem tem card no funil de Reposição Private Label (`{}`).
 
     As duas rotinas penduradas no fim da passagem (`_tick_em_atencao`, `_tick_cobrancas`)
     têm suíte própria (`test_s3b_teto_e_perdido`, `test_s3b_medicao`) e ficam de fora:
@@ -291,6 +293,7 @@ def _rodar(fake, overrides, *, teto=None, now=NOW, canal=JOAO_CHANNEL,
                             if midias is None else midias)),
         patch("app.follow_up.service._orcamentos_dos_leads", side_effect=_orcamentos),
         patch("app.follow_up.service._vendas_dos_leads", side_effect=_vendas),
+        patch("app.follow_up.service._grupo_do_alerta", return_value={}),
         patch("app.follow_up.service._tick_em_atencao"),
         patch("app.follow_up.service._tick_cobrancas"),
         patch("app.follow_up.service.get_supabase", return_value=fake),
@@ -467,29 +470,35 @@ def test_em_atencao_ligada_no_banco_nao_varre_mais():
 def test_gatilho_dias_do_banco_sobrepoe_o_do_codigo():
     """Ata 33:28 — "45 dias, mas opção do João editar o número de dias".
 
-    Régua de 05/12/2026 (A4): na Reposição o número editado continua valendo, mas o
-    relógio dele passou a ser o da VENDA. A RPC é chamada sem prazo de etapa
-    (`p_stage_days = 0`) e quem aplica os 60 dias é a regra de venda: pedido de 50 dias
-    atrás ainda não entra, o de 65 entra. Na prospecção nada mudou — o número editado
-    segue indo direto para o `p_stage_days`.
+    A sobreposição é provada na PROSPECÇÃO (`novo`), onde o número editado vai direto
+    para o `p_stage_days`: sem sobreposição vale o 2 do código, com ela o 5 do banco.
+
+    Régua de 08/12/2026 (H56/H64): na Reposição do ATACADO o `gatilho_dias` do banco
+    deixou de valer — o dia do 1º toque é o ciclo de CADA cliente + 10 (1 pedido: ciclo
+    42 do atacado, dia 52). A RPC segue sem prazo de etapa (`p_stage_days = 0`) e o
+    número gravado é ignorado nos dois sentidos: 60 no banco não segura o pedido de 55
+    dias, e 30 no banco não adianta o de 51.
     """
+    de_codigo = _FakeSupabase(rpc_rows=[])
+    _rodar(de_codigo, _overrides(novo={"ativa": True}))
+    assert {a["p_stage_days"] for _, a in de_codigo.rpcs} == {2}
+
     fake = _FakeSupabase(rpc_rows=[])
     _rodar(fake, _overrides(novo={"ativa": True, "gatilho_dias": 5}))
     assert {a["p_stage_days"] for _, a in fake.rpcs} == {5}
 
-    editada = _overrides(reposicao={"ativa": True, "gatilho_dias": 60})
-    cedo = _FakeSupabase(rpc_rows=[_linha_rpc()])
-    assert _rodar(cedo, editada, dias_do_pedido=50) == 0
-    assert {a["p_stage_days"] for _, a in cedo.rpcs} == {0}
+    # Reposição do Atacado: o banco diz 60, o ciclo diz 52 — o pedido de 55 dias ENTRA.
+    mais_tarde = _overrides(reposicao={"ativa": True, "gatilho_dias": 60})
+    entra = _FakeSupabase(rpc_rows=[_linha_rpc()])
+    assert _rodar(entra, mais_tarde, dias_do_pedido=55) > 0
+    assert {a["p_stage_days"] for _, a in entra.rpcs} == {0}
 
-    na_hora = _FakeSupabase(rpc_rows=[_linha_rpc()])
-    assert _rodar(na_hora, editada, dias_do_pedido=65) > 0
-    assert {a["p_stage_days"] for _, a in na_hora.rpcs} == {0}
-
-    # e com o número de CÓDIGO (45) o pedido de 50 dias entra: quem segurou acima
-    # foram os 60 do banco, e não outra regra.
-    de_codigo = _FakeSupabase(rpc_rows=[_linha_rpc()])
-    assert _rodar(de_codigo, _overrides(reposicao={"ativa": True}), dias_do_pedido=50) > 0
+    # O banco diz 30, o ciclo diz 52 — o pedido de 51 dias NÃO entra.
+    mais_cedo = _overrides(reposicao={"ativa": True, "gatilho_dias": 30})
+    nao_entra = _FakeSupabase(rpc_rows=[_linha_rpc()])
+    assert _rodar(nao_entra, mais_cedo, dias_do_pedido=51) == 0
+    assert {a["p_stage_days"] for _, a in nao_entra.rpcs} == {0}
+    assert nao_entra.inserts == []
 
 
 def test_sem_canal_do_joao_nao_cria_job():
@@ -527,8 +536,9 @@ def test_cria_um_job_por_toque_de_uma_vez():
 
 def test_metadata_do_job_cumpre_o_contrato_do_handler():
     """A forma documentada no topo de `scheduler._process_joao_touch`."""
+    # Régua de 08/12/2026 (H56/H64): 1 pedido = 1º toque no dia 52 (ciclo 42 + 10).
     fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
-    _rodar(fake, _overrides(reposicao={"ativa": True}))
+    _rodar(fake, _overrides(reposicao={"ativa": True}), dias_do_pedido=52)
 
     job = _jobs_criados(fake)[0]
     md = job["metadata"]
@@ -542,7 +552,8 @@ def test_metadata_do_job_cumpre_o_contrato_do_handler():
     # "reposicao_atacado" é o primeiro funil-irmão em `cj.FUNIS` a ter a cadência
     # "reposicao" — é dele que sai o job[0] desta passagem.
     assert md["funil"] == "reposicao_atacado"
-    # Régua de 05/12/2026 (A4): 45/75/105 dias do último pedido.
+    # O 1º toque usa o template `joao_reposicao_45` (nome aprovado na Meta, de 05/12/2026);
+    # o DIA dele é o do ciclo do cliente desde 08/12/2026 (H56/H64).
     assert md["template_name"] == "joao_reposicao_45"
     # A marca da régua nova e os parâmetros do template já vão prontos no job.
     assert md["regua"] == C.VERSAO_REGUA == 2
@@ -564,12 +575,14 @@ def test_ultimo_toque_e_marcado_e_so_ele():
     decide a partição `reposicao` x `em_atencao` sobre a primeira, e um move marcado
     como último toque a anteciparia em um dia.
     """
+    # Régua de 08/12/2026 (H56/H64): 1 pedido há 60 dias (ciclo 42) — os 3 toques, nos
+    # dias 60, 90 e 120, cabem antes do corte de 3 ciclos (126).
     fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
-    _rodar(fake, _overrides(reposicao={"ativa": True}))
+    _rodar(fake, _overrides(reposicao={"ativa": True}), dias_do_pedido=60)
 
     do_funil = _do_funil(fake, "reposicao_atacado")
     toques = _so_toques(do_funil)
-    # 3 toques desde 05/12/2026 (A4: 45, 75 e 105 dias do último pedido); eram 4.
+    # 3 toques desde 05/12/2026 (A4); eram 4. Dias pelo ciclo do cliente desde 08/12.
     assert [j["metadata"]["ultimo_toque"] for j in toques] == [False, False, True]
 
     moves = _so_moves(do_funil)
@@ -595,17 +608,30 @@ def test_fire_at_sai_dos_offsets_e_respeita_a_janela_comercial():
 
 
 def test_dias_do_banco_sobrepoem_os_offsets_do_codigo():
-    # 35 e não mais 30: desde 05/12/2026 (A4) o toque 2 da Reposição JÁ é no dia 30 no
-    # código, e o teste passaria sem sobreposição nenhuma. 35 dias a partir do NOW cai
-    # numa segunda-feira, então o clamp da janela não mexe no alvo.
-    fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
-    _rodar(fake, _overrides(reposicao={
-        "ativa": True, "toques": {2: {"dias": 35}},
-    }))
+    """A sobreposição dos dias de um toque é provada na PROSPECÇÃO (`em_conversa`): o
+    toque 2 é no dia 3 no código; o banco o põe no dia 7 (segunda-feira, o clamp da
+    janela não mexe no alvo).
 
-    do_funil = [j for j in _jobs_criados(fake)
-                if j["metadata"]["funil"] == "reposicao_atacado"]
-    assert datetime.fromisoformat(do_funil[1]["fire_at"]) == NOW + timedelta(days=35)
+    Régua de 08/12/2026 (H56/H64): na Reposição do ATACADO os `dias` do banco deixaram de
+    valer — os toques são os do ciclo do cliente (+30 e +60 depois do 1º). Com 35 gravado
+    no toque 2, ele sai no dia 30 depois do 1º, não no 35.
+    """
+    fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
+    _rodar(fake, _ligada("em_conversa", toques={2: {"dias": 7}}))
+
+    toques = _so_toques(_do_funil(fake, "atacado"))
+    assert C._EM_CONVERSA_OFFSETS[1] == 3      # o código diz 3; quem pôs 7 foi o banco
+    assert datetime.fromisoformat(toques[1]["fire_at"]) == NOW + timedelta(days=7)
+
+    # Reposição do Atacado: 1 pedido há 52 dias (1º toque hoje); o 35 do banco é ignorado.
+    reposicao = _FakeSupabase(rpc_rows=[_linha_rpc()])
+    _rodar(reposicao, _overrides(reposicao={
+        "ativa": True, "toques": {2: {"dias": 35}},
+    }), dias_do_pedido=52)
+
+    do_funil = _so_toques(_do_funil(reposicao, "reposicao_atacado"))
+    assert datetime.fromisoformat(do_funil[0]["fire_at"]) == NOW
+    assert datetime.fromisoformat(do_funil[1]["fire_at"]) == NOW + timedelta(days=30)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -770,9 +796,10 @@ def test_a_reposicao_passou_a_fechar_a_matricula_movendo_o_card():
     atenção" (§1).
 
     A contagem mudou de novo em 05/12/2026 (decisão A4): a régua do Atacado tem 3
-    toques (45, 75 e 105 dias do último pedido) e a do Private Label é BLOQUEADA — não
-    manda mensagem automática. Eram (4 toques + 1 move) × 2 funis = 10 jobs; são
-    3 toques + 1 move, só no Atacado.
+    toques e a do Private Label é BLOQUEADA — não manda mensagem automática. Eram
+    (4 toques + 1 move) × 2 funis = 10 jobs; são 3 toques + 1 move, só no Atacado.
+    Régua de 08/12/2026 (H56/H64): os dias são os do ciclo do cliente; com 1 pedido há
+    60 dias (ciclo 42) os 3 toques (60, 90, 120) cabem antes do corte de 3 ciclos (126).
 
     O que o teste protegia continua protegido, e é o "e nada além": a contagem segue
     EXATA, e o move segue sendo UM por matrícula, apontando para a etapa declarada na
@@ -780,10 +807,10 @@ def test_a_reposicao_passou_a_fechar_a_matricula_movendo_o_card():
     "Em atenção".
     """
     fake = _FakeSupabase(rpc_rows=[_linha_rpc()])
-    _rodar(fake, _overrides(reposicao={"ativa": True}))
+    _rodar(fake, _overrides(reposicao={"ativa": True}), dias_do_pedido=60)
 
     jobs = _jobs_criados(fake)
-    assert len(jobs) == 4          # 3 toques + 1 move, só no Atacado, e nada além
+    assert len(jobs) == 4         # 3 toques + 1 move, só no Atacado, e nada além
     assert len(_so_toques(jobs)) == 3
     moves = _so_moves(jobs)
     assert len(moves) == 1
@@ -836,7 +863,9 @@ def test_idempotente_card_com_job_aberto_nao_ganha_outro():
         rpc_rows=[_linha_rpc()],
         rows={"follow_up_jobs": [_job_existente("reposicao", 2, "pending")]},
     )
-    assert _rodar(fake, _overrides(reposicao={"ativa": True})) == 0
+    # 60 dias (régua de 08/12/2026, H56/H64): aos 50 o `pedido_recente` já barraria, e o
+    # teste passaria sem provar a idempotência.
+    assert _rodar(fake, _overrides(reposicao={"ativa": True}), dias_do_pedido=60) == 0
     assert fake.inserts == []
 
 
@@ -1018,7 +1047,8 @@ def test_na_reposicao_o_job_de_outro_card_da_mesma_pessoa_barra():
     de_outro_card = _job_existente("reposicao", 1, "pending", deal="deal-OUTRO")
     fake = _FakeSupabase(
         rpc_rows=[_linha_rpc()], rows={"follow_up_jobs": [de_outro_card]})
-    assert _rodar(fake, _overrides(reposicao={"ativa": True})) == 0
+    # 60 dias (régua de 08/12/2026, H56/H64): aos 50 o `pedido_recente` já barraria.
+    assert _rodar(fake, _overrides(reposicao={"ativa": True}), dias_do_pedido=60) == 0
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1133,6 +1163,10 @@ def test_reposicao_nao_volta_ao_card_que_ja_a_esgotou():
     pedido não repete a régua (o cooldown por matrícula segura), mas quem esgotou a
     régua há muito tempo e voltou a comprar recomeça o ciclo. E sem ler as vendas
     ninguém entra — fail-closed.
+
+    Régua de 08/12/2026 (H56/H64): o pedido do cenário passou de 50 para 60 dias. Com 1
+    pedido o 1º toque é no dia 52 (ciclo 42 + 10); aos 50 a regra de venda já barraria
+    por `pedido_recente`, antes de o cooldown e a partição serem conferidos.
     """
     por_etapa = S.resolver_para_agendar(
         "reposicao_private_label", "reposicao", {"ativa": True})
@@ -1143,11 +1177,11 @@ def test_reposicao_nao_volta_ao_card_que_ja_a_esgotou():
     rep = S.resolver_para_agendar("reposicao_atacado", "reposicao", {"ativa": True})
     assert rep.gatilho_por_venda is True
     pedido = [{"id": "s1", "status": None, "kit": False,
-               "sold_at": (NOW - timedelta(days=50)).isoformat()}]
+               "sold_at": (NOW - timedelta(days=60)).isoformat()}]
     # régua concluída ontem: o cooldown segura — a régua não se repete para o mesmo pedido
     assert S.motivo_para_pular_joao(
         rep, _REPOSICAO_CONCLUIDA_ONTEM, NOW, vendas=pedido) == "cooldown"
-    # régua concluída há 200 dias + pedido novo há 50: ciclo novo
+    # régua concluída há 200 dias + pedido novo há 60: ciclo novo
     assert S.motivo_para_pular_joao(
         rep, _REPOSICAO_CONCLUIDA_HA_MUITO, NOW, vendas=pedido) is None
     # sem ler as vendas, ninguém entra

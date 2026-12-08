@@ -460,8 +460,9 @@ class TestGetJoao:
         assert t1["template_name"] == "joao_reposicao_45"
 
     def test_o_payload_diz_o_que_o_codigo_manda_por_baixo_da_sobreposicao(self):
-        """A tela precisa mostrar "padrão 45" ao lado do 60 gravado, senão ninguém
-        descobre o que a configuração mudou nem como voltar."""
+        """A tela precisa mostrar "padrão 52" ao lado do 60 gravado, senão ninguém
+        descobre o que a configuração mudou nem como voltar. Régua de 08/12/2026
+        (H56/H64): o padrão da Reposição do Atacado passou de 45 a 52 (ciclo 42 + 10)."""
         tabelas = {
             "followup_joao_cadencia": [_cad(REPOSICAO_ATACADO, "reposicao",
                                             gatilho_dias=60)],
@@ -470,7 +471,7 @@ class TestGetJoao:
         with _banco(tabelas):
             payload = client.get(GET_URL).json()
         c = _cadencia(_funil(payload, REPOSICAO_ATACADO), "reposicao")
-        assert c["gatilho_dias_codigo"] == 45
+        assert c["gatilho_dias_codigo"] == 52
         assert c["toques"][0]["dias_codigo"] == 0
 
     def test_diz_quais_toques_estao_sem_template(self):
@@ -549,14 +550,15 @@ class TestGetJoao:
         """A migration roda À MÃO: em produção o endpoint vai encontrar as tabelas
         INEXISTENTES (PGRST205) até alguém aplicá-la. Cair no código é o certo;
         devolver 500 deixaria a aba Follow-up inteira — inclusive a da ValerIA —
-        vazia por causa de uma tabela que ainda não existe."""
+        vazia por causa de uma tabela que ainda não existe. Régua de 08/12/2026
+        (H56/H64): o gatilho do código da Reposição do Atacado é 52 (ciclo 42 + 10)."""
         erro = Exception("PGRST205: Could not find the table 'followup_joao_toque'")
         with _banco(erros={"followup_joao_cadencia": erro, "followup_joao_toque": erro}):
             r = client.get(GET_URL)
         assert r.status_code == 200, r.text
         payload = r.json()
         c = _cadencia(_funil(payload, REPOSICAO_ATACADO), "reposicao")
-        assert c["gatilho_dias"] == 45
+        assert c["gatilho_dias"] == 52
         assert c["ativa"] is False
         assert payload["touches"] == build_cadence_definition()["touches"]
 
@@ -787,13 +789,23 @@ class TestPutGravacao:
         assert t1["dias"] == 0          # o valor do código voltou a valer
 
     def test_grava_o_prazo_do_gatilho(self):
+        """Régua de 08/12/2026 (H56/H64): a gravação do gatilho é provada na prospecção
+        (`atacado`/`novo`). Na Reposição do Atacado os dias são os do ciclo de cada
+        cliente: o PUT recusa o número e não escreve nada."""
+        with _banco() as b:
+            r = client.put(PUT_URL, json={"funil": ATACADO,
+                                          "cadencia": "novo", "gatilho_dias": 5})
+        assert r.status_code == 200, r.text
+        assert b.escritas_em("followup_joao_cadencia") == [
+            {"funil": ATACADO, "cadencia": "novo", "gatilho_dias": 5}]
+        assert r.json()["gatilho_dias"] == 5
+
         with _banco() as b:
             r = client.put(PUT_URL, json={"funil": REPOSICAO_ATACADO,
                                           "cadencia": "reposicao", "gatilho_dias": 60})
-        assert r.status_code == 200, r.text
-        assert b.escritas_em("followup_joao_cadencia") == [
-            {"funil": REPOSICAO_ATACADO, "cadencia": "reposicao", "gatilho_dias": 60}]
-        assert r.json()["gatilho_dias"] == 60
+        assert r.status_code == 400, r.text
+        assert [p["codigo"] for p in r.json()["detail"]["problemas"]] == ["regua_por_ciclo"]
+        assert b.escritas == []
 
     def test_o_upsert_usa_a_chave_primaria_das_tabelas(self):
         """`on_conflict` errado transforma edição em linha duplicada — e a segunda
@@ -1656,11 +1668,14 @@ class TestEtapasVivasEToqueQueMove:
 
     def test_o_PUT_devolve_a_cadencia_com_os_dois_campos_novos(self):
         """GET e PUT devolvem a MESMA forma — a tela consome os dois com um tipo só,
-        e um campo faltando no PUT apagaria a jornada do cabeçalho depois de salvar."""
+        e um campo faltando no PUT apagaria a jornada do cabeçalho depois de salvar.
+        Régua de 08/12/2026 (H56/H64): a Reposição do Atacado não aceita mais gatilho
+        gravado (os dias são os do ciclo); o PUT de template, que ela aceita, é o que
+        devolve a cadência aqui."""
         with _banco():
             r = client.put(PUT_URL, json={"funil": REPOSICAO_ATACADO,
                                           "cadencia": "reposicao",
-                                          "gatilho_dias": 50})
+                                          "toques": {"1": {"template_name": "joao_reposicao_45"}}})
         assert r.status_code == 200, r.text
         corpo = r.json()
         assert corpo["etapas_vivas_rotulos"] == ["Cliente Ativo", "Já chamado"]

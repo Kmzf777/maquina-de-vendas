@@ -3,6 +3,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 from app.follow_up import scheduler as S
+from app.follow_up.cadence_joao import PIPELINE_REPOSICAO_PRIVATE_LABEL
 from tests import test_scheduler_joao_2026_09_18 as T
 
 NOW = T.NOW
@@ -76,8 +77,70 @@ def _job_kit():
         "template_name": "joao_kit_serviu", "matricula_em": _iso(7)})
 
 
+class _TabelaFixa:
+    """Tabela só-leitura que devolve sempre as mesmas linhas, com qualquer filtro."""
+
+    def __init__(self, linhas):
+        self.linhas = linhas
+
+    def select(self, *a, **k):
+        return self
+
+    def eq(self, *a):
+        return self
+
+    def in_(self, *a):
+        return self
+
+    def limit(self, *a):
+        return self
+
+    def order(self, *a, **k):
+        return self
+
+    def execute(self):
+        return SimpleNamespace(data=[dict(l) for l in self.linhas])
+
+
+class _TabelaDeals(T._FakeTable):
+    """`deals` do dublê, mais a busca do card no funil de Reposição Private Label."""
+
+    def __init__(self, db, nome, cards_pl):
+        super().__init__(db, nome)
+        self.cards_pl = cards_pl
+
+    def execute(self):
+        if self.op == "select" and self.filtros.get("pipeline_id") == PIPELINE_REPOSICAO_PRIVATE_LABEL:
+            return SimpleNamespace(data=[dict(c) for c in self.cards_pl])
+        return super().execute()
+
+
+class _ComGrupoDoAlerta(_ComVendas):
+    """Régua de 08/12/2026 (H56/H64): no envio da reposição, depois de "venda depois da
+    matrícula", o código relê o grupo do alerta — `leads` (segmento), `deals` (card no funil
+    de Reposição Private Label) e `sale_items` (Praça da Moça). Aqui com dados NEUTROS:
+    segmento atacado, nenhum card de private label, itens sem Praça da Moça."""
+
+    def __init__(self, *a, segmento="atacado", cards_pl=(), itens=None, **k):
+        super().__init__(*a, **k)
+        self.segmento, self.cards_pl = segmento, list(cards_pl)
+        self.itens = itens if itens is not None else [
+            {"sale_id": v["id"], "descricao": "Clássico 500g"} for v in self.vendas]
+        self.lidas: list[str] = []
+
+    def table(self, nome):
+        self.lidas.append(nome)
+        if nome == "leads":
+            return _TabelaFixa([{"id": "lead-1", "segmento": self.segmento}])
+        if nome == "sale_items":
+            return _TabelaFixa(self.itens)
+        if nome == "deals":
+            return _TabelaDeals(self, nome, self.cards_pl)
+        return super().table(nome)
+
+
 def _db_reposicao(vendas):
-    return _ComVendas(
+    return _ComGrupoDoAlerta(
         deals={"deal-1": {"id": "deal-1", "pipeline_id": S.PIPELINE_JOAO_REPOSICAO_ATACADO,
                           "stage_id": T.ETAPA_JA_CHAMADO_REPOSICAO,
                           "created_at": _iso(200)}},
@@ -141,14 +204,19 @@ def test_reposicao_cancela_se_o_cliente_pediu_de_novo_depois_da_matricula():
 
 
 def test_reposicao_sem_pedido_novo_sai():
-    """O pedido que DISPAROU a régua (anterior à matrícula) não a encerra."""
-    calls = T._run_handler(_job_reposicao(), sb=_db_reposicao([_venda(75, id="antigo")]))
+    """O pedido que DISPAROU a régua (anterior à matrícula) não a encerra. Régua de 08/12/2026
+    (H56/H64): o envio também relê o grupo do alerta; com cliente de atacado neutro, sai."""
+    sb = _db_reposicao([_venda(75, id="antigo")])
+    calls = T._run_handler(_job_reposicao(), sb=sb)
     calls["meta"].send_template.assert_awaited_once()
     assert calls["meta"].send_template.await_args.args[1] == "joao_reposicao_75"
     calls["cancel"].assert_not_called()
+    assert {"leads", "sale_items"} <= set(sb.lidas)
 
 
 def test_reposicao_com_pedido_novo_cancelado_sai():
-    calls = T._run_handler(_job_reposicao(), sb=_db_reposicao(
-        [_venda(75, id="antigo"), _venda(1, id="novo", status="cancelada")]))
+    """Régua de 08/12/2026 (H56/H64): o grupo do alerta é relido com dados neutros."""
+    sb = _db_reposicao([_venda(75, id="antigo"), _venda(1, id="novo", status="cancelada")])
+    calls = T._run_handler(_job_reposicao(), sb=sb)
     calls["meta"].send_template.assert_awaited_once()
+    assert {"leads", "sale_items"} <= set(sb.lidas)
