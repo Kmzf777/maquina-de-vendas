@@ -196,7 +196,9 @@ def test_dois_cards_da_mesma_pessoa_na_mesma_passagem_geram_uma_regua_so():
     ]
     with (
         patch("app.follow_up.service._jobs_joao_dos_leads", return_value=[]),
-        patch("app.follow_up.service._vendas_dos_leads", return_value={"lead-1": [_venda(50)]}),
+        # 1 pedido há 52 dias: ciclo do atacado (42) + 10 = 1º toque hoje (H56/H64, 08/12/2026).
+        patch("app.follow_up.service._vendas_dos_leads", return_value={"lead-1": [_venda(52)]}),
+        patch("app.follow_up.service._grupo_do_alerta", return_value={}),
         patch("app.leads.service.is_lead_blacklisted", return_value=False),
         patch("app.follow_up.service.get_or_create_conversation", return_value={"id": "conv-1"}),
         patch("app.follow_up.service.carregar_janela_do_joao", return_value=svc.JANELA_PADRAO),
