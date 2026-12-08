@@ -1535,3 +1535,34 @@ describe("DefinitionStrip — fila com teto e chaves da cadência nova (S3b)", (
     expect((screen.getByLabelText(TETO) as HTMLInputElement).value).toBe("100");
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// S3b (08/12/2026, H56/H64): a reposição do atacado é pelo CICLO de cada cliente. Os dias
+// editáveis não valem mais para ela: a tela mostra "pelo ciclo do cliente" no lugar deles.
+// ═══════════════════════════════════════════════════════════════════════════════
+describe("DefinitionStrip — reposição pelo ciclo do cliente (H56/H64)", () => {
+  function defComReguaPorCiclo() {
+    const def = definicao();
+    const repo = (def.joao.funis as { codigo: string; cadencias: Record<string, unknown>[] }[])
+      .find((f) => f.codigo === "reposicao_atacado")!;
+    repo.cadencias[0] = { ...repo.cadencias[0], regua_por_ciclo: true };
+    return def;
+  }
+
+  it("mostra a regra do ciclo e não os campos de dias", async () => {
+    await abrirJoao(defComReguaPorCiclo());
+    fireEvent.click(screen.getByRole("button", { name: "João - Reposição Atacado" }));
+    await waitFor(() => expect(naTela()).toContain("pelo ciclo do cliente"));
+    expect(naTela()).toContain("ciclo do cliente + 10 dias");
+    expect(screen.queryByLabelText("Prazo do gatilho (dias)")).toBeNull();
+    expect(screen.queryByLabelText("Dias do toque 1")).toBeNull();
+    // o template de cada toque continua escolhível
+    expect(screen.getByLabelText("Template do toque 1")).toBeTruthy();
+  });
+
+  it("cadência que não é por ciclo continua com os campos de dias", async () => {
+    await abrirJoao(defComReguaPorCiclo());
+    expect(screen.getByLabelText("Prazo do gatilho (dias)")).toBeTruthy();
+    expect(screen.getByLabelText("Dias do toque 1")).toBeTruthy();
+  });
+});
