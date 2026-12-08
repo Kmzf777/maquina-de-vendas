@@ -4,7 +4,8 @@ Respostas do Rafael (07/12, H59/H60): por agora só o NPS da PRIMEIRA compra, qu
 de pós-venda e sai pela VALÉRIA (número dela), com dois NPS: atacado e private label, cada um
 com template, momento e pergunta de volta próprios. O private label passa ~10 dias úteis
 comprando e fazendo a embalagem antes de produzir, então 14 dias depois da venda não serve:
-45 dias é PROPOSTA, esperando o Rafael. O `nps_semestral` (do João) fica para depois.
+45 dias (H66, "9 A"). SEMPRE pelo número da Valéria (H65): o `nps_semestral` está no número do
+João e não serve; um semestral, quando vier, precisa de template próprio da Valéria.
 A nota é DIGITADA.
 
 Leitura da nota: conservadora de propósito. Só vira nota a mensagem que, tirada a cortesia
@@ -25,9 +26,10 @@ TEMPLATE_POR_SEGMENTO: dict[str, str] = {
     "atacado": "valeria_nps_atacado",
     "private_label": "valeria_nps_private_label",
 }
-# Dias depois da PRIMEIRA venda confirmada. private_label: proposta, espera o Rafael.
+TEMPLATES_VALERIA: tuple[str, ...] = tuple(TEMPLATE_POR_SEGMENTO.values())
+CANAL = "valeria"  # H65: "sempre pelo numero da VALERIA"
+# Dias depois da PRIMEIRA venda confirmada (H59, H66).
 DIAS_DEPOIS_DA_VENDA: dict[str, int] = {"atacado": 14, "private_label": 45}
-TEMPLATE_SEMESTRAL = "nps_semestral"  # do João; o semestral ficou para depois (4 C)
 TEMPLATE_KIT = "joao_kit_serviu"
 
 _NUMEROS_ESCRITOS: dict[str, int] = {

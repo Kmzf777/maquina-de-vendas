@@ -149,8 +149,8 @@ comment on function public.pesquisa_perda_publico(timestamptz) is
 -- ── Público do NPS pós-venda (H59/H60: só a 1ª compra, dois NPS, sai pela Valéria) ──────
 -- Primeira venda (não kit) do lead, pelo segmento do lead:
 --   atacado        14 a 30 dias depois da 1ª venda;
---   private_label  45 a 60 dias depois (embalagem ~10 dias úteis + produção + entrega;
---                  45 é PROPOSTA, espera o Rafael).
+--   private_label  45 a 60 dias depois (embalagem ~10 dias úteis + produção + entrega; H66).
+-- Sai sempre pelo número da Valéria (H65).
 -- Nunca recebeu NPS. Fora: sem telefone, opt-out, blacklist, número errado; kit comprado há
 -- menos de 30 dias; orçamento nos últimos 14 dias sem venda; mensagem automática nos últimos
 -- 7 dias; job de follow-up pendente; matrícula ativa; pesquisa de perda aberta.

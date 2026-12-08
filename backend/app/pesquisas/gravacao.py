@@ -26,7 +26,7 @@ TIPOS: tuple[str, ...] = ("perda", "nps", "nps_kit")
 STATUS: tuple[str, ...] = ("enviada", "respondida", "sem_resposta", "saiu")
 OCASIOES: tuple[str, ...] = ("piloto", "lote", "perdido", "pos_venda", "semestral", "pos_kit")
 # Por qual número a pesquisa sai: perda e kit pelo João; NPS pós-venda pela Valéria (H59).
-CANAL_POR_TIPO: dict[str, str] = {"perda": "joao", "nps": "valeria", "nps_kit": "joao"}
+CANAL_POR_TIPO: dict[str, str] = {"perda": "joao", "nps": nps.CANAL, "nps_kit": "joao"}
 
 NO_NOTA = "aguardando_nota"
 NO_COMENTARIO = "aguardando_comentario"
@@ -67,6 +67,10 @@ def abrir(lead_id: str, tipo: str, *, template: str, ocasiao: str, deal_id: str 
         return None
     if tipo == "nps" and segmento not in nps.SEGMENTOS:
         logger.error("pesquisas.abrir: NPS sem segmento válido (%r), lead %s", segmento, lead_id)
+        return None
+    if tipo == "nps" and template != nps.TEMPLATE_POR_SEGMENTO[segmento]:
+        # H65: NPS só sai pelo número da Valéria, com o template do segmento.
+        logger.error("pesquisas.abrir: NPS %s com template %r, lead %s", segmento, template, lead_id)
         return None
     agora = _agora(agora)
     try:

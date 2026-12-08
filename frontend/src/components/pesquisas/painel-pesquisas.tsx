@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PERIODOS, type Periodo, type Pesquisas } from "@/lib/pesquisas-leitura";
-import { AvisoPoucas, Barras, cartao, Lista, Numero, pct, titulo, Vazio } from "@/components/pesquisas/partes";
+import { cartao, Numero, titulo, Vazio } from "@/components/pesquisas/partes";
+import { PerdaResumo } from "@/components/pesquisas/perda-resumo";
 
 /**
  * Painel "Pesquisas" (S17, 07/12/2026): pesquisa de perda e kit, para o João e o Rafael.
- * O NPS fica na aba NPS do Relatório Campanhas (/trafego), por decisão do Rafael (H57).
+ * O NPS fica na aba NPS do Relatório Campanhas (/trafego) (H57); a perda aparece aqui e lá (H67).
  * Só leitura. Desenho: Canastra-Content-Creator/relatorios/crm-investigacao-2026-11-30/S17-desenho-perda-nps.md.
  */
 
@@ -14,44 +15,7 @@ export function PainelPesquisasConteudo({ dados }: { dados: Pesquisas }) {
   const { perda, kit } = dados;
   return (
     <div className="flex flex-col gap-4">
-      <section aria-label="Pesquisa de perda" className={cartao}>
-        <h2 className={titulo}>Pesquisa de perda</h2>
-        {perda.enviadas === 0 ? (
-          <Vazio />
-        ) : (
-          <>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-              <Numero rotulo="enviadas" valor={perda.enviadas} />
-              <Numero rotulo="respondidas" valor={perda.respondidas} />
-              <Numero rotulo="taxa de resposta" valor={pct(perda.taxa_resposta)} />
-              <Numero rotulo="pediram para sair" valor={perda.sairam} />
-              <Numero rotulo="sem resposta (7 dias)" valor={perda.sem_resposta} />
-            </div>
-            {perda.saida_alta && (
-              <p className="mt-3 text-[13px] px-2 py-1.5 rounded-[4px] bg-[#fdecec] text-[#c41c1c]">
-                Saída acima de 2% dos enviados ({pct(perda.taxa_saida)}): sinal de parar a pesquisa.
-              </p>
-            )}
-            {perda.motivos.length > 0 && (
-              <div className="mt-4">
-                <h3 className="text-[13px] text-[#111111] mb-2">Motivos</h3>
-                <Barras itens={perda.motivos.map((m) => ({ chave: m.code, rotulo: m.label, n: m.n }))} />
-              </div>
-            )}
-            {perda.concorrentes.length > 0 && (
-              <p className="mt-3 text-[13px] text-[#313130]">
-                Marcas citadas: {perda.concorrentes.map((c) => `${c.nome} (${c.n})`).join(", ")}
-              </p>
-            )}
-            {perda.poucas && <AvisoPoucas />}
-          </>
-        )}
-      </section>
-
-      <section aria-label="Quem chamar" className={`${cartao} grid gap-4 md:grid-cols-2`}>
-        <Lista nome="Querem comprar" itens={perda.querem_comprar} vazio="Ninguém por enquanto." />
-        <Lista nome="Recontato automático (joao_recontato)" itens={perda.chamar_em} vazio="Nenhuma data pedida." />
-      </section>
+      <PerdaResumo perda={perda} comListas />
 
       <section aria-label="Kit Degustação" className={cartao}>
         <h2 className={titulo}>Kit Degustação: o café serviu?</h2>
