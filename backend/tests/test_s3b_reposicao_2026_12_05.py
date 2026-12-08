@@ -28,10 +28,13 @@ def _motivo(vendas):
 
 # ── a régua ──────────────────────────────────────────────────────────────────────
 
-def test_toques_aos_45_75_e_105_dias_do_ultimo_pedido():
+def test_toques_pelo_ciclo_do_cliente():
+    """H56/H64 (08/12/2026): sai o 45/75/105 fixo. O declarado é o do cliente de 1 pedido (ciclo
+    do atacado 42): 52, 82 e 112. O de cada cliente vem do ciclo dele — ver
+    `test_s3b_reposicao_ciclo_2026_12_08.py`."""
     cadencia = cj.cadencia_do_funil("reposicao_atacado", "reposicao")
-    assert cadencia.gatilho_dias == 45
-    assert [cadencia.gatilho_dias + t.offset.days for t in cadencia.touches] == [45, 75, 105]
+    assert cadencia.regua_por_ciclo is True
+    assert [cadencia.gatilho_dias + t.offset.days for t in cadencia.touches] == [52, 82, 112]
     assert [t.template_name for t in cadencia.touches] == [
         "joao_reposicao_45", "joao_reposicao_75", "joao_reposicao_105"]
 
@@ -58,16 +61,18 @@ def test_primeiro_toque_ainda_move_para_ja_chamado_e_o_fim_e_em_atencao():
 
 # ── quem entra ───────────────────────────────────────────────────────────────────
 
-def test_um_pedido_ha_45_dias_entra():
-    assert _motivo([_venda(45)]) is None
+def test_um_pedido_ha_52_dias_entra():
+    """1 pedido: ciclo do atacado (42) + 10 = dia 52 (H56/H64)."""
+    assert _motivo([_venda(52)]) is None
 
 
 def test_dois_pedidos_e_o_ultimo_ha_60_dias_entra():
-    assert _motivo([_venda(200), _venda(60)]) is None
+    """2 pedidos com 40 dias entre eles: ciclo 40, 1º toque no dia 50."""
+    assert _motivo([_venda(100), _venda(60)]) is None
 
 
-def test_pedido_ha_44_dias_ainda_nao():
-    assert _motivo([_venda(44)]) == "pedido_recente"
+def test_pedido_ha_51_dias_ainda_nao():
+    assert _motivo([_venda(51)]) == "pedido_recente"
 
 
 def test_tres_pedidos_e_recorrente_e_vai_para_o_alerta_de_ciclo():
@@ -75,18 +80,19 @@ def test_tres_pedidos_e_recorrente_e_vai_para_o_alerta_de_ciclo():
 
 
 def test_kit_nao_conta_como_pedido():
-    assert _motivo([_venda(300), _venda(150, kit=True), _venda(50)]) is None
+    assert _motivo([_venda(110), _venda(80, kit=True), _venda(60)]) is None
     assert _motivo([_venda(50, kit=True)]) == "sem_pedido"
 
 
 def test_venda_cancelada_nao_conta():
-    assert _motivo([_venda(300), _venda(150, status="cancelada"), _venda(100, status="Cancelado"),
-                    _venda(50)]) is None
+    assert _motivo([_venda(110), _venda(90, status="cancelada"), _venda(80, status="Cancelado"),
+                    _venda(60)]) is None
 
 
-def test_ultimo_pedido_ha_mais_de_105_dias_e_inativo_e_fica_para_a_retomada():
-    assert _motivo([_venda(106)]) == svc.MOTIVO_INATIVO
-    assert _motivo([_venda(105)]) is None
+def test_parado_passou_de_3_ciclos_e_fica_para_a_retomada():
+    """1 pedido: ciclo 42, corte em 3 ciclos = 126 dias (o mesmo "parado" do alerta)."""
+    assert _motivo([_venda(127)]) == svc.MOTIVO_INATIVO
+    assert _motivo([_venda(126)]) is None
 
 
 def test_sem_ler_as_vendas_ninguem_entra():
