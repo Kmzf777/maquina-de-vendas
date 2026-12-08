@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 function escolherMotivo() {
-  fireEvent.change(screen.getByLabelText(/Motivo/), { target: { value: "sem_resposta" } });
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "sem_resposta" } });
 }
 
 describe("MarcarPerdido", () => {
