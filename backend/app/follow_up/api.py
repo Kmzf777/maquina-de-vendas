@@ -391,6 +391,9 @@ def _cadencia_payload(funil_codigo: str, cadencia: cj.Cadencia, por_cadencia: di
         "resposta_encerra": True,
         # Texto da decisão que impede esta cadência de ser ligada (A4), ou None.
         "bloqueio": cadencia.bloqueio,
+        # H56/H64 (08/12/2026): os dias desta cadência são os do ciclo de cada cliente; a
+        # tela mostra a regra no lugar dos campos de dias, e o PUT não grava dias para ela.
+        "regua_por_ciclo": bool(getattr(cadencia, "regua_por_ciclo", False)),
         "ativa": cadencia.ativa if ativa is None else bool(ativa),
         "repete_ultimo": cadencia.repete_ultimo,
         # Só a metade que NÃO depende da Meta: "todo toque tem NOME de template". O
@@ -777,6 +780,32 @@ async def _put_ajustes_globais(corpo: Mapping[str, Any]) -> dict:
     return _ajustes_payload()
 
 
+def _problemas_da_regua_por_ciclo(funil_codigo: str, codigo: str,
+                                  corpo: Mapping[str, Any]) -> list[Problema]:
+    """Gatilho ou dias pedidos para uma cadência cujos dias são os do ciclo do cliente.
+
+    `null` (voltar ao padrão) é aceito: não grava número nenhum. Template e liga/desliga
+    seguem livres.
+    """
+    declarada = cj.cadencia_do_funil(funil_codigo, codigo)
+    if declarada is None or not getattr(declarada, "regua_por_ciclo", False):
+        return []
+    texto = ("Os dias desta cadência são os do ciclo de cada cliente (ciclo + 10 dias do "
+             "último pedido, depois de 30 em 30): não há número para gravar aqui.")
+    problemas: list[Problema] = []
+    if corpo.get("gatilho_dias") is not None:
+        problemas.append(Problema("regua_por_ciclo", texto, cadencia=codigo, funil=funil_codigo))
+    for chave, valor in (corpo.get("toques") or {}).items():
+        if isinstance(valor, Mapping) and valor.get("dias") is not None:
+            try:
+                sequence = int(chave)
+            except (TypeError, ValueError):
+                sequence = None
+            problemas.append(Problema("regua_por_ciclo", texto, cadencia=codigo,
+                                      funil=funil_codigo, sequence=sequence))
+    return problemas
+
+
 @router.put("/joao")
 async def put_joao_definition(request: Request) -> dict:
     """Grava a sobreposição de UM par (funil, cadência) do João e devolve ele já
@@ -913,6 +942,8 @@ async def put_joao_definition(request: Request) -> dict:
                 f"{gatilho_dias!r}).",
                 cadencia=codigo, funil=funil_codigo,
             ))
+
+    problemas.extend(_problemas_da_regua_por_ciclo(funil_codigo, codigo, corpo))
 
     grava_ativa = "ativa" in corpo
     ativa = corpo.get("ativa")

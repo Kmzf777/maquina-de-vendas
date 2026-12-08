@@ -173,6 +173,9 @@ type JoaoCadenciaDoFunil = {
   /** S3b (05/12/2026): qualquer resposta do lead ENCERRA a sequência. Backend antigo
    * não manda o campo e a frase segue a de `adiamento_resposta_dias`. */
   resposta_encerra?: boolean;
+  /** S3b (08/12/2026, H56/H64): os dias são os do ciclo de cada cliente. A tela mostra a
+   * regra no lugar dos campos de dias (o backend recusa gravá-los). */
+  regua_por_ciclo?: boolean;
   /** A decisão que impede esta cadência de ser ligada (A4), ou null. */
   bloqueio?: string | null;
   /** As etapas em que a esteira SEGUE VIVA, em rótulo (spec 2026-09-26 §2.1). Uma só
@@ -990,8 +993,14 @@ function JoaoEditor({
             <div>
               <h4 className="text-[15px] font-medium text-[#111111]">{cadencia.rotulo}</h4>
               <p className="text-[12px] text-[#7b7b78] mt-0.5">
-                Dispara com o card parado {gatilhoEfetivo ?? cadencia.gatilho_dias_codigo} dia(s)
-                na etapa {cadencia.gatilho_stage_rotulo}
+                {cadencia.regua_por_ciclo ? (
+                  <>Dispara pelo ciclo do cliente, com o card na etapa {cadencia.gatilho_stage_rotulo}</>
+                ) : (
+                  <>
+                    Dispara com o card parado {gatilhoEfetivo ?? cadencia.gatilho_dias_codigo} dia(s)
+                    na etapa {cadencia.gatilho_stage_rotulo}
+                  </>
+                )}
                 {fraseDoSilencio(cadencia)}
                 {cadencia.repete_ultimo && " · o último toque se repete até o lead pedir para parar"}
                 {/* O destino final só entra AQUI quando não há jornada: com um move no
@@ -1034,6 +1043,13 @@ function JoaoEditor({
             </label>
           </div>
 
+          {cadencia.regua_por_ciclo ? (
+            <p className="text-[12px] text-[#111111] mt-3">
+              Dias pelo ciclo do cliente: 1º toque no ciclo do cliente + 10 dias depois do
+              último pedido, os seguintes 30 e 60 dias depois do 1º. Sem ciclo próprio (1
+              pedido), vale o ciclo do atacado. Nenhum toque depois de 3 ciclos ou 180 dias.
+            </p>
+          ) : (
           <div className="flex items-center gap-2 mt-3">
             <span className={ROTULO_CAMPO}>Prazo do gatilho (dias)</span>
             <input
@@ -1049,6 +1065,7 @@ function JoaoEditor({
               padrão {cadencia.gatilho_dias_codigo} · vazio volta ao padrão
             </span>
           </div>
+          )}
 
           <div className="border-t border-[#f0ede8] mt-4 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1068,6 +1085,7 @@ function JoaoEditor({
                     <span className="text-[12px] font-medium text-[#111111] w-[28px]">
                       T{t.sequence}
                     </span>
+                    {cadencia.regua_por_ciclo ? null : (<>
                     <input
                       type="number"
                       min={0}
@@ -1080,6 +1098,7 @@ function JoaoEditor({
                       className={`${CAMPO} w-[74px]`}
                     />
                     <span className="text-[11px] text-[#7b7b78]">dias · padrão {t.dias_codigo}</span>
+                    </>)}
                     {templates === null ? (
                       <span className="text-[12px] text-[#7b7b78]">carregando templates…</span>
                     ) : (
