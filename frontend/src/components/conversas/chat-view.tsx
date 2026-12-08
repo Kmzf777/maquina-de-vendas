@@ -14,6 +14,9 @@ import { QuickRepliesModal } from "@/components/config/quick-replies-modal";
 import { getSlashQuery, applyQuickReply, filterQuickReplies } from "@/lib/quick-replies";
 import { resolveLeadVariables } from "@/lib/lead-variables";
 import { previewText } from "@/lib/message-preview";
+import { codigoDoErroMeta, tipoDaMensagem, type TipoEnvio } from "@/lib/erro-envio";
+import { limparFalhasDaConversa, registrarFalhaLocal } from "@/lib/erro-envio-local";
+import { primeiroNome } from "@/lib/repasse-popup";
 
 export interface SiblingConversationSummary {
   id: string;
@@ -279,6 +282,22 @@ export function ChatView({ conversation, tags, aiEnabled, togglingAi, onToggleAi
     }
   }
 
+  // H83: envio recusado na hora (rota do CRM ou sem rede) vai para o pop-up global de envio
+  // com erro, que aparece mesmo se o vendedor já trocou de conversa. Destino capturado no
+  // render do envio, como o rascunho.
+  function registrarFalhaDeEnvio(tipo: TipoEnvio, falha: { http?: number; erro?: string | null; rede?: boolean }) {
+    registrarFalhaLocal({
+      conversation_id: conversation.id,
+      lead_id: lead?.id ?? "",
+      primeiro_nome: primeiroNome(lead?.name),
+      tipo,
+      codigo: codigoDoErroMeta(falha.erro),
+      http: falha.http ?? null,
+      texto_servidor: falha.erro ?? null,
+      rede: falha.rede ?? false,
+    });
+  }
+
   async function handleSend() {
     // Trava explícita de destino: só envia o rascunho desta conversa. `text` já
     // nasce vazio quando o dono é outro, mas a condição fica escrita aqui para que
@@ -330,12 +349,16 @@ export function ChatView({ conversation, tags, aiEnabled, togglingAi, onToggleAi
       });
       if (!res.ok) {
         setText(content);
+        const data = await res.json().catch(() => ({}));
+        registrarFalhaDeEnvio("texto", { http: res.status, erro: (data as { error?: string })?.error ?? null });
       } else {
+        limparFalhasDaConversa(conversation.id);
         refetch().catch(() => {});
       }
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
         setText(content);
+        registrarFalhaDeEnvio("texto", { rede: true });
       }
     } finally {
       setOptimisticMessages((prev) => prev.filter((m) => m.id !== tempMsg.id));
@@ -494,15 +517,16 @@ export function ChatView({ conversation, tags, aiEnabled, togglingAi, onToggleAi
           })
             .then(async (res) => {
               if (!res.ok) {
-                const data = await res.json().catch(() => ({ error: 'Falha ao enviar' }));
-                alert(data.error || 'Falha ao enviar');
+                const data = await res.json().catch(() => ({}));
+                registrarFalhaDeEnvio('audio', { http: res.status, erro: (data as { error?: string })?.error ?? null });
               } else {
+                limparFalhasDaConversa(conversation.id);
                 refetch().catch(() => {});
               }
             })
             .catch((err) => {
               if (!(err instanceof Error && err.name === 'AbortError')) {
-                alert('Falha ao enviar áudio');
+                registrarFalhaDeEnvio('audio', { rede: true });
               }
             })
             .finally(() => {
@@ -617,14 +641,15 @@ export function ChatView({ conversation, tags, aiEnabled, togglingAi, onToggleAi
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({ error: 'Falha ao enviar' }));
-        alert(data.error || 'Falha ao enviar');
+        const data = await res.json().catch(() => ({}));
+        registrarFalhaDeEnvio(tipoDaMensagem(typeToSend, null), { http: res.status, erro: (data as { error?: string })?.error ?? null });
       } else {
+        limparFalhasDaConversa(conversation.id);
         refetch().catch(() => {});
       }
     } catch (err) {
       if (!(err instanceof Error && err.name === 'AbortError')) {
-        alert('Falha ao enviar mídia');
+        registrarFalhaDeEnvio(tipoDaMensagem(typeToSend, null), { rede: true });
       }
     } finally {
       setOptimisticMessages(prev => prev.filter(m => m.id !== tempMsg.id));
