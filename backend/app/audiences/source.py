@@ -33,6 +33,12 @@ class Store:
             data = json.loads(data)
         return [Fatos.from_row(r) for r in (data or [])]
 
+    # ---- lead bom (S5, H77) ----
+    def leads_lead_bom(self) -> list[dict]:
+        return paginar(lambda: (self.sb.table("leads")
+                                .select("id,name,phone,email,segmento,lead_bom,municipio,uf,cep")
+                                .eq("lead_bom", True).order("id")))
+
     # ---- detalhes do Bling ----
     def detalhes(self, chaves: list[tuple[str, int]]) -> dict[tuple[str, int], tuple[Detalhe, datetime]]:
         por_conta: dict[str, list[int]] = {}

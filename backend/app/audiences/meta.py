@@ -96,9 +96,11 @@ def _enviar(method: str, audience_id: str, schema: list[str], rows: list[list], 
     }
 
 
-def add_users(audience_id: str, rows: list[list], *,
+def add_users(audience_id: str, rows: list[list], *, schema: list[str] | None = None,
               transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
-    return _enviar("POST", audience_id, SCHEMA, rows, transport=transport)
+    """`schema` padrão = com `LOOKALIKE_VALUE` (público por valor). Público comum (o de "lead
+    bom", S5) manda `SCHEMA_ID` e linhas sem o valor."""
+    return _enviar("POST", audience_id, schema or SCHEMA, rows, transport=transport)
 
 
 def remove_users(audience_id: str, identidades: list[list], *,

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from app.audiences import bling_details, diff, google, meta, segment
+from app.audiences import bling_details, diff, google, lead_bom, meta, segment
 from app.audiences.types import AUDIENCES, Audience, Pessoa
 
 logger = logging.getLogger(__name__)
@@ -183,8 +183,17 @@ async def _executar(run_id: str, *, trigger, dry_run, store, agora, meta_mod, go
                                 ("pessoas", "com_celular", "com_email", "linhas_enviadas",
                                  "removidos", "erro")}
 
+    # Públicos de "lead bom" (S5, H77): só com o ID do público no .env; falha aqui não volta.
+    try:
+        resumo_lb, por_lb = await lead_bom.sincronizar(run_id=run_id, trigger=trigger, dry_run=dry_run,
+                                                       store=store, meta_mod=meta_mod)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("audiences: lead bom: %s", exc, exc_info=True)
+        resumo_lb, por_lb = {"erro": (str(exc) or type(exc).__name__)[:_ERRO_MAX]}, {}
+    por_publico.update(por_lb)
+
     resumo = {"run_id": run_id, "trigger": trigger, "dry_run": dry_run,
-              "contagem": contagem, "por_publico": por_publico}
+              "contagem": contagem, "por_publico": por_publico, "lead_bom": resumo_lb}
     logger.info("audiences: rodada %s concluída: %s", run_id, resumo)
     return resumo
 
