@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buscarPesquisas, diasDoPeriodo } from "@/lib/pesquisas-leitura";
+import { buscarPesquisas, diasDaTelaDeTrafego, diasDoPeriodo } from "@/lib/pesquisas-leitura";
 
 /**
  * Leitura do painel no servidor (S17). O que importa provar: o vendedor só vê as linhas dele
@@ -47,6 +47,15 @@ describe("diasDoPeriodo", () => {
     expect(diasDoPeriodo("180")).toBe(180);
     expect(diasDoPeriodo("7")).toBe(90);
     expect(diasDoPeriodo(null)).toBe(90);
+  });
+});
+
+describe("diasDaTelaDeTrafego", () => {
+  it("o período do /trafego vira um dos três das pesquisas, sem encolher a janela", () => {
+    expect(diasDaTelaDeTrafego("7d")).toBe(30);
+    expect(diasDaTelaDeTrafego("30d")).toBe(30);
+    expect(diasDaTelaDeTrafego("90d")).toBe(90);
+    expect(diasDaTelaDeTrafego("")).toBe(90); // por mês ou personalizado: 90
   });
 });
 
