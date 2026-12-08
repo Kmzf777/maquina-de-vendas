@@ -47,17 +47,23 @@ function normalizar(l: LinhaCiclo): LinhaCiclo {
   };
 }
 
+/** Admin, ou vendedor ativo que atende no CRM. Vale para ler e para os botões. */
+export async function podeUsarAlertaCiclo(
+  sb: SupabaseClient, { userId, admin }: { userId: string; admin: boolean },
+): Promise<boolean> {
+  if (admin) return true;
+  const vendedores = await linhas<{ id: string; ativo: boolean | null; atende_no_crm: boolean | null }>(
+    sb.from("vendedores").select("id, ativo, atende_no_crm"),
+  );
+  const eu = vendedores.find((v) => v.id === userId);
+  return Boolean(eu && eu.ativo !== false && eu.atende_no_crm !== false);
+}
+
 export async function buscarAlertasDeCiclo(
   sb: SupabaseClient,
   { userId, admin, agora }: { userId: string; admin: boolean; agora: Date },
 ): Promise<AlertasDeCiclo> {
-  if (!admin) {
-    const vendedores = await linhas<{ id: string; ativo: boolean | null; atende_no_crm: boolean | null }>(
-      sb.from("vendedores").select("id, ativo, atende_no_crm"),
-    );
-    const eu = vendedores.find((v) => v.id === userId);
-    if (!eu || eu.ativo === false || eu.atende_no_crm === false) throw new SemPermissaoAlertaCiclo();
-  }
+  if (!(await podeUsarAlertaCiclo(sb, { userId, admin }))) throw new SemPermissaoAlertaCiclo();
 
   const cruas = await linhas<LinhaCiclo>(sb.rpc("alerta_de_ciclo_fatos"));
   const { itens, ...resto } = montarAlertas(cruas.map(normalizar), agora);

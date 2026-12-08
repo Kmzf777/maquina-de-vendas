@@ -2,6 +2,7 @@ import type { Deal } from "@/lib/types";
 import { PIPELINE_DEGUSTACAO, ROTULO_SEGMENTO_A_DEFINIR } from "@/lib/degustacao";
 import { motivoDoCard, nomeDoCard, resumoDoRepasse, segmentoDoCard } from "@/lib/card-do-funil";
 import { nomeDoVendedor, useVendedores } from "@/components/vendedor-select";
+import { SeloCiclo } from "@/components/alerta-ciclo/selo-ciclo";
 
 function formatCurrency(value: number): string {
   if (value === 0) return "";
@@ -95,6 +96,7 @@ export function DealCard({ deal, onClick, selectable = false, selected = false }
             {rotuloADefinir}
           </span>
         )}
+        <SeloCiclo leadId={deal.lead_id} />
         {days > 0 && (
           <span className={`text-[9px] px-2 py-0.5 rounded-[4px] ${days > 7 ? "bg-[#fee2e2] text-[#991b1b]" : "bg-[#faf9f6] text-[#7b7b78] border border-[#dedbd6]"}`}>
             {days}d

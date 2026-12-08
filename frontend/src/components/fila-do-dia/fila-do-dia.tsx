@@ -7,6 +7,7 @@ import type { FilaDoDia as Fila } from "@/lib/fila-do-dia-leitura";
 import { rotuloSegmento } from "@/lib/repasse-popup";
 import { linhaDoMotivo, telefoneLegivel, telefoneParaDiscar } from "@/components/fila-do-dia/texto";
 import { useFilaDoDia } from "@/components/fila-do-dia/use-fila-do-dia";
+import { PassouDoCiclo } from "@/components/alerta-ciclo/passou-do-ciclo";
 
 /**
  * Fila do dia (decisões 28, 30, N53, H13): uma lista só, na ordem em que o vendedor deve atender.
@@ -166,12 +167,17 @@ export function FilaDoDia() {
   const [vendedor, setVendedor] = useState<string | null>(null);
   const { fila, carregando, erro } = useFilaDoDia(vendedor);
 
-  if (!fila) {
-    return (
-      <div className="px-4 md:px-8 py-10 text-[14px] text-[#7b7b78]" role="status">
-        {carregando ? "Carregando a fila..." : "Não consegui ler a fila agora. Tente recarregar a página."}
-      </div>
-    );
-  }
-  return <FilaDoDiaLista fila={fila} agora={new Date()} erro={erro} onTrocarVendedor={setVendedor} />;
+  // S16 (H63): o grupo "Passou do ciclo" vem no fim da fila, com leitura própria.
+  return (
+    <>
+      {fila ? (
+        <FilaDoDiaLista fila={fila} agora={new Date()} erro={erro} onTrocarVendedor={setVendedor} />
+      ) : (
+        <div className="px-4 md:px-8 py-10 text-[14px] text-[#7b7b78]" role="status">
+          {carregando ? "Carregando a fila..." : "Não consegui ler a fila agora. Tente recarregar a página."}
+        </div>
+      )}
+      <PassouDoCiclo />
+    </>
+  );
 }
