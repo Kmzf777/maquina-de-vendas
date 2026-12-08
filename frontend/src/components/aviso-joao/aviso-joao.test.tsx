@@ -120,6 +120,71 @@ describe("AvisoJoao", () => {
     window.history.pushState({}, "", "/");
   });
 
+  // H70 (pedido do João): depois de "Abrir a conversa", voltar reabre as perguntas na mesma.
+  async function abrirEChegarNaConversa() {
+    const r = render(<AvisoJoao />);
+    fireEvent.click(await screen.findByRole("button", { name: /abrir a conversa/i }));
+    expect(nav.push).toHaveBeenCalledWith("/conversas?lead_id=lead-1");
+    window.history.pushState({}, "", "/conversas?lead_id=lead-1");
+    nav.pathname = "/conversas";
+    r.rerender(<AvisoJoao />);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    return r;
+  }
+
+  it("H70: depois de 'Abrir a conversa', o voltar do navegador reabre a mesma pergunta", async () => {
+    const { rerender } = await abrirEChegarNaConversa();
+    window.history.pushState({}, "", "/dashboard");
+    nav.pathname = "/dashboard";
+    rerender(<AvisoJoao />);
+    await screen.findByRole("dialog", { name: /joão, leia/i });
+    expect(screen.getByTestId("nome-cliente").textContent).toBe("José");
+    window.history.pushState({}, "", "/");
+  });
+
+  it("H70: voltar para /conversas sem cliente aberto também reabre as perguntas", async () => {
+    const { rerender } = await abrirEChegarNaConversa();
+    window.history.pushState({}, "", "/conversas");
+    rerender(<AvisoJoao />);
+    await screen.findByRole("dialog", { name: /joão, leia/i });
+    window.history.pushState({}, "", "/");
+  });
+
+  it("H70: na conversa aberta pelo aviso, o botão 'Voltar às perguntas' reabre a mesma pergunta", async () => {
+    await abrirEChegarNaConversa();
+    fireEvent.click(screen.getByRole("button", { name: /voltar às perguntas/i }));
+    await screen.findByRole("dialog", { name: /joão, leia/i });
+    expect(screen.getByTestId("nome-cliente").textContent).toBe("José");
+    expect(localStorage.getItem(CHAVE_LICENCA)).toBeNull();
+    window.history.pushState({}, "", "/");
+  });
+
+  it("H70: 'Preciso atender um cliente' continua livre ao trocar de página (sem botão de voltar)", async () => {
+    const { rerender } = render(<AvisoJoao />);
+    fireEvent.click(await screen.findByRole("button", { name: /preciso atender um cliente/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    nav.pathname = "/leads";
+    rerender(<AvisoJoao />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /voltar às perguntas/i })).toBeNull();
+  });
+
+  it("H70: lead novo atendido pelo pop-up continua livre ao sair da conversa", async () => {
+    const { rerender } = render(<AvisoJoao />);
+    await screen.findByRole("dialog");
+    window.history.pushState({}, "", "/conversas?lead_id=lead-9");
+    nav.pathname = "/conversas";
+    rerender(<AvisoJoao />);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    window.history.pushState({}, "", "/dashboard");
+    nav.pathname = "/dashboard";
+    rerender(<AvisoJoao />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    window.history.pushState({}, "", "/");
+  });
+
   it("licença vencida: a tela volta", async () => {
     localStorage.setItem(CHAVE_LICENCA, new Date(Date.now() - 1000).toISOString());
     render(<AvisoJoao />);
