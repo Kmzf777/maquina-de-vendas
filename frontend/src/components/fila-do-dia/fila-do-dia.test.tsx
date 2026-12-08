@@ -18,7 +18,7 @@ function item(parcial: Partial<ItemFila> & Pick<ItemFila, "lead_id" | "grupo" | 
     vendedor_id: "joao", nome: "Marina Souza", empresa: "Empório Bom Café", telefone: "5534999990000",
     segmento: "atacado", conversa_id: null, desde: "2026-12-07T12:00:00.000Z", ultima_do_cliente: null,
     repasse_motivo: null, valor: null, orcamento_numero: null, janela_aberta: false, janela_fecha_em: null,
-    prazo_em: null, atrasado: false, ...parcial,
+    prazo_em: null, atrasado: false, acao_anterior: null, retorno_por_ligacao: false, ...parcial,
   };
 }
 
