@@ -33,6 +33,13 @@ export function diasDoPeriodo(valor: string | null | undefined): Periodo {
   return (PERIODOS as readonly number[]).includes(n) ? (n as Periodo) : PERIODO_PADRAO;
 }
 
+/** O período do /trafego ("7d", "30d", "90d"; vazio no "por mês"/"personalizado") → 30, 90 ou 180. */
+export function diasDaTelaDeTrafego(period: string | null | undefined): Periodo {
+  const n = Number(String(period ?? "").replace(/d$/, ""));
+  if (!Number.isFinite(n) || n <= 0) return PERIODO_PADRAO;
+  return n <= 30 ? 30 : n <= 90 ? 90 : 180;
+}
+
 interface LinhaDoBanco extends Omit<LinhaPesquisa, "nome"> {
   vendedor_id: string | null;
   leads: { name: string | null } | Array<{ name: string | null }> | null;

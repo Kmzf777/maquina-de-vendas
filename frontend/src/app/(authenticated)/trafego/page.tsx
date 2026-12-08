@@ -20,6 +20,8 @@ import { escolherAtribuicao, type Atribuicao, type JornadasResumo, type ParteAtr
 // S15 (decisões A5 e H43): visão por coorte numa aba própria; a tabela por campanha não muda.
 import { CoorteTable } from "@/components/trafego/coorte-table";
 import { ATRIBUICAO_PADRAO_COORTE, type CoorteResposta } from "@/lib/traffic-coorte";
+// S17 (H57, H67): NPS (atacado e private label) e pesquisa de perda em abas próprias.
+import { PesquisasTrafego } from "@/components/pesquisas/pesquisas-trafego";
 
 type Report = { mode: string; period: string; rows: CampaignRow[]; total: ReportTotal; channel_subtotals: ChannelSubtotals; summary?: ReportSummary;
   por_atribuicao?: Partial<Record<Atribuicao, ParteAtribuida<CampaignRow, ReportTotal, ChannelSubtotals, ReportSummary>>>;
@@ -37,7 +39,7 @@ export default function TrafegoPage() {
   const [mode, setMode] = useState<TrafficMode>(MODO_PADRAO);
   // Padrão: última origem, como a Tati trabalha. Troca sem nova consulta (o backend manda as duas).
   const [atribuicao, setAtribuicao] = useState<Atribuicao>("ultima");
-  const [view, setView] = useState<"campanhas" | "coorte" | "conversoes">("campanhas");
+  const [view, setView] = useState<"campanhas" | "coorte" | "conversoes" | "nps" | "perda">("campanhas");
   // A coorte tem a própria atribuição: abre pela última origem, como a tabela (H47).
   const [atribuicaoCoorte, setAtribuicaoCoorte] = useState<Atribuicao>(ATRIBUICAO_PADRAO_COORTE);
   const [coorte, setCoorte] = useState<CoorteResposta | null>(null);
@@ -162,7 +164,7 @@ export default function TrafegoPage() {
         </div>
         <div className="flex items-center gap-4 flex-wrap">
           <div className="inline-flex gap-1">
-            {([["campanhas", "Campanhas"], ["coorte", "Por coorte"], ["conversoes", "Conversões enviadas"]] as const).map(([v, label]) => (
+            {([["campanhas", "Campanhas"], ["coorte", "Por coorte"], ["conversoes", "Conversões enviadas"], ["nps", "NPS"], ["perda", "Perda"]] as const).map(([v, label]) => (
               <button
                 key={v}
                 type="button"
@@ -246,7 +248,9 @@ export default function TrafegoPage() {
 
       {/* Content — rola como um todo: o resumo expandido não pode espremer a tabela */}
       <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 px-4 md:px-8 py-4 md:py-8 bg-[#faf9f6]">
-        {view === "conversoes" ? (
+        {view === "nps" || view === "perda" ? (
+          <PesquisasTrafego aba={view} period={period} refreshTick={refreshTick} />
+        ) : view === "conversoes" ? (
           <ConversoesEnviadas period={period} dateFrom={dateFrom} dateTo={dateTo} refreshTick={refreshTick} />
         ) : view === "coorte" ? (
           coorteLoading ? (
