@@ -102,15 +102,19 @@ BOTOES_MOTIVO: tuple[Opcao, ...] = (
 
 # ── Mensagem 3, conforme o motivo ────────────────────────────────────────────
 PERGUNTA_CONCORRENTE = "Obrigado por contar! De qual marca você comprou?"
+# Textos aprovados em 09/12 ("3 A e perguntar qual marca"): a lista NÃO tem nome de marca;
+# depois de escolher o tipo, o lead escreve a marca. "Outra marca (vou escrever)" do pedido
+# tem 26 letras e a linha de lista do WhatsApp aceita 24: ficou "Outra marca".
 BOTOES_CONCORRENTE: tuple[Opcao, ...] = (
-    Opcao("conc_orfeu", "Orfeu", "comprou_outro", concorrente="Orfeu"),
-    Opcao("conc_torrefacao", "Torrefação da região", "comprou_outro", concorrente="Torrefação da região"),
+    Opcao("conc_torrefacao", "Torrefação da região", "comprou_outro",
+          observacao="comprou de torrefação da região"),
     Opcao("conc_distribuidor", "Distribuidor/atacadista", "comprou_outro",
-          concorrente="Distribuidor/atacadista"),
-    Opcao("conc_outra", "Outra (vou escrever)", "comprou_outro"),
+          observacao="comprou de distribuidor/atacadista"),
+    Opcao("conc_outra", "Outra marca", "comprou_outro"),
     Opcao("conc_nao_dizer", "Prefiro não dizer", "comprou_outro", observacao="preferiu não dizer a marca"),
 )
-PERGUNTA_CONCORRENTE_TEXTO = "Pode escrever o nome, por favor?"
+_PERGUNTA_A_MARCA = frozenset({"conc_torrefacao", "conc_distribuidor", "conc_outra"})
+PERGUNTA_CONCORRENTE_TEXTO = "Qual é a marca? Pode escrever o nome, por favor."
 
 PERGUNTA_PRECO = "Entendi. Você comparou com o quê?"
 BOTOES_PRECO: tuple[Opcao, ...] = (
@@ -142,7 +146,7 @@ BOTOES_SEM_RESPOSTA: tuple[Opcao, ...] = (
     Opcao("chamar_nao", "Não precisa"),
 )
 
-MSG_USO_PROPRIO = "Ah, que bom saber! Nosso café para casa está na loja: loja.cafecanastra.com"
+MSG_USO_PROPRIO = "Ah, que bom saber! Nosso café para casa está na loja: cafecanastra.com"
 MSG_FECHAMENTO = "Muito obrigado pela sinceridade, {nome}. Qualquer coisa, é só chamar."
 
 # Nó → (opções aceitas). O REGISTRO é o que um runner usaria; hoje ninguém o lê.
@@ -274,9 +278,9 @@ def decidir(no: str, *, payload: str | None = None, titulo: str | None = None,
         return Decisao(proximo_no=seguinte, mensagens=(_com_nome(pergunta, nome),), botoes=opcoes,
                        codigo=opcao.codigo, lista=len(opcoes) > 3)
 
-    if opcao.id == "conc_outra":
+    if opcao.id in _PERGUNTA_A_MARCA:
         return Decisao(proximo_no=NO_CONCORRENTE_TEXTO, mensagens=(PERGUNTA_CONCORRENTE_TEXTO,),
-                       codigo=opcao.codigo)
+                       codigo=opcao.codigo, observacao=opcao.observacao)
 
     return Decisao(
         proximo_no=NO_ENCERRADO,
