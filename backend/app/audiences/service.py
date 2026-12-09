@@ -186,7 +186,7 @@ async def _executar(run_id: str, *, trigger, dry_run, store, agora, meta_mod, go
     # Públicos de "lead bom" (S5, H77): só com o ID do público no .env; falha aqui não volta.
     try:
         resumo_lb, por_lb = await lead_bom.sincronizar(run_id=run_id, trigger=trigger, dry_run=dry_run,
-                                                       store=store, meta_mod=meta_mod)
+                                                       store=store, meta_mod=meta_mod, google_mod=google_mod)
     except Exception as exc:  # noqa: BLE001
         logger.warning("audiences: lead bom: %s", exc, exc_info=True)
         resumo_lb, por_lb = {"erro": (str(exc) or type(exc).__name__)[:_ERRO_MAX]}, {}

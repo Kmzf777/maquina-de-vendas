@@ -1,5 +1,5 @@
-"""Públicos "Lead bom – Atacado" e "Lead bom – PL" na Meta (S5, decisão H77 de 08/12/2026, pedido
-T5 da Tati: base para público semelhante e remarketing).
+"""Públicos "Lead bom – Atacado" e "Lead bom – PL" na Meta e no Google (S5, decisões H77 de
+08/12/2026 e 22 B de 09/12/2026; pedido T5 da Tati: base para público semelhante e remarketing).
 
 Roda dentro da rodada diária do sincronizador (`service.run`), depois dos públicos de compradores
 e num `try` próprio: uma falha aqui não para os outros.
@@ -9,8 +9,11 @@ e num `try` próprio: uma falha aqui não para os outros.
 - Identificadores: celular e e-mail do lead (em hash), nome, cidade, UF e CEP do cadastro.
 - Quem sai: desmarcado, segmento trocado ou sem contato; sai só o que o próprio job enviou.
 - O job NUNCA cria público. Manda só para o ID em `META_AUDIENCE_LEAD_BOM_ATACADO_ID` /
-  `META_AUDIENCE_LEAD_BOM_PL_ID`; sem ID, esta parte não chama a Meta nem grava rodada.
-- O público é comum (não é por valor): linhas sem `LOOKALIKE_VALUE` (schema `SCHEMA_ID`).
+  `META_AUDIENCE_LEAD_BOM_PL_ID` (Meta) e `GOOGLE_AUDIENCE_LEAD_BOM_ATACADO_ID` /
+  `GOOGLE_AUDIENCE_LEAD_BOM_PL_ID` (Google, Customer Match pela Data Manager API). Público sem ID
+  é pulado: não chama a plataforma nem grava rodada.
+- Meta: público comum (não é por valor), linhas sem `LOOKALIKE_VALUE` (schema `SCHEMA_ID`).
+- Google: mesmos identificadores dos públicos de compradores; `--dry-run` só valida.
 """
 from __future__ import annotations
 
@@ -27,8 +30,10 @@ from app.audiences.types import Audience, Pessoa
 logger = logging.getLogger(__name__)
 
 PUBLICOS = (
-    ("meta_lead_bom_atacado", "atacado", "META_AUDIENCE_LEAD_BOM_ATACADO_ID"),
-    ("meta_lead_bom_pl", "pl", "META_AUDIENCE_LEAD_BOM_PL_ID"),
+    ("meta_lead_bom_atacado", "meta", "atacado", "META_AUDIENCE_LEAD_BOM_ATACADO_ID"),
+    ("meta_lead_bom_pl", "meta", "pl", "META_AUDIENCE_LEAD_BOM_PL_ID"),
+    ("google_lead_bom_atacado", "google", "atacado", "GOOGLE_AUDIENCE_LEAD_BOM_ATACADO_ID"),
+    ("google_lead_bom_pl", "google", "pl", "GOOGLE_AUDIENCE_LEAD_BOM_PL_ID"),
 )
 _SEGMENTO = {"atacado": "atacado", "private_label": "pl"}
 _ERRO_MAX = 1000
@@ -36,10 +41,10 @@ _ERRO_MAX = 1000
 
 def publicos() -> list[Audience]:
     out = []
-    for key, seg, env in PUBLICOS:
+    for key, plataforma, seg, env in PUBLICOS:
         aid = (os.getenv(env) or "").strip()
         if aid:
-            out.append(Audience(key, "meta", seg, aid))
+            out.append(Audience(key, plataforma, seg, aid))
     return out
 
 
@@ -81,6 +86,38 @@ def _agora_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+async def _gravar(store, key: str, atuais: dict, saem: set[str]) -> None:
+    quando = _agora_iso()
+    if atuais:
+        await asyncio.to_thread(store.upsert_membros, key, [
+            {"ident_hash": h, "ident": v[0], "lead_id": v[1], "ultimo_envio": quando} for h, v in atuais.items()])
+    if saem:
+        await asyncio.to_thread(store.marcar_removidos, key, sorted(saem), quando)
+
+
+async def _google(aud: Audience, pessoas: list[Pessoa], dry_run: bool, store, google_mod) -> dict[str, Any]:
+    """Mesma lógica de `service._google` (compradores), num público de lead bom."""
+    atuais: dict[str, tuple[dict, str]] = {}
+    for p in pessoas:
+        for ident in google_mod.identificadores(p):
+            atuais[diff.ident_hash(ident)] = (ident, p.lead_id)
+    ativos = await asyncio.to_thread(store.membros_ativos, aud.key)
+    _, saem = diff.diff_identificadores(set(ativos), set(atuais))
+    membros = [m for m in (google_mod.build_member(p) for p in pessoas) if m["userData"]["userIdentifiers"]]
+    resp_ingest: list = []
+    if membros:
+        resp_ingest = await asyncio.to_thread(google_mod.ingest, aud.audience_id, membros, validate_only=dry_run)
+    resp_remove: list = []
+    if saem:
+        resp_remove = await asyncio.to_thread(google_mod.remove, aud.audience_id,
+                                              [google_mod.remove_member(ativos[h]) for h in sorted(saem)],
+                                              validate_only=dry_run)
+    if not dry_run:
+        await _gravar(store, aud.key, atuais, saem)
+    return {"linhas_enviadas": len(membros), "removidos": len(saem),
+            "api_response": {"ingest": resp_ingest, "remove": resp_remove}}
+
+
 async def _um_publico(aud: Audience, pessoas: list[Pessoa], dry_run: bool, store, meta_mod) -> dict[str, Any]:
     atuais: dict[str, tuple[dict, str, list]] = {}
     for p in pessoas:
@@ -100,17 +137,13 @@ async def _um_publico(aud: Audience, pessoas: list[Pessoa], dry_run: bool, store
     if saem:
         resp_rem = await asyncio.to_thread(meta_mod.remove_users, aud.audience_id,
                                            [ativos[h]["row"] for h in sorted(saem)])
-    quando = _agora_iso()
-    if atuais:
-        await asyncio.to_thread(store.upsert_membros, aud.key, [
-            {"ident_hash": h, "ident": v[0], "lead_id": v[1], "ultimo_envio": quando} for h, v in atuais.items()])
-    if saem:
-        await asyncio.to_thread(store.marcar_removidos, aud.key, sorted(saem), quando)
+    await _gravar(store, aud.key, {h: v[:2] for h, v in atuais.items()}, saem)
     return {"linhas_enviadas": len(atuais), "removidos": len(saem),
             "api_response": {"add": resp_add, "remove": resp_rem}}
 
 
-async def sincronizar(*, run_id: str, trigger: str, dry_run: bool, store, meta_mod) -> tuple[dict, dict]:
+async def sincronizar(*, run_id: str, trigger: str, dry_run: bool, store, meta_mod,
+                      google_mod=None) -> tuple[dict, dict]:
     """Devolve `(resumo_do_lead_bom, por_publico)`."""
     pubs = publicos()
     if not pubs:
@@ -129,7 +162,12 @@ async def sincronizar(*, run_id: str, trigger: str, dry_run: bool, store, meta_m
                                 "com_email": sum(1 for p in seg if p.emails), "linhas_enviadas": None,
                                 "removidos": None, "api_response": None, "erro": None}
         try:
-            info.update(await _um_publico(aud, seg, dry_run, store, meta_mod))
+            if aud.platform == "google":
+                if google_mod is None:
+                    from app.audiences import google as google_mod
+                info.update(await _google(aud, seg, dry_run, store, google_mod))
+            else:
+                info.update(await _um_publico(aud, seg, dry_run, store, meta_mod))
         except Exception as exc:  # noqa: BLE001
             logger.warning("audiences: falha em %s: %s", aud.key, exc)
             info["erro"] = (str(exc) or type(exc).__name__)[:_ERRO_MAX]
