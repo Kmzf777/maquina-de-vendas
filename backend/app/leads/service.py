@@ -1162,7 +1162,43 @@ def get_open_deal(lead_id: str, *, pipeline_id: str | None = None) -> dict[str, 
             "get_open_deal: falha ao buscar deal aberto do lead %s: %s", lead_id, exc, exc_info=True
         )
         return None
-    return res.data[0] if res.data else None
+    if res.data:
+        return res.data[0]
+    return _card_reaberto_com_closed_at(sb, lead_id, pipeline_id)
+
+
+# H95 (Rafael, 09/12/2026): card arrastado de Ganho/Perdido de volta a uma etapa aberta guardava
+# o `closed_at` antigo e a trava acima não o via, então `create_deal` abria outro por cima.
+_ETAPAS_QUE_FECHAM = frozenset({
+    "fechado_ganho", "fechado_perdido", "perdido", "encerrado", "recuperado", "descadastrado",
+})
+
+
+def _card_reaberto_com_closed_at(sb, lead_id: str, pipeline_id: str | None) -> dict[str, Any] | None:
+    """O card mais novo do lead com `closed_at` preenchido mas em etapa ABERTA, ou None.
+    Fail-soft: qualquer erro devolve None (comportamento antigo)."""
+    try:
+        query = (
+            sb.table("deals")
+            .select("id, title, pipeline_id, stage_id, category")
+            .eq("lead_id", lead_id)
+            .not_.is_("closed_at", "null")
+        )
+        if pipeline_id:
+            query = query.eq("pipeline_id", pipeline_id)
+        cards = query.order("created_at", desc=True).limit(20).execute().data or []
+        ids = sorted({c["stage_id"] for c in cards if c.get("stage_id")})
+        if not ids:
+            return None
+        etapas = sb.table("pipeline_stages").select("id, key").in_("id", ids).execute().data or []
+        chave = {e["id"]: e.get("key") for e in etapas}
+        for c in cards:
+            k = chave.get(c.get("stage_id"))
+            if k and k not in _ETAPAS_QUE_FECHAM:
+                return c
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("get_open_deal: card reaberto do lead %s não conferido: %s", lead_id, exc)
+    return None
 
 
 def create_deal(

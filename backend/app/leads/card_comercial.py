@@ -39,6 +39,7 @@ PIPELINE_JOAO_REPOSICAO_PL = "9c027143-72f6-42d6-861f-a494ba5bbb4f"
 PIPELINE_VALERIA_ATACADO = "bda5a3c1-d12b-4df8-bf94-f0e1b9bb0bdb"
 PIPELINE_VALERIA_PL = "4b70553e-a111-4679-8fa1-e79c12b3c17b"
 PIPELINE_DEGUSTACAO = "28512569-84d4-4319-ac3d-d4eef6843027"   # o mesmo de leads/reposicao.py
+PIPELINE_JOAO_RECUPERACAO = "fa94029b-d524-4550-919e-67233dfe3a94"   # funil legado, não arquivado
 
 # Ordem = prioridade. O card do João vence o da Valéria: é nele que o vendedor trabalha.
 FUNIS_PROSPECCAO: tuple[str, ...] = (
@@ -52,6 +53,9 @@ FUNIS_ORCAMENTO: tuple[str, ...] = (
     PIPELINE_DEGUSTACAO,
     PIPELINE_JOAO_ATACADO, PIPELINE_JOAO_PL,
     PIPELINE_JOAO_REPOSICAO_ATACADO, PIPELINE_JOAO_REPOSICAO_PL,
+    # H95 (09/12/2026): sem ele, quem só tinha card na Recuperação ganhava um card novo em
+    # "Proposta Enviada" a cada orçamento (2 casos em 07/12). Por último na prioridade.
+    PIPELINE_JOAO_RECUPERACAO,
 )
 FUNIL_DO_SEGMENTO: dict[str, str] = {
     "atacado": PIPELINE_JOAO_ATACADO,

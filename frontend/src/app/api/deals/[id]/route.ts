@@ -5,6 +5,9 @@ import { resolveEffectivePipelineId } from "@/lib/deal-patch-guard";
 import { FK_VIOLATION, validarVendedorId } from "@/lib/vendedor-id";
 import { isLostStage, lostReasonRequiredError, validateLostReasonPatch } from "@/lib/lost-reason";
 
+// Etapas que encerram o card sem gravar closed_at aqui: entrar nelas não "reabre" nada.
+const ETAPAS_QUE_FECHAM_SEM_DATA = ["encerrado", "recuperado", "descadastrado"];
+
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -108,6 +111,16 @@ export async function PATCH(
     newStageKey = stage?.key ?? null;
     if (stage?.key === "fechado_ganho" || isLostStage(stage)) {
       updates.closed_at = new Date().toISOString();
+    } else if (
+      stage &&
+      body.stage_id !== oldStageId &&
+      !ETAPAS_QUE_FECHAM_SEM_DATA.includes(stage.key ?? "") &&
+      !("closed_at" in body)
+    ) {
+      // H95 (09/12/2026): arrastar para fora de Ganho/Perdido deixava o closed_at antigo e o
+      // card seguia "fechado" para o resto do sistema. Mesmo efeito do botão Reabrir.
+      updates.closed_at = null;
+      updates.lost_reason = null;
     }
   }
 
