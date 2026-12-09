@@ -218,3 +218,69 @@ def test_store_le_os_marcados_em_paginas():
     sel = next(c[1] for c in chamadas if c[0] == "select")
     for col in ("id", "name", "phone", "email", "segmento", "lead_bom", "municipio", "uf", "cep"):
         assert col in sel
+
+
+# ── Google (Customer Match) no mesmo job (decisão 22 B do Rafael, 09/12/2026) ─
+GID_AT, GID_PL = "9500000001", "9500000002"
+
+
+@pytest.fixture
+def gids(monkeypatch):
+    monkeypatch.setenv("GOOGLE_AUDIENCE_LEAD_BOM_ATACADO_ID", GID_AT)
+    monkeypatch.setenv("GOOGLE_AUDIENCE_LEAD_BOM_PL_ID", GID_PL)
+
+
+@pytest.fixture(autouse=True)
+def _sem_gids(monkeypatch):
+    monkeypatch.delenv("GOOGLE_AUDIENCE_LEAD_BOM_ATACADO_ID", raising=False)
+    monkeypatch.delenv("GOOGLE_AUDIENCE_LEAD_BOM_PL_ID", raising=False)
+
+
+def test_publicos_do_google_so_com_id(gids):
+    pubs = {a.key: a for a in lb.publicos()}
+    assert set(pubs) == {"google_lead_bom_atacado", "google_lead_bom_pl"}
+    assert pubs["google_lead_bom_atacado"].platform == "google" and pubs["google_lead_bom_atacado"].audience_id == GID_AT
+    assert pubs["google_lead_bom_pl"].segment == "pl"
+
+
+async def _run_g(store, *, dry_run=False, m=None, g=None):
+    return await service.run(trigger="automatica", dry_run=dry_run, store=store, redis=FakeRedis(), agora=AGORA,
+                             meta_mod=m or FakeMeta(), google_mod=g or FakeGoogle(), bling=fake_bling)
+
+
+async def test_google_recebe_cada_segmento_no_seu_publico(ids, gids):
+    store = Store5([], leads=[lead("a"), lead("b", segmento="private_label")])
+    g = FakeGoogle()
+    res = await _run_g(store, g=g)
+    ingests = {a: (membros, vo) for a, membros, vo in g.ingests}
+    assert set(ingests) == {GID_AT, GID_PL}
+    assert all(vo is False for _, vo in ingests.values())
+    assert ingests[GID_AT][0][0]["userData"]["userIdentifiers"]
+    keys = {r["audience_key"]: r for r in store.runs}
+    assert keys["google_lead_bom_atacado"]["pessoas"] == 1 and keys["google_lead_bom_pl"]["erro"] is None
+    assert {"google_lead_bom_atacado", "google_lead_bom_pl"} <= {k for k, _ in store.upserts}
+    assert "google_lead_bom_pl" in res["por_publico"]
+
+
+async def test_google_desmarcado_sai(gids):
+    ident = {"emailAddress": "velho"}
+    store = Store5([], leads=[], ativos={"google_lead_bom_atacado": {diff.ident_hash(ident): ident}})
+    g = FakeGoogle()
+    await _run_g(store, g=g)
+    assert g.removes and g.removes[0][0] == GID_AT and g.removes[0][2] is False
+    assert store.removidos[0][0] == "google_lead_bom_atacado"
+
+
+async def test_google_dry_run_so_valida_e_nao_grava(gids):
+    store = Store5([], leads=[lead("a")])
+    g = FakeGoogle()
+    await _run_g(store, dry_run=True, g=g)
+    assert g.ingests and all(vo is True for _, _, vo in g.ingests)
+    assert not store.upserts
+
+
+async def test_so_google_configurado_nao_chama_a_meta_do_lead_bom(gids):
+    store = Store5([], leads=[lead("a")])
+    m = FakeMeta()
+    await _run_g(store, m=m)
+    assert not m.adds and not m.checks
