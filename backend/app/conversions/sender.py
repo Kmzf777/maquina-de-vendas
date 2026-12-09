@@ -7,11 +7,11 @@ abandonado (worker morreu no meio) e pode ser retomado — mas, na Meta, retomar
 envio interrompido pode ter chegado e a Meta não deduplica (vira `erro` para conferência no
 Gerenciador de Eventos). No Google é seguro reenviar (deduplica pelo `transactionId`).
 
-Modo teste (`CONVERSIONS_TEST_MODE=true`): a Meta só mostra o evento em Test Events e o Google
-só valida (`validateOnly`) — nada é registrado de verdade. Por isso um envio de teste NUNCA mexe
-em `status` nem em `attempts`, dê certo ou errado: a linha continua `pendente`, o resultado fica
-em `last_error`/`last_response` (marcado `modo_teste`) e ela sai de verdade quando o modo teste
-for desligado.
+Modo teste (`CONVERSIONS_TEST_MODE=true`): o Google só valida (`validateOnly`) e nada é
+registrado, então a linha do Google continua `pendente` e sai de verdade quando o modo teste for
+desligado. Na Meta é diferente (S5, 09/12/2026): evento com `test_event_code` aparece em Test
+Events, mas NÃO é descartado e entra na medição; por isso a linha da Meta aceita em modo teste
+vira `enviado` (marcada `modo_teste`). Erro em modo teste não consome a linha nem gasta tentativa.
 
 Janela retroativa (`CONVERSIONS_BACKFILL_DAYS`, padrão 90): evento mais velho que ela vira
 `fora_da_janela` sem envio. Simulação (`dry_run=True` / `simulate_sender`): conta o que sairia da
@@ -80,8 +80,14 @@ def next_state(row: dict[str, Any], result: SendResult, now: datetime, *, test_m
         # Credencial ruim não é culpa da linha: não gasta tentativa e volta em 30 min.
         return {"claimed_at": None, "last_error": result.error, "last_response": resposta,
                 "next_attempt_at": (now + AUTH_PAUSE).isoformat()}
+    if test_mode and result.ok and row.get("platform") == "meta":
+        # S5 (H76, 09/12/2026): a Meta NÃO descarta evento com `test_event_code` (doc "Using the
+        # API": "not dropped", entra na medição). Aceito = já está no conjunto de dados: conta como
+        # enviado, senão sairia de novo a cada 6 h e a Meta não deduplica eventos de mensagem.
+        return {"status": "enviado", "sent_at": now.isoformat(), "last_error": None, "claimed_at": None,
+                "attempts": int(row.get("attempts") or 0) + 1, "last_response": resposta}
     if test_mode:
-        # Teste não é envio real, nem quando dá erro: não consome a linha nem gasta tentativa.
+        # Google só valida (`validateOnly`) e erro de teste não registra nada: não consome a linha.
         return {"claimed_at": None, "last_error": None if result.ok else result.error,
                 "last_response": resposta, "next_attempt_at": (now + TEST_MODE_PAUSE).isoformat()}
     attempts = int(row.get("attempts") or 0) + 1
