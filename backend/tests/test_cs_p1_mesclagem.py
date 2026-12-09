@@ -154,7 +154,7 @@ def test_cobertura_bate_com_as_23_tabelas_de_producao():
         "acerto_ja_chamado_20261206", "acerto_card_repetido_20261207", "conversion_events", "deals", "follow_up_jobs", "follow_up_jobs_incidente_20261003",
         "lead_bling_contacts", "lead_daily_sends", "lead_events", "lead_notes",
         "lead_qualification_scores", "lead_seller_feelings", "lead_tags", "lp_email_jobs",
-        "messages", "messages_archive", "pendencias_vendedor", "quotes", "sales", "token_usage",
+        "messages", "messages_archive", "pendencias_vendedor", "pesquisa_respostas", "quotes", "sales", "token_usage",
     }
     assert m.TABELAS_COBERTAS | m.TABELAS_IGNORADAS == producao
     assert not m.TABELAS_COBERTAS & m.TABELAS_IGNORADAS
@@ -466,4 +466,12 @@ def test_h86_respostas_do_joao_acompanham_o_lead_que_fica():
 def test_h86_copia_do_acerto_de_card_repetido_nao_barra_a_fusao():
     assert "acerto_card_repetido_20261207" in m.TABELAS_IGNORADAS
     m.verificar_cobertura(set(m.TABELAS_COBERTAS) | {"acerto_card_repetido_20261207"})
+
+
+def test_h86_respostas_de_pesquisa_acompanham_o_lead_que_fica():
+    """pesquisa_respostas (S17, 08/12/2026): FK para leads com ON DELETE CASCADE e sem unicidade
+    com lead_id. Achada no ensaio de 09/12 (a ferramenta abortou, como deve). Move."""
+    assert "pesquisa_respostas" in m.SO_MOVER
+    sql = m.sql_mesclar_par(DUP, HIAGO, {"pesquisa_respostas"}, "m", {"pesquisa_respostas": ["id"]})
+    assert re.search(r"update public\.pesquisa_respostas x set lead_id = '%s'\s+where x\.lead_id = '%s'" % (HIAGO, DUP), sql)
 
