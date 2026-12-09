@@ -185,8 +185,8 @@ def test_condicao_e_vendo_gravam_data_do_recontato():
 
 def test_concorrente_vai_para_a_linha():
     sb = FakeSB()
-    g.gravar_perda(_aberta(no_atual=pp.NO_CONCORRENTE, escolha="nao_vou_comprar", respondida_em="x"),
-                   pp.decidir(pp.NO_CONCORRENTE, payload="Orfeu"), agora=AGORA, sb=sb)
+    g.gravar_perda(_aberta(no_atual=pp.NO_CONCORRENTE_TEXTO, escolha="nao_vou_comprar", respondida_em="x"),
+                   pp.decidir(pp.NO_CONCORRENTE_TEXTO, texto="Orfeu"), agora=AGORA, sb=sb)
     up = _update(sb)
     assert up["concorrente"] == "Orfeu" and up["motivo_code"] == "comprou_outro"
 

@@ -69,12 +69,14 @@ def test_primeiro_clique_grava_codigo_e_faz_a_segunda_pergunta(botao, no_seguint
 def test_uso_proprio_encerra_com_loja_e_marca_consumidor_final():
     d = pp.decidir(pp.NO_MOTIVO, payload="uso_proprio", nome="Ana")
     assert d.proximo_no == pp.NO_ENCERRADO and d.codigo == "consumidor_final"
-    assert d.marcar_consumidor_final and "loja.cafecanastra.com" in d.mensagens[0]
+    assert d.marcar_consumidor_final and "cafecanastra.com" in d.mensagens[0]
+    assert "loja.cafecanastra.com" not in d.mensagens[0]  # H (09/12): a loja é cafecanastra.com
     assert d.mensagens[-1].startswith("Muito obrigado pela sinceridade, Ana.")
 
 
-def test_concorrente_da_lista_grava_nome():
-    d = pp.decidir(pp.NO_CONCORRENTE, payload="Orfeu")
+def test_concorrente_escrito_depois_da_lista_grava_nome():
+    # 09/12: a lista não tem mais nomes de marca; a marca é sempre escrita pelo lead.
+    d = pp.decidir(pp.NO_CONCORRENTE_TEXTO, texto="Orfeu")
     assert (d.codigo, d.concorrente, d.proximo_no) == ("comprou_outro", "Orfeu", pp.NO_ENCERRADO)
 
 
@@ -117,7 +119,7 @@ def _sb():
 
 def test_aplicar_grava_codigo_concorrente_e_nota_no_card_da_lista():
     sb = _sb()
-    d = pp.decidir(pp.NO_CONCORRENTE, payload="conc_orfeu")
+    d = pp.decidir(pp.NO_CONCORRENTE_TEXTO, texto="Orfeu")
     assert pp.aplicar("L1", d, deal_id="d-lista", sb=sb) == "d-lista"
     sb.table.return_value.update.assert_called_once_with(
         {"lost_reason_code": "comprou_outro", "lost_competitor": "Orfeu"})

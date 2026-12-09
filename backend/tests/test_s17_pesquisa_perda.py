@@ -150,3 +150,36 @@ def test_ninguem_importa_o_modulo_ainda():
 def test_quando_do_joao_vira_a_frase_da_politica_em_primeira_pessoa(frase, quando):
     # A frase vem de valeria_politica.quando_o_vendedor_chama (terceira pessoa).
     assert pp.quando_do_joao(frase) == quando
+
+
+# ── 09/12 (textos aprovados, "3 A e perguntar qual marca"): lista sem marcas ──
+def test_lista_de_quem_comprou_nao_tem_nome_de_marca():
+    assert [o.titulo for o in pp.BOTOES_CONCORRENTE] == [
+        "Torrefação da região", "Distribuidor/atacadista", "Outra marca", "Prefiro não dizer"]
+    assert all(o.concorrente is None for o in pp.BOTOES_CONCORRENTE)
+    assert all(len(o.titulo) <= 24 for o in pp.BOTOES_CONCORRENTE)  # linha de lista do WhatsApp
+
+
+@pytest.mark.parametrize("rotulo,observacao", [
+    ("Torrefação da região", "torrefação da região"),
+    ("Distribuidor/atacadista", "distribuidor/atacadista"),
+    ("Outra marca", None),
+])
+def test_depois_da_lista_pergunta_qual_marca(rotulo, observacao):
+    d = pp.decidir(pp.NO_CONCORRENTE, payload=rotulo)
+    assert d.proximo_no == pp.NO_CONCORRENTE_TEXTO and d.codigo == "comprou_outro"
+    assert d.mensagens == ("Qual é a marca? Pode escrever o nome, por favor.",)
+    assert d.concorrente is None
+    if observacao:
+        assert observacao in (d.observacao or "")
+
+
+def test_prefiro_nao_dizer_encerra_sem_perguntar_a_marca():
+    d = pp.decidir(pp.NO_CONCORRENTE, payload="Prefiro não dizer", nome="Ana")
+    assert d.proximo_no == pp.NO_ENCERRADO and d.concorrente is None
+    assert d.mensagens[-1].startswith("Muito obrigado pela sinceridade, Ana.")
+
+
+def test_link_da_loja_e_cafecanastra_com():
+    assert "cafecanastra.com" in pp.MSG_USO_PROPRIO
+    assert "loja.cafecanastra.com" not in pp.MSG_USO_PROPRIO
