@@ -97,3 +97,15 @@ def test_tabela_ou_coluna_estranha_no_evento_para_tudo():
 def test_cancelado_sem_linha_no_backup_para_tudo():
     with pytest.raises(ValueError):
         r.sql_restaurar(sobrevivente=S, duplicado=D, evento=EVENTO, antes=ANTES, backup={}, colunas=COLUNAS)
+
+
+def test_h86_resposta_do_joao_volta_para_o_duplicado():
+    """H86: a fusão move `pendencias_vendedor` para o lead que fica; a volta devolve, depois que o
+    duplicado renasce (a FK exige o lead)."""
+    PEND = "88888888-8888-4888-8888-888888888888"
+    ev = {**EVENTO, "movidos": {**EVENTO["movidos"], "pendencias_vendedor": [PEND]}}
+    sql = r.sql_restaurar(sobrevivente=S, duplicado=D, evento=ev, antes=ANTES, backup=BACKUP, colunas=COLUNAS)
+    linha = f"update public.pendencias_vendedor set lead_id = '{D}' where lead_id = '{S}' and id in ('{PEND}');"
+    assert linha in sql
+    assert sql.index("insert into public.leads") < sql.index(linha)
+

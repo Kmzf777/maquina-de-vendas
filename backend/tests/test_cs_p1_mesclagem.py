@@ -151,10 +151,10 @@ def test_cobertura_bate_com_as_23_tabelas_de_producao():
     # simulação com o usuário de leitura não acusava, porque ele não enxerga essa tabela.
     producao = {
         "ad_conversions", "audience_sync_members", "broadcast_leads", "campaign_enrollments", "campaign_execution_log", "conversations",
-        "acerto_ja_chamado_20261206", "conversion_events", "deals", "follow_up_jobs", "follow_up_jobs_incidente_20261003",
+        "acerto_ja_chamado_20261206", "acerto_card_repetido_20261207", "conversion_events", "deals", "follow_up_jobs", "follow_up_jobs_incidente_20261003",
         "lead_bling_contacts", "lead_daily_sends", "lead_events", "lead_notes",
         "lead_qualification_scores", "lead_seller_feelings", "lead_tags", "lp_email_jobs",
-        "messages", "messages_archive", "quotes", "sales", "token_usage",
+        "messages", "messages_archive", "pendencias_vendedor", "quotes", "sales", "token_usage",
     }
     assert m.TABELAS_COBERTAS | m.TABELAS_IGNORADAS == producao
     assert not m.TABELAS_COBERTAS & m.TABELAS_IGNORADAS
@@ -450,3 +450,20 @@ def test_copia_de_seguranca_do_acerto_ja_chamado_nao_barra_a_fusao():
         pass
     else:
         raise AssertionError("tabela desconhecida tinha de abortar")
+
+
+def test_h86_respostas_do_joao_acompanham_o_lead_que_fica():
+    """H86 (Rafael, 09/12/2026, "3 A"): `pendencias_vendedor` tem FK para leads com ON DELETE
+    CASCADE. Sem mover antes, apagar o duplicado apagaria as respostas do João (15 nos 42 pares
+    da faixa 3: 12 de venda, 3 de segmento). `outro_lead_id` e `alvo_id` não têm FK e ficam como
+    estão (registram qual cadastro foi juntado)."""
+    assert "pendencias_vendedor" in m.SO_MOVER
+    sql = m.sql_mesclar_par(DUP, HIAGO, {"pendencias_vendedor"}, "m", {"pendencias_vendedor": ["id"]})
+    assert re.search(r"update public\.pendencias_vendedor x set lead_id = '%s'\s+where x\.lead_id = '%s'" % (HIAGO, DUP), sql)
+    assert sql.index("pendencias_vendedor") < sql.index("delete from public.leads")
+
+
+def test_h86_copia_do_acerto_de_card_repetido_nao_barra_a_fusao():
+    assert "acerto_card_repetido_20261207" in m.TABELAS_IGNORADAS
+    m.verificar_cobertura(set(m.TABELAS_COBERTAS) | {"acerto_card_repetido_20261207"})
+
