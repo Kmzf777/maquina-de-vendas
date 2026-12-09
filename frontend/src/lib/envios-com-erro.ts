@@ -9,8 +9,9 @@ import { tipoDaMensagem, type EnvioComErro, type Papel } from "@/lib/erro-envio"
  * - Só envio feito à mão no CRM (`sent_by = 'seller'`, inclui modelo mandado à mão).
  * - Some sozinho quando o vendedor mandou depois, na mesma conversa, algo que a Meta aceitou.
  */
-export const JANELA_DIAS = 7;
-/** Teto de segurança: 6 falhas em 30 dias até 08/12; 200 numa semana já é outro problema. */
+/** Rafael, 09/12/2026 ("17 B"): olhar 30 dias para trás (pega os 5 sem reenvio de 23/11 a 01/12). */
+export const JANELA_DIAS = 30;
+/** Teto de segurança: 6 falhas em 30 dias até 08/12; 200 no mês já é outro problema. */
 const MAX_FALHAS = 200;
 const STATUS_FALHA = ["failed", "undelivered"];
 const STATUS_ACEITO = ["accepted", "sent", "delivered", "read"];

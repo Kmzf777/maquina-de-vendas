@@ -14,7 +14,8 @@ const CHAVE_LOCAIS = "crm:erro-envio:locais";
 const chaveDispensados = (userId: string) => `crm:erro-envio:vistos:${userId}`;
 const MAX_LOCAIS = 20;
 const MAX_DISPENSADOS = 500;
-const VALIDADE_MS = 7 * 86_400_000;
+/** Igual à janela do servidor (`JANELA_DIAS`, 30 dias). */
+const VALIDADE_MS = 30 * 86_400_000;
 
 export type FalhaNova = Pick<EnvioComErro, "conversation_id" | "lead_id" | "primeiro_nome" | "tipo" | "codigo"> &
   Partial<Pick<EnvioComErro, "http" | "texto_servidor" | "rede">>;
