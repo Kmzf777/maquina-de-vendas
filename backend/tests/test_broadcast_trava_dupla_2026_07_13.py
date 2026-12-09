@@ -67,6 +67,10 @@ class _TableRouterStub:
         self.filters.append(("filter", self._current, col, op, val))
         return self
 
+    def or_(self, filtros):
+        self.filters.append(("or", self._current, filtros))
+        return self
+
     def limit(self, n):
         return self
 

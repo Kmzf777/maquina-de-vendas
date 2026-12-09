@@ -15,6 +15,8 @@ import { primeiroNome, resumoDaNota, type Janela, type RepassePendente } from "@
  * folga: de sexta 16h a segunda 10h são 66 h, e 48 h esconderia o lead de sexta à noite.
  */
 export const JANELA_HORAS = 96;
+/** Mensagem do vendedor que conta como resposta: não falhou na Meta (o nulo das antigas passa). */
+export const FILTRO_ENTREGUE = "delivery_status.is.null,delivery_status.not.in.(failed,undelivered)";
 const LIMITE_EVENTOS = 300;
 const NOTA_TRANSBORDO = "[button_flow] ➡️ [TRANSBORDO%";
 
@@ -142,11 +144,14 @@ export async function buscarRepassesPendentes(
   const [respostas, leads, notas] = await Promise.all([
     // Resposta humana = mensagem enviada pelo vendedor no CRM (`sent_by = 'seller'`).
     // Disparo automático (`followup`) não conta: o lead continua esperando gente.
+    // Mensagem que a Meta não entregou (failed/undelivered) também não conta (H93, 09/12/2026):
+    // o cliente ficou sem resposta. O nulo (mensagens antigas, sem status) continua contando.
     emPaginas<{ lead_id: string; created_at: string }>((de, ate) =>
       sb.from("messages")
         .select("lead_id, created_at")
         .in("lead_id", leadIds)
         .eq("sent_by", "seller")
+        .or(FILTRO_ENTREGUE)
         .gte("created_at", maisAntigo)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })

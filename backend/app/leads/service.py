@@ -373,6 +373,9 @@ def lead_recently_engaged(
             sb.table("messages").select("id")
             .eq("lead_id", lead_id)
             .eq("sent_by", "seller")
+            # Mensagem que a Meta não entregou não é contato (H93, 09/12/2026); o nulo das
+            # mensagens antigas (sem status de entrega) continua contando.
+            .or_("delivery_status.is.null,delivery_status.not.in.(failed,undelivered)")
             .gte("created_at", cutoff)
             .limit(1).execute()
         )
