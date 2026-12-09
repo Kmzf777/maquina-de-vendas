@@ -100,3 +100,34 @@ describe("PATCH /api/deals/[id] — motivo de perda obrigatório", () => {
     expect(updates).toHaveLength(1);
   });
 });
+
+// H95 (Rafael, 09/12/2026, "25 A"): arrastar no Kanban para fora de Ganho/Perdido deixava o
+// `closed_at` antigo, e o sistema seguia lendo o card como fechado (29 cards em 08/12/2026).
+describe("PATCH /api/deals/[id] — reabrir pelo quadro limpa o fechamento", () => {
+  it("de Perdido para uma etapa aberta: closed_at e lost_reason vão a null", async () => {
+    etapaAtual = PERDIDO;
+    const r = await patch({ stage_id: NOVO });
+    expect(r.status).toBe(200);
+    expect(updates[0]).toHaveProperty("closed_at", null);
+    expect(updates[0]).toHaveProperty("lost_reason", null);
+  });
+
+  it("de Ganho para uma etapa aberta também limpa", async () => {
+    etapaAtual = GANHO;
+    await patch({ stage_id: NOVO });
+    expect(updates[0]).toHaveProperty("closed_at", null);
+  });
+
+  it("editar o card sem trocar de etapa não mexe no fechamento", async () => {
+    etapaAtual = NOVO;
+    await patch({ stage_id: NOVO, title: "x" });
+    expect(updates[0]).not.toHaveProperty("closed_at");
+    expect(updates[0]).not.toHaveProperty("lost_reason");
+  });
+
+  it("ir para Ganho continua gravando closed_at", async () => {
+    await patch({ stage_id: GANHO });
+    expect(updates[0].closed_at).toBeTruthy();
+  });
+});
+
