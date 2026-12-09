@@ -8,6 +8,7 @@ import { NotificationToast } from "@/components/notification-toast";
 import { RepassePopup } from "@/components/repasse-popup";
 import { ErroEnvioPopup } from "@/components/erro-envio-popup";
 import { AvisoJoao } from "@/components/aviso-joao/aviso-joao";
+import { AvisoEmAtencao } from "@/components/aviso-em-atencao/aviso-em-atencao";
 import { PresenceProvider } from "@/hooks/use-presence";
 import { useRealtimeKeepAlive } from "@/hooks/use-realtime-keepalive";
 
@@ -86,6 +87,8 @@ export function AuthenticatedShell({ children }: { children: React.ReactNode }) 
       <RepassePopup />
       <ErroEnvioPopup />
       <AvisoJoao />
+      {/* S16b (H79): pop-up "foram para Em atenção"; o "João, leia" (tela inteira) passa por cima. */}
+      <AvisoEmAtencao />
       {/* Pop-up de SLA desligado (cartão ca54ae27). Para religar: <SlaReminderPopup /> de @/components/sla-reminder-popup. */}
     </div>
     </MenuLateralProvider>
