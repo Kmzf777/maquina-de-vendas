@@ -221,6 +221,10 @@ SO_MOVER = (
     "sales", "deals", "quotes", "lead_notes", "lead_events", "conversations", "messages",
     "messages_archive", "conversion_events", "campaign_execution_log", "lp_email_jobs",
     "token_usage", "ad_conversions", "audience_sync_members",
+    # H86 (09/12/2026): respostas do João no aviso "João, leia". FK com ON DELETE CASCADE: sem
+    # mover antes, apagar o duplicado apagaria a resposta. Unicidade (tipo, alvo_id) sem lead_id.
+    # `outro_lead_id` e `alvo_id` não têm FK e ficam como estão.
+    "pendencias_vendedor",
 )
 
 # Com unicidade: a linha do duplicado que colidiria com uma do sobrevivente e APAGADA (o
@@ -257,6 +261,9 @@ TABELAS_COBERTAS = frozenset(SO_MOVER) | frozenset(COLISAO)
 TABELAS_IGNORADAS = frozenset({
     "follow_up_jobs_incidente_20261003",
     "acerto_ja_chamado_20261206",
+    # acerto_card_repetido_20261207: foto dos cards antes do acerto de card repetido de 07/12
+    # (cópia de segurança, sem FK para leads).
+    "acerto_card_repetido_20261207",
 })
 
 
