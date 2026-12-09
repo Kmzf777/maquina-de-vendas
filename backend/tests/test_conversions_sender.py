@@ -69,8 +69,9 @@ def test_next_state_permanente_vira_erro_direto():
     assert s["status"] == "erro" and s["attempts"] == 1
 
 
-def test_next_state_modo_teste_ok_nao_consome_a_linha():
-    s = next_state(_row(attempts=1), SendResult(ok=True, response={"a": 1}), NOW, test_mode=True)
+def test_next_state_modo_teste_ok_no_google_nao_consome_a_linha():
+    """Google em modo teste só valida (`validateOnly`): nada foi registrado, a linha real sai depois."""
+    s = next_state(_row(platform="google", attempts=1), SendResult(ok=True, response={"a": 1}), NOW, test_mode=True)
     assert "status" not in s and "attempts" not in s and "sent_at" not in s
     assert s["claimed_at"] is None and s["last_error"] is None
     assert s["last_response"] == {"modo_teste": True, "resposta": {"a": 1}}
@@ -283,16 +284,19 @@ def test_run_sender_excecao_no_cliente_vira_retentativa(monkeypatch):
     assert last["status"] == "pendente" and last["attempts"] == 1 and last["claimed_at"] is None
 
 
-def test_run_sender_modo_teste_limita_lote_e_mantem_pendente(monkeypatch):
+def test_run_sender_modo_teste_limita_lote_e_meta_aceita_conta_como_enviada(monkeypatch):
+    """S5 (H76, 09/12/2026): evento com `test_event_code` não é descartado pela Meta (doc "Using
+    the API"). Aceito em modo teste, ele já está no conjunto de dados: a linha vira `enviado`
+    (marcada `modo_teste`) e não sai de novo a cada 6 h."""
     _env(monkeypatch, test_mode="true")
     sb, log = _fake_sb([_qrow()])
     monkeypatch.setattr(sender_mod, "get_supabase", lambda: sb)
     monkeypatch.setattr(sender_mod.meta, "send", lambda r, l: SendResult(ok=True, response={"events_received": 1}))
     counts = sender_mod.run_sender(now=NOW, limit=100)
-    assert counts["enviado"] == 0 and counts["pendente"] == 1
+    assert counts["enviado"] == 1 and counts["pendente"] == 0
     assert ("limit", (sender_mod.TEST_MODE_LIMIT,)) in log and sender_mod.TEST_MODE_LIMIT == 10
     assert _updates(log)[-1]["last_response"]["modo_teste"] is True
-    assert "status" not in _updates(log)[-1]
+    assert _updates(log)[-1]["status"] == "enviado"
 
 
 def test_run_sender_modo_teste_erro_nao_vira_erro(monkeypatch):
