@@ -114,6 +114,14 @@ async def _audience_sync_tick() -> None:
     await tick()
 
 
+async def _em_atencao_tick() -> None:
+    # S16b (H79): alerta de ciclo aberto há 30 dias → "Em atenção" + aviso do pop-up.
+    # Desligada sem EM_ATENCAO_ALERTA=on (só conta no log).
+    from app.db.supabase import get_supabase
+    from app.em_atencao.varredura import varrer_alerta
+    await asyncio.to_thread(varrer_alerta, get_supabase())
+
+
 def _bling_varredura_intervalo() -> int:
     from app.bling.config import varredura_intervalo_segundos
     return varredura_intervalo_segundos()
@@ -153,6 +161,8 @@ TASK_SPECS = [
     # Públicos PL/Atacado no Meta e no Google (cartão 4e0494e0): confere a cada 10 min e roda
     # 1x/dia depois da 01:00 (SP); desligado sem AUDIENCE_SYNC_ENABLED.
     ("audience-sync", "periodic", _audience_sync_tick, 600),
+    # S16b (H79): de hora em hora; a regra é por dia, então repetir não muda nada.
+    ("em-atencao-alerta", "periodic", _em_atencao_tick, 3600),
 ]
 
 
