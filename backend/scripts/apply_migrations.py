@@ -12,6 +12,14 @@ Processo (Opt5, spec 2026-07-10-migrations-runner-design.md):
      python -m scripts.apply_migrations --apply [--dry-run]   # aplica só o que falta, em ordem
 
 Env: SUPABASE_PROJECT_REF + SUPABASE_ACCESS_TOKEN (PAT do ambiente-alvo).
+
+H95 (09/12/2026): o banco mora na VPS (Supabase próprio). Com `--psql "<comando>"` (ou
+MIGRATIONS_PSQL) o runner fala com o banco por psql, por exemplo
+  --psql "docker exec -i <supabase_db> psql -U supabase_admin -d postgres".
+`--registrar a.sql,b.sql` (ou `--registrar-lista arquivo.txt`) grava no livro, SEM executar,
+migrações já aplicadas à mão; todas no mesmo instante (desfazer: delete ... where baseline and
+applied_at = <instante>). O sha256 é do arquivo com fim de linha LF; linhas antigas do livro
+gravadas com o sha em CRLF continuam valendo.
 Execução via Supabase Management API (POST /v1/projects/{ref}/database/query) com
 User-Agent explícito — urllib/clientes sem UA tomam Cloudflare 1010.
 Sem Alembic/psycopg: httpx (já no requirements) e stdlib.
@@ -60,6 +68,11 @@ class Plan:
 
 
 def _sha256(path: Path) -> str:
+    """sha256 com fim de linha LF: o mesmo arquivo dá o mesmo sha no Windows e na VPS."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _sha256_bruto(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -85,6 +98,27 @@ def make_executor(project_ref: str, token: str):
         if resp.status_code >= 400:
             raise MigrationError(f"HTTP {resp.status_code}: {resp.text[:300]}")
         return resp.json()
+
+    return run_sql
+
+
+def make_psql_executor(psql_cmd: str):
+    """Executor pela linha de comando do psql (VPS). Devolve linhas como dicts (CSV com cabeçalho)."""
+    import csv
+    import io
+    import shlex
+    import subprocess
+
+    base = shlex.split(psql_cmd) + ["-X", "-q", "--csv", "-v", "ON_ERROR_STOP=1"]
+
+    def run_sql(query: str):
+        r = subprocess.run(base, input=query, text=True, capture_output=True, encoding="utf-8")
+        if r.returncode != 0:
+            raise MigrationError(f"psql saiu com {r.returncode}: {(r.stderr or r.stdout)[:300]}")
+        saida = (r.stdout or "").strip()
+        if not saida:
+            return []
+        return list(csv.DictReader(io.StringIO(saida)))
 
     return run_sql
 
@@ -117,7 +151,7 @@ def build_plan(migrations_dir: Path, run_sql) -> Plan:
     for mf in _list_local(migrations_dir):
         if mf.filename in ledger:
             plan.applied.append(mf.filename)
-            if ledger[mf.filename] != mf.sha256:
+            if ledger[mf.filename] not in (mf.sha256, _sha256_bruto(mf.path)):
                 plan.drift.append(mf.filename)
         else:
             plan.pending.append(mf)
@@ -153,6 +187,27 @@ def cmd_baseline(migrations_dir: Path, run_sql) -> int:
     return len(files)
 
 
+def cmd_registrar(migrations_dir: Path, run_sql, nomes: list[str]) -> list[str]:
+    """Grava no livro, SEM executar, migrações que já estão aplicadas no banco. Um INSERT só:
+    todas ficam com o mesmo `applied_at`, que é a chave do desfazer."""
+    _ensure_ledger(run_sql)
+    ledger = _fetch_ledger(run_sql)
+    locais = {mf.filename: mf for mf in _list_local(migrations_dir)}
+    nomes = [n.strip() for n in nomes if n.strip()]
+    faltam = [n for n in nomes if n not in locais]
+    if faltam:
+        raise MigrationError(f"não estão em supabase/migrations/: {', '.join(faltam)}")
+    ja = [n for n in nomes if n in ledger]
+    if ja:
+        raise MigrationError(f"já estão no livro: {', '.join(ja)}")
+    if not nomes:
+        return []
+    valores = ", ".join(f"('{_esc(n)}', '{_esc(locais[n].sha256)}', true)" for n in nomes)
+    run_sql(f"insert into public.schema_migrations (filename, sha256, baseline) values {valores}")
+    log.info("registradas sem executar: %d", len(nomes))
+    return nomes
+
+
 def cmd_apply(migrations_dir: Path, run_sql, dry_run: bool) -> list[str]:
     plan = build_plan(migrations_dir, run_sql)
     for name in plan.drift:
@@ -183,18 +238,28 @@ def main() -> int:
     group.add_argument("--status", action="store_true", help="lista aplicadas vs pendentes (default)")
     group.add_argument("--baseline", action="store_true", help="registra tudo sem executar (adoção, 1x)")
     group.add_argument("--apply", action="store_true", help="aplica pendentes em ordem lexicográfica")
+    group.add_argument("--registrar", help="lista separada por vírgula: grava no livro sem executar")
+    group.add_argument("--registrar-lista", help="arquivo com um nome por linha: idem")
     parser.add_argument("--dry-run", action="store_true", help="com --apply: só lista o que aplicaria")
+    parser.add_argument("--psql", default=os.environ.get("MIGRATIONS_PSQL"),
+                        help="comando do psql do banco (VPS); sem ele usa a Management API")
     args = parser.parse_args()
 
-    ref = os.environ.get("SUPABASE_PROJECT_REF", "")
-    token = os.environ.get("SUPABASE_ACCESS_TOKEN", "")
-    if not ref or not token:
-        log.error("defina SUPABASE_PROJECT_REF e SUPABASE_ACCESS_TOKEN (PAT do ambiente-alvo)")
-        return 2
-
-    run_sql = make_executor(ref, token)
+    if args.psql:
+        run_sql = make_psql_executor(args.psql)
+    else:
+        ref = os.environ.get("SUPABASE_PROJECT_REF", "")
+        token = os.environ.get("SUPABASE_ACCESS_TOKEN", "")
+        if not ref or not token:
+            log.error("defina --psql (VPS) ou SUPABASE_PROJECT_REF e SUPABASE_ACCESS_TOKEN")
+            return 2
+        run_sql = make_executor(ref, token)
     try:
-        if args.baseline:
+        if args.registrar or args.registrar_lista:
+            nomes = (args.registrar.split(",") if args.registrar
+                     else Path(args.registrar_lista).read_text(encoding="utf-8").splitlines())
+            cmd_registrar(MIGRATIONS_DIR, run_sql, nomes)
+        elif args.baseline:
             cmd_baseline(MIGRATIONS_DIR, run_sql)
         elif args.apply:
             cmd_apply(MIGRATIONS_DIR, run_sql, dry_run=args.dry_run)
