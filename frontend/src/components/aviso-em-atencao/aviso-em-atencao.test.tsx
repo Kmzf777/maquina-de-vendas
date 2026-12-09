@@ -28,7 +28,7 @@ describe("AvisoEmAtencaoJanela", () => {
     expect(janela.getAttribute("aria-modal")).toBe("true");
     expect(screen.getByRole("heading").textContent).toMatch(/2 clientes pararam de comprar/);
     expect(screen.getByText("Carlos")).toBeTruthy();
-    expect(screen.getByText(/R\$ 9\.029 em 12 meses · 79 dias sem pedido/)).toBeTruthy();
+    expect(screen.getAllByText(/R\$ 9\.029 em 12 meses · 79 dias sem pedido/)).toHaveLength(2);
     expect(screen.getByText("lembrete automático")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Abrir conversa de Carlos/ }).getAttribute("href")).toBe("/conversas?lead_id=L1");
   });
