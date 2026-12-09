@@ -113,3 +113,65 @@ def test_status_detecta_drift_de_sha(tmp_path):
     plan = am.build_plan(d, ex)
     assert plan.drift == ["001_a.sql"]
     assert plan.pending == []
+
+
+# ── H95 (Rafael, 09/12/2026, "27 A"): livro na VPS, sha sem depender do fim de linha ──────
+def test_h95_sha_ignora_crlf(tmp_path):
+    a = tmp_path / "a.sql"; a.write_bytes(b"select 1;\r\nselect 2;\r\n")
+    b = tmp_path / "b.sql"; b.write_bytes(b"select 1;\nselect 2;\n")
+    assert am._sha256(a) == am._sha256(b) == hashlib.sha256(b"select 1;\nselect 2;\n").hexdigest()
+
+
+def test_h95_ledger_antigo_com_sha_crlf_nao_vira_drift(tmp_path):
+    """93 linhas do livro foram gravadas com o sha do arquivo em CRLF (checkout do Windows)."""
+    d = tmp_path / "migrations"; d.mkdir()
+    (d / "001_a.sql").write_bytes(b"create table a();\r\n")
+    sha_crlf = hashlib.sha256(b"create table a();\r\n").hexdigest()
+    plan = am.build_plan(d, FakeExecutor(ledger=[{"filename": "001_a.sql", "sha256": sha_crlf}]))
+    assert plan.applied == ["001_a.sql"] and plan.drift == []
+
+
+def test_h95_registrar_lista_grava_so_os_pedidos_sem_executar(tmp_path):
+    d = _mkdir_with(tmp_path, {"001_a.sql": "create table a();", "002_b.sql": "create table b();",
+                              "003_c.sql": "create table c();"})
+    ex = FakeExecutor(ledger=[{"filename": "001_a.sql", "sha256": _sha("create table a();")}])
+    gravados = am.cmd_registrar(d, ex, ["002_b.sql"])
+    assert gravados == ["002_b.sql"]
+    assert not any("create table b()" in q for q in ex.queries)       # nada executado
+    inserts = [q for q in ex.queries if q.lower().startswith("insert into public.schema_migrations")]
+    assert len(inserts) == 1 and "true)" in inserts[0]                  # baseline = true, um lote só
+    assert {r["filename"] for r in ex.ledger} == {"001_a.sql", "002_b.sql"}
+
+
+def test_h95_registrar_recusa_arquivo_que_nao_existe_ou_ja_esta_no_livro(tmp_path):
+    d = _mkdir_with(tmp_path, {"001_a.sql": "x", "002_b.sql": "y"})
+    ex = FakeExecutor(ledger=[{"filename": "001_a.sql", "sha256": _sha("x")}])
+    with pytest.raises(am.MigrationError):
+        am.cmd_registrar(d, ex, ["999_nao_existe.sql"])
+    with pytest.raises(am.MigrationError):
+        am.cmd_registrar(d, ex, ["001_a.sql"])
+    assert not any(q.lower().startswith("insert") for q in ex.queries)
+
+
+def test_h95_executor_psql_le_o_livro_e_para_no_erro(monkeypatch):
+    import subprocess
+    chamadas = []
+
+    class R:
+        def __init__(self, rc, out, err=""):
+            self.returncode, self.stdout, self.stderr = rc, out, err
+
+    def fake_run(cmd, input, **kw):
+        chamadas.append((cmd, input))
+        if "select filename" in input:
+            return R(0, "filename,sha256\n001_a.sql,abc\n")
+        if "quebra" in input:
+            return R(3, "", "ERROR: boom")
+        return R(0, "")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    run_sql = am.make_psql_executor("docker exec -i X psql -U supabase_admin -d postgres")
+    assert run_sql("select filename, sha256 from public.schema_migrations") == [
+        {"filename": "001_a.sql", "sha256": "abc"}]
+    assert "ON_ERROR_STOP=1" in " ".join(chamadas[0][0])
+    with pytest.raises(am.MigrationError):
+        run_sql("quebra;")
