@@ -14,7 +14,8 @@ def test_so_cria_tabelas_novas():
     sql = _sql()
     assert "create table if not exists public.avisos_em_atencao " in sql
     assert "create table if not exists public.avisos_em_atencao_vistos" in sql
-    assert not re.search(r"\b(alter table public\.(?!avisos_em_atencao)|drop |delete |update )", sql)
+    # Nenhum comando que mude o que já existe (começo de linha: "on delete" e "grant ... update" valem).
+    assert not re.search(r"^\s*(alter table public\.(?!avisos_em_atencao)|drop |delete |update |truncate )", sql, re.M)
 
 
 def test_um_aviso_por_cliente_origem_e_episodio():
