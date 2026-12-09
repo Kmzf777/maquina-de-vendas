@@ -108,7 +108,7 @@ describe("buscarEnviosComErro", () => {
     expect(pedido).toContainEqual(["in", "delivery_status", ["failed", "undelivered"]]);
     const desde = new Date(AGORA.getTime() - JANELA_DIAS * 86_400_000).toISOString();
     expect(pedido).toContainEqual(["gte", "created_at", desde]);
-    expect(JANELA_DIAS).toBe(7);
+    expect(JANELA_DIAS).toBe(30); // Rafael, 09/12 ("17 B"): olhar 30 dias para trás
   });
 
   it("some sozinho quando o vendedor mandou depois, na mesma conversa, algo que a Meta aceitou", async () => {

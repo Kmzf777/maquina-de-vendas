@@ -45,10 +45,12 @@ describe("falhas na hora, guardadas no navegador", () => {
     expect(lerFalhasLocais().map((f) => f.conversation_id)).toEqual(["c2"]);
   });
 
-  it("descarta falha com mais de 7 dias", () => {
+  it("guarda a falha por 30 dias, igual à janela do servidor, e descarta depois", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
+    vi.setSystemTime(new Date("2026-11-08T10:00:00Z"));
     registrarFalhaLocal({ ...BASE, codigo: null });
+    vi.setSystemTime(new Date("2026-12-08T09:59:59Z"));
+    expect(lerFalhasLocais()).toHaveLength(1);
     vi.setSystemTime(new Date("2026-12-08T10:00:01Z"));
     expect(lerFalhasLocais()).toEqual([]);
   });
