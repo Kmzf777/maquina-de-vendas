@@ -225,6 +225,9 @@ SO_MOVER = (
     # mover antes, apagar o duplicado apagaria a resposta. Unicidade (tipo, alvo_id) sem lead_id.
     # `outro_lead_id` e `alvo_id` não têm FK e ficam como estão.
     "pendencias_vendedor",
+    # S17 (08/12/2026): respostas das pesquisas de perda e NPS. FK com ON DELETE CASCADE, sem
+    # unicidade com lead_id.
+    "pesquisa_respostas",
 )
 
 # Com unicidade: a linha do duplicado que colidiria com uma do sobrevivente e APAGADA (o
