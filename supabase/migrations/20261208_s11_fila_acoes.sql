@@ -9,6 +9,9 @@
 --      Mudar o tipo de retorno exige DROP + CREATE; os dois vão na mesma transação, então quem
 --      chama a função nunca a encontra ausente. O frontend que está no ar ignora colunas a mais:
 --      a migração pode ir ANTES do push sem quebrar a tela de hoje.
+--   3. (H93, "18 A", 09/12) Mensagem do vendedor que a Meta não entregou (`delivery_status` 'failed'
+--      ou 'undelivered') deixa de contar como resposta, em todo lugar da função. O nulo das
+--      mensagens antigas (de antes do status) continua contando.
 --   Não altera nenhuma tabela existente nem dado.
 --
 -- Quem decide o que some e o que volta é o frontend (`frontend/src/lib/fila-do-dia.ts`, com teste):
@@ -130,7 +133,8 @@ as $$
     from rep0 r
     where not exists (
             select 1 from messages m
-            where m.lead_id = r.lead_id and m.sent_by = 'seller' and m.created_at > r.occurred_at)
+            where m.lead_id = r.lead_id and m.sent_by = 'seller' and coalesce(m.delivery_status, '') not in ('failed', 'undelivered')
+              and m.created_at > r.occurred_at)
       and not exists (
             select 1 from sales s
             where s.lead_id = r.lead_id and s.status <> 'cancelada' and s.sold_at > r.occurred_at)
@@ -191,7 +195,8 @@ as $$
       and ac.retornar_em >= now() - interval '30 days'
       and not exists (
             select 1 from messages m
-            where m.lead_id = ac.lead_id and m.sent_by = 'seller' and m.created_at > ac.retornar_em)
+            where m.lead_id = ac.lead_id and m.sent_by = 'seller' and coalesce(m.delivery_status, '') not in ('failed', 'undelivered')
+              and m.created_at > ac.retornar_em)
   ),
   cand as (
     select vendedor_id, lead_id from esperando
@@ -234,7 +239,7 @@ as $$
   left join lateral (
     select max(m.created_at) as ultima
     from messages m
-    where m.lead_id = k.lead_id and m.sent_by = 'seller'
+    where m.lead_id = k.lead_id and m.sent_by = 'seller' and coalesce(m.delivery_status, '') not in ('failed', 'undelivered')
   ) uv on true
   left join lateral (
     select m.created_at,
