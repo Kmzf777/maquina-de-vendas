@@ -6,7 +6,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 
 const acoes = vi.hoisted(() => ({
   registrarAdiamento: vi.fn(async () => {}),
-  registrarNaoAtendeu: vi.fn(async () => {}),
   encerrarItem: vi.fn(async () => {}),
 }));
 vi.mock("@/components/fila-do-dia/acoes-cliente", async (original) => ({
@@ -18,7 +17,8 @@ import { FilaDoDiaLista } from "@/components/fila-do-dia/fila-do-dia";
 import type { FilaDoDia } from "@/lib/fila-do-dia-leitura";
 import type { ItemFila } from "@/lib/fila-do-dia";
 
-/** Fatia 2 na tela (H2): Adiar, Liguei e Encerrar em cada item. */
+/** Fatia 2 na tela (H2): Adiar e Desistir deste lead em cada item. */
+// Rafael, 09/12: "1 B" tira o "Liguei" (o CRM não liga); "2 A" troca "Encerrar" por "Desistir deste lead".
 
 const AGORA = new Date("2026-12-07T14:00:00Z");
 
@@ -56,15 +56,15 @@ afterEach(() => {
 const linhaDe = (nome: string) => screen.getByText(nome, { exact: false }).closest("li") as HTMLElement;
 
 describe("botões de cada item", () => {
-  it("todo item tem Adiar e Encerrar; só o de ligar tem Liguei", () => {
+  it("todo item tem Adiar e Desistir deste lead; nenhum tem Liguei nem Encerrar", () => {
     render(<FilaDoDiaLista agora={AGORA} fila={fila([PROPOSTA, REPASSE])} />);
-    const prop = within(linhaDe("Paula Lima"));
-    expect(prop.getByRole("button", { name: "Adiar" })).toBeTruthy();
-    expect(prop.getByRole("button", { name: "Liguei" })).toBeTruthy();
-    expect(prop.getByRole("button", { name: "Encerrar" })).toBeTruthy();
-    const rep = within(linhaDe("Carlos Dias"));
-    expect(rep.getByRole("button", { name: "Adiar" })).toBeTruthy();
-    expect(rep.queryByRole("button", { name: "Liguei" })).toBeNull();
+    for (const nome of ["Paula Lima", "Carlos Dias"]) {
+      const l = within(linhaDe(nome));
+      expect(l.getByRole("button", { name: "Adiar" })).toBeTruthy();
+      expect(l.getByRole("button", { name: "Desistir deste lead" })).toBeTruthy();
+      expect(l.queryByRole("button", { name: "Liguei" })).toBeNull();
+      expect(l.queryByRole("button", { name: "Encerrar" })).toBeNull();
+    }
   });
 
   it("Adiar: escolhe o dia, grava, e o item sai da lista", async () => {
@@ -88,29 +88,11 @@ describe("botões de cada item", () => {
     expect((screen.getByLabelText("Voltar no dia") as HTMLInputElement).value).toBe("2026-12-08");
   });
 
-  it("Liguei → não atendeu: grava sem pedir data", async () => {
-    render(<FilaDoDiaLista agora={AGORA} fila={fila([PROPOSTA])} />);
-    fireEvent.click(screen.getByRole("button", { name: "Liguei" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Não atendeu/ }));
-    await waitFor(() => expect(acoes.registrarNaoAtendeu).toHaveBeenCalledWith({ item: PROPOSTA }));
-  });
-
-  it("Liguei → falei e marcamos retorno: pede o dia e grava como adiamento por ligação", async () => {
-    render(<FilaDoDiaLista agora={AGORA} fila={fila([PROPOSTA])} />);
-    fireEvent.click(screen.getByRole("button", { name: "Liguei" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /marcamos retorno/ }));
-    fireEvent.change(screen.getByLabelText("Voltar no dia"), { target: { value: "2026-12-11" } });
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Adiar" }));
-    await waitFor(() =>
-      expect(acoes.registrarAdiamento).toHaveBeenCalledWith({ item: PROPOSTA, retornarDia: "2026-12-11", nota: "", porLigacao: true }),
-    );
-  });
-
-  it("Encerrar: exige o motivo; 'comprou de outro' exige de quem", async () => {
+  it("Desistir deste lead: exige o motivo; 'comprou de outro' exige de quem", async () => {
     render(<FilaDoDiaLista agora={AGORA} fila={fila([REPASSE])} />);
-    fireEvent.click(screen.getByRole("button", { name: "Encerrar" }));
-    const caixa = screen.getByRole("dialog", { name: /Encerrar/ });
-    const confirmar = within(caixa).getByRole("button", { name: "Encerrar" }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("button", { name: "Desistir deste lead" }));
+    const caixa = screen.getByRole("dialog", { name: /Desistir/ });
+    const confirmar = within(caixa).getByRole("button", { name: "Desistir deste lead" }) as HTMLButtonElement;
     expect(confirmar.disabled).toBe(true);
     fireEvent.change(within(caixa).getByLabelText("Motivo"), { target: { value: "comprou_outro" } });
     expect(confirmar.disabled).toBe(true);
@@ -125,10 +107,10 @@ describe("botões de cada item", () => {
   it("falha ao gravar: mostra o erro na caixa e o item continua na lista", async () => {
     acoes.encerrarItem.mockRejectedValueOnce(new Error("O card não foi para Perdido. Mova no quadro."));
     render(<FilaDoDiaLista agora={AGORA} fila={fila([REPASSE])} />);
-    fireEvent.click(screen.getByRole("button", { name: "Encerrar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Desistir deste lead" }));
     const caixa = screen.getByRole("dialog");
     fireEvent.change(within(caixa).getByLabelText("Motivo"), { target: { value: "frete" } });
-    fireEvent.click(within(caixa).getByRole("button", { name: "Encerrar" }));
+    fireEvent.click(within(caixa).getByRole("button", { name: "Desistir deste lead" }));
     expect(await within(caixa).findByText(/Mova no quadro/)).toBeTruthy();
     expect(within(screen.getByRole("list")).getByText("Carlos Dias", { exact: false })).toBeTruthy();
   });

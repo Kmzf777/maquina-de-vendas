@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { encerrarItem, EVENTO_FILA_MUDOU, registrarAdiamento, registrarNaoAtendeu } from "@/components/fila-do-dia/acoes-cliente";
+import { encerrarItem, EVENTO_FILA_MUDOU, registrarAdiamento } from "@/components/fila-do-dia/acoes-cliente";
 import type { ItemFila } from "@/lib/fila-do-dia";
 
 /** Navegador da fatia 2: a ordem das chamadas e o que acontece quando uma falha. */
@@ -45,14 +45,6 @@ describe("registrarAdiamento", () => {
   it("erro do servidor vira exceção com a mensagem dele", async () => {
     responder(/acoes$/, "POST", { status: 400, corpo: { error: "Escolha uma data a partir de amanhã." } });
     await expect(registrarAdiamento({ item: ITEM, retornarDia: "2026-12-01" })).rejects.toThrow("Escolha uma data a partir de amanhã.");
-  });
-});
-
-describe("registrarNaoAtendeu", () => {
-  it("manda só o tipo: a data de volta é o servidor quem calcula", async () => {
-    responder(/acoes$/, "POST", { status: 201 });
-    await registrarNaoAtendeu({ item: ITEM });
-    expect(chamadas[0].corpo).toEqual({ lead_id: "lead-1", vendedor_id: "joao", grupo: "proposta", tipo: "nao_atendeu" });
   });
 });
 
