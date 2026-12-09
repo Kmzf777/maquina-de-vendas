@@ -107,6 +107,26 @@ describe("buscarRepassesPendentes", () => {
     expect(r.repasses.map((x) => x.id)).toEqual(["e2"]);
   });
 
+  it("H93/18 A: mensagem do vendedor que a Meta não entregou NÃO tira o lead da lista", async () => {
+    // A resposta só conta se não falhou: o filtro vai no banco, sem excluir o nulo das antigas.
+    const registro: { tabela: string; chamadas: Chamada[] }[] = [];
+    const sb = sbFalso(base(
+      [evento("e1", "l1", "2026-12-07T10:50:00-03:00")],
+      {
+        messages: (ch) => {
+          const pedeResposta = ch.some(([m, c, v]) => m === "eq" && c === "sent_by" && v === "seller");
+          const filtraFalha = ch.some(
+            ([m, v]) => m === "or" && v === "delivery_status.is.null,delivery_status.not.in.(failed,undelivered)",
+          );
+          // Banco simulado: a única mensagem depois do repasse falhou; só aparece sem o filtro.
+          return pedeResposta && !filtraFalha ? [{ lead_id: "l1", created_at: "2026-12-07T10:56:00-03:00" }] : [];
+        },
+      },
+    ), registro);
+    const r = await buscarRepassesPendentes(sb as never, { userId: JOAO, admin: false, agora: AGORA });
+    expect(r.repasses.map((x) => x.id)).toEqual(["e1"]);
+  });
+
   it("dois repasses do mesmo lead: fica só o mais recente", async () => {
     const sb = sbFalso(base([
       evento("e1", "l1", "2026-12-07T09:00:00-03:00"),
