@@ -12,7 +12,8 @@ import { PassouDoCiclo } from "@/components/alerta-ciclo/passou-do-ciclo";
 
 /**
  * Fila do dia (decisões 28, 30, N53, H13): uma lista só, na ordem em que o vendedor deve atender.
- * Cada item abre a conversa e tem "Adiar", "Encerrar" e, quando é para ligar, "Liguei" (fatia 2, H2).
+ * Cada item abre a conversa e tem "Adiar" e "Desistir deste lead" (fatia 2, H2; "1 B" e "2 A" de 09/12:
+ * sem "Liguei", porque o CRM não liga; desistir leva o card a Perdido com o motivo).
  */
 
 const COR_GRUPO: Record<Grupo, string> = {
@@ -84,11 +85,8 @@ function Item({
         )}
         {onAcao && (
           <span className="inline-flex flex-wrap items-center gap-1">
-            {item.acao === "ligar" && (
-              <button type="button" className={botaoAcao} onClick={() => onAcao("liguei")}>Liguei</button>
-            )}
             <button type="button" className={botaoAcao} onClick={() => onAcao("adiar")}>Adiar</button>
-            <button type="button" className={botaoAcao} onClick={() => onAcao("encerrar")}>Encerrar</button>
+            <button type="button" className={botaoAcao} onClick={() => onAcao("encerrar")}>Desistir deste lead</button>
           </span>
         )}
       </div>
@@ -121,7 +119,7 @@ export function FilaDoDiaLista({
             Fila do dia <span className="text-[#7b7b78]">({itens.length})</span>
           </h2>
           <p className="text-[13px] text-[#7b7b78] mt-0.5">
-            Atenda de cima para baixo. O item sai sozinho quando você responde, adia ou encerra.
+            Atenda de cima para baixo. O item sai sozinho quando você responde, adia ou desiste do lead.
             {fila.atrasados > 0 && <span className="text-[#c41c1c]"> {fila.atrasados} fora do prazo.</span>}
           </p>
         </div>

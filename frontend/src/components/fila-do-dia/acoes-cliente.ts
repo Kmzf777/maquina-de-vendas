@@ -34,17 +34,11 @@ async function enviarAcao(corpo: Record<string, unknown>): Promise<void> {
 
 const doItem = (item: ItemFila) => ({ lead_id: item.lead_id, vendedor_id: item.vendedor_id, grupo: item.grupo });
 
-/** "Adiar" (ou "Liguei → falei e marcamos retorno"): some até o dia escolhido. */
+/** "Adiar": some até o dia escolhido. */
 export async function registrarAdiamento(
   { item, retornarDia, nota = "", porLigacao = false }: { item: ItemFila; retornarDia: string; nota?: string; porLigacao?: boolean },
 ): Promise<void> {
   await enviarAcao({ ...doItem(item), tipo: "adiado", retornar_dia: retornarDia, nota, por_ligacao: porLigacao });
-  avisarQueFilaMudou();
-}
-
-/** "Liguei → não atendeu": a volta (2 dias de trabalho) é o servidor quem calcula. */
-export async function registrarNaoAtendeu({ item }: { item: ItemFila }): Promise<void> {
-  await enviarAcao({ ...doItem(item), tipo: "nao_atendeu" });
   avisarQueFilaMudou();
 }
 
@@ -57,7 +51,7 @@ interface CardAberto {
 const MOVER_NO_QUADRO = "Mova o card no quadro e tente de novo.";
 
 /**
- * "Encerrar": leva cada card aberto do lead (nos funis do vendedor) a Perdido com o motivo,
+ * "Desistir deste lead" (modo "encerrar"): leva cada card aberto do lead (nos funis do vendedor) a Perdido com o motivo,
  * pela rota de cards de sempre, e só então registra a ação. Se um card não mudar, para sem
  * registrar: o item fica na fila e a tela manda mover no quadro.
  */

@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { diaEmSaoPaulo, somarDias, type ItemFila } from "@/lib/fila-do-dia";
 import { LOST_REASONS, validateLostReason, type LostReasonCode } from "@/lib/lost-reason";
-import { encerrarItem, registrarAdiamento, registrarNaoAtendeu } from "@/components/fila-do-dia/acoes-cliente";
+import { encerrarItem, registrarAdiamento } from "@/components/fila-do-dia/acoes-cliente";
 
 /**
- * Caixa dos botões da fila do dia (fatia 2, H2): "Adiar", "Liguei" e "Encerrar".
- * "Liguei" pergunta o que aconteceu e cai em uma das outras duas, ou em "não atendeu".
+ * Caixa dos botões da fila do dia (fatia 2, H2): "Adiar" e "Desistir deste lead".
+ * O "Liguei" saiu em 09/12 ("1 B": o CRM não liga). Internamente o modo de desistir segue "encerrar".
  */
 
-export type ModoAcao = "adiar" | "liguei" | "encerrar";
+export type ModoAcao = "adiar" | "encerrar";
 
 const botaoCheio =
   "inline-flex items-center justify-center bg-[#111111] text-white px-[14px] py-2 rounded-[4px] text-[14px] min-h-[40px] disabled:opacity-40 disabled:cursor-not-allowed";
@@ -35,8 +35,7 @@ export function AcaoDialog({
   /** Gravou: o item sai da lista. */
   onFeito: () => void;
 }) {
-  const [modo, setModo] = useState<ModoAcao>(modoInicial);
-  const [porLigacao, setPorLigacao] = useState(false);
+  const modo = modoInicial;
   const [dia, setDia] = useState("");
   const [nota, setNota] = useState("");
   const [motivo, setMotivo] = useState("");
@@ -47,7 +46,7 @@ export function AcaoDialog({
   const nome = item.nome ?? "lead sem nome";
   const hoje = diaEmSaoPaulo(agora);
   const amanha = somarDias(hoje, 1);
-  const titulo = modo === "adiar" ? "Adiar" : modo === "encerrar" ? "Encerrar" : "Liguei para";
+  const titulo = modo === "adiar" ? "Adiar" : "Desistir de";
   const idTitulo = `acao-fila-${item.lead_id}`;
 
   async function executar(acao: () => Promise<void>) {
@@ -77,31 +76,13 @@ export function AcaoDialog({
           {titulo} <span className="text-[#7b7b78]">{nome}</span>
         </h2>
 
-        {modo === "liguei" && (
-          <div className="mt-4 flex flex-col gap-2">
-            <p className="text-[13px] text-[#7b7b78] mb-1">O que aconteceu na ligação?</p>
-            <button type="button" className={botaoVazado} disabled={enviando}
-              onClick={() => { setPorLigacao(true); setModo("adiar"); }}>
-              Falei com ele e marcamos retorno
-            </button>
-            <button type="button" className={botaoVazado} disabled={enviando}
-              onClick={() => executar(() => registrarNaoAtendeu({ item }))}>
-              Não atendeu (volta em 2 dias úteis)
-            </button>
-            <button type="button" className={botaoVazado} disabled={enviando}
-              onClick={() => { setPorLigacao(true); setModo("encerrar"); }}>
-              Não quer comprar
-            </button>
-          </div>
-        )}
-
         {modo === "adiar" && (
           <form
             className="mt-4 space-y-3"
             onSubmit={(e) => {
               e.preventDefault();
               if (!dia) return;
-              void executar(() => registrarAdiamento({ item, retornarDia: dia, nota, porLigacao }));
+              void executar(() => registrarAdiamento({ item, retornarDia: dia, nota, porLigacao: false }));
             }}
           >
             <p className="text-[13px] text-[#7b7b78]">O item some da fila e volta no começo do expediente do dia escolhido.</p>
@@ -133,10 +114,10 @@ export function AcaoDialog({
             onSubmit={(e) => {
               e.preventDefault();
               if (!motivoValido) return;
-              void executar(() => encerrarItem({ item, motivo: motivo as LostReasonCode, concorrente, nota, porLigacao }));
+              void executar(() => encerrarItem({ item, motivo: motivo as LostReasonCode, concorrente, nota, porLigacao: false }));
             }}
           >
-            <p className="text-[13px] text-[#7b7b78]">O item sai da fila e o card dele vai para Perdido com esse motivo.</p>
+            <p className="text-[13px] text-[#7b7b78]">O lead sai da fila e o card dele vai para Perdido com esse motivo. Se ele escrever de novo, volta para a fila.</p>
             <div>
               <label htmlFor={`${idTitulo}-motivo`} className="block mb-1 text-[13px] text-[#313130]">Motivo</label>
               <select id={`${idTitulo}-motivo`} className={campo} value={motivo} onChange={(e) => setMotivo(e.target.value)}>
@@ -157,19 +138,11 @@ export function AcaoDialog({
             {erro && <p role="alert" className="text-[13px] text-[#c41c1c]">{erro}</p>}
             <div className="flex gap-2 justify-end pt-1">
               <button type="button" className={botaoVazado} onClick={onFechar}>Cancelar</button>
-              <button type="submit" className={botaoCheio} disabled={!motivoValido || enviando}>Encerrar</button>
+              <button type="submit" className={botaoCheio} disabled={!motivoValido || enviando}>Desistir deste lead</button>
             </div>
           </form>
         )}
 
-        {modo === "liguei" && (
-          <div className="mt-4">
-            {erro && <p role="alert" className="text-[13px] text-[#c41c1c] mb-2">{erro}</p>}
-            <div className="flex justify-end">
-              <button type="button" className={botaoVazado} onClick={onFechar}>Cancelar</button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

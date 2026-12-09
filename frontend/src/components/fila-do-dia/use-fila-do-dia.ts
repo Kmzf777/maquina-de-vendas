@@ -48,7 +48,7 @@ export function useFilaDoDia(vendedor: string | null): EstadoDaFila {
     const aoVoltar = () => {
       if (document.visibilityState === "visible") void buscar();
     };
-    // Depois de "Adiar", "Liguei" ou "Encerrar", relê na hora (contagem e retornos).
+    // Depois de "Adiar" ou "Desistir deste lead", relê na hora (contagem e retornos).
     const aoMudar = () => void buscar();
     document.addEventListener("visibilitychange", aoVoltar);
     window.addEventListener("focus", aoVoltar);
