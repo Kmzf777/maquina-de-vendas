@@ -198,3 +198,9 @@ class TestRegistrarAviso:
     def test_origem_invalida_levanta(self):
         with pytest.raises(ValueError):
             registrar_aviso_em_atencao(SbFalso(), "L1", "D1", "outra", episodio="2026-09-21")
+
+
+def test_worker_roda_a_varredura_de_hora_em_hora():
+    from app.worker.main import TASK_SPECS
+    spec = [s for s in TASK_SPECS if s[0] == "em-atencao-alerta"]
+    assert spec and spec[0][1] == "periodic" and spec[0][3] == 3600
