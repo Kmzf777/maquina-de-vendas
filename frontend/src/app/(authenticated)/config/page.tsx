@@ -18,9 +18,14 @@ const BASE_TABS = [
 
 type TabKey = "tags" | "pricing" | "lp-webhook" | "sla" | "bling" | "respostas-rapidas";
 
+/** Abas do vendedor (decisão "9 B" do Rafael, 09/12/2026): só as respostas rápidas. */
+const TABS_VENDEDOR: { key: TabKey; label: string }[] = [{ key: "respostas-rapidas", label: "Respostas Rápidas" }];
+
 export default function ConfigPage() {
-  const [activeTab, setActiveTab] = useState<TabKey>("tags");
+  // null = ainda não escolhida: admin abre em Tags, vendedor em Respostas Rápidas.
+  const [escolhida, setActiveTab] = useState<TabKey | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [papelLido, setPapelLido] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrInitialCreate, setQrInitialCreate] = useState(false);
 
@@ -29,6 +34,7 @@ export default function ConfigPage() {
     supabase.auth.getUser().then(({ data }) => {
       const admin = data.user?.app_metadata?.role === "admin";
       setIsAdmin(admin);
+      setPapelLido(true);
       // O callback do OAuth do Bling volta em /config?bling=ok — abre a aba certa.
       if (admin && new URLSearchParams(window.location.search).has("bling")) {
         setActiveTab("bling");
@@ -47,12 +53,17 @@ export default function ConfigPage() {
     }
   }, []);
 
-  const tabs: { key: TabKey; label: string }[] = [
-    ...BASE_TABS,
-    ...(isAdmin
-      ? [{ key: "sla" as const, label: "SLA" }, { key: "bling" as const, label: "Bling" }]
-      : []),
-  ];
+  const tabs: { key: TabKey; label: string }[] = !papelLido
+    ? []
+    : isAdmin
+      ? [...BASE_TABS, { key: "sla" as const, label: "SLA" }, { key: "bling" as const, label: "Bling" }]
+      : TABS_VENDEDOR;
+  // Aba fora do que o papel pode ver cai na primeira permitida (vendedor: Respostas Rápidas).
+  const activeTab: TabKey | null = !papelLido
+    ? null
+    : tabs.some((t) => t.key === escolhida)
+      ? (escolhida as TabKey)
+      : tabs[0]?.key ?? null;
 
   return (
     <div className="flex flex-col h-full">

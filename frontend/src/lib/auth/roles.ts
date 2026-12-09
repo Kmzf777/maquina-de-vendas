@@ -26,6 +26,8 @@ export const ROLE_PAGES: Record<UserRole, string[]> = {
     "/vendas",
     "/painel-vendas",
     "/busca",
+    // "9 B" (09/12/2026): só a aba Respostas Rápidas; o resto da página continua de admin.
+    "/config",
   ],
 };
 
