@@ -5,7 +5,7 @@
  * uma vez), mas nunca impede de atender: fica numa camada ABAIXO do pop-up de lead novo e
  * do aviso de mensagem (z-50), e "Preciso atender um cliente" libera o CRM por 15 minutos.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const nav = vi.hoisted(() => ({ pathname: "/dashboard", push: vi.fn() }));
@@ -17,6 +17,10 @@ vi.mock("next/navigation", () => ({
 
 import { AvisoJoao } from "./aviso-joao";
 import { CHAVE_LICENCA } from "@/hooks/use-aviso-joao";
+import { ATRASOS } from "@/lib/consulta-espalhada";
+
+// A espera da 1ª consulta (fatia 3 da S18) tem teste próprio; aqui o aviso consulta na hora.
+const ATRASO_ORIGINAL = ATRASOS.avisoJoao;
 
 type Resp = { status?: number; corpo: unknown };
 let respostas: Record<string, Resp[]>;
@@ -35,6 +39,7 @@ function fila(total: number, nomes: string[] = ["José", "Ana"]) {
 }
 
 beforeEach(() => {
+  ATRASOS.avisoJoao = 0;
   localStorage.clear();
   chamadas = [];
   respostas = { "GET /api/me/pendencias": [fila(2)] };
@@ -205,4 +210,8 @@ describe("AvisoJoao", () => {
     await act(async () => { await Promise.resolve(); });
     expect(container.innerHTML).toBe("");
   });
+});
+
+afterAll(() => {
+  ATRASOS.avisoJoao = ATRASO_ORIGINAL;
 });

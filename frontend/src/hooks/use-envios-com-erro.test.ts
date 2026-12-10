@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { lerDispensados, registrarFalhaLocal } from "@/lib/erro-envio-local";
 import { useEnviosComErro } from "./use-envios-com-erro";
+import { ATRASOS } from "@/lib/consulta-espalhada";
+
+const ATRASO_ORIGINAL = ATRASOS.enviosComErro;
 
 const DO_SERVIDOR = {
   id: "m1", conversation_id: "c1", lead_id: "l1", primeiro_nome: "Marcos", tipo: "texto", codigo: 131042,
@@ -15,6 +18,7 @@ let corpo: unknown;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  ATRASOS.enviosComErro = 0; // a espera da 1ª consulta tem teste próprio (abaixo)
   corpo = { user_id: "joao", papel: "vendedor", envios: [DO_SERVIDOR] };
   fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(corpo) } as unknown as Response));
   vi.stubGlobal("fetch", fetchMock);
@@ -22,7 +26,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   localStorage.clear();
+  ATRASOS.enviosComErro = ATRASO_ORIGINAL;
 });
 
 describe("useEnviosComErro", () => {
@@ -60,5 +66,26 @@ describe("useEnviosComErro", () => {
       window.dispatchEvent(new Event("focus"));
     });
     expect(result.current.envios).toHaveLength(1);
+  });
+
+  it("fatia 3: a 1ª consulta espera ATRASOS.enviosComErro e não sai com a aba escondida", async () => {
+    ATRASOS.enviosComErro = 4000;
+    vi.useFakeTimers();
+    renderHook(() => useEnviosComErro());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3999);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
   });
 });
