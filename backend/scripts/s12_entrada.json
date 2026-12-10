@@ -1,0 +1,726 @@
+{
+ "_leia": "S12, 07/12/2026: listas fechadas do aviso 'João, leia'. Só ids (curtos ou inteiros), sem nome nem contato. Origem: pasta crm-investigacao-2026-11-30 (H4 sobra 51; marca própria 4 da S5; 23a433fe H28; F7 54 vendas sem par no Bling; acerto 4 duas de junho; S3A 22 com kit; S3B 22 de Já chamado; fusão faixa 3).",
+ "segmento": [
+  {
+   "lead": "ae28b6e0",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "dcd85bbe",
+   "sugestao": "Private Label"
+  },
+  {
+   "lead": "86b4ca4b",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "41f3403f",
+   "sugestao": "Private Label"
+  },
+  {
+   "lead": "5985dcff",
+   "sugestao": "Private Label"
+  },
+  {
+   "lead": "9df32f6e",
+   "sugestao": "Private Label"
+  },
+  {
+   "lead": "7647aa1b",
+   "sugestao": ""
+  },
+  {
+   "lead": "5cf39c16",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "e69df3c6",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "112d82a3",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "5e9081e8",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "f4d73990",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "95591229",
+   "sugestao": ""
+  },
+  {
+   "lead": "0910d289",
+   "sugestao": ""
+  },
+  {
+   "lead": "728a078e",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "f40b2841",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "d4d2073b",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "4e988f34",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "da6f9e7b",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "c0d436df",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "f233662b",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "de9103fa",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "a94afd61",
+   "sugestao": ""
+  },
+  {
+   "lead": "297f5854",
+   "sugestao": ""
+  },
+  {
+   "lead": "4a2487cd",
+   "sugestao": ""
+  },
+  {
+   "lead": "fec06997",
+   "sugestao": ""
+  },
+  {
+   "lead": "696cc29c",
+   "sugestao": "Private Label"
+  },
+  {
+   "lead": "76da013d",
+   "sugestao": ""
+  },
+  {
+   "lead": "3563e87f",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "12626f63",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "29676f54",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "668a3e65",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "e6888981",
+   "sugestao": ""
+  },
+  {
+   "lead": "db20393b",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "2c3a358f",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "462d673f",
+   "sugestao": ""
+  },
+  {
+   "lead": "ce7ba2f7",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "69bbf6dc",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "0b97ba69",
+   "sugestao": ""
+  },
+  {
+   "lead": "dd10c6ee",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "f2b270ad",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "f830517f",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "d8c45cd1",
+   "sugestao": ""
+  },
+  {
+   "lead": "8a27d5c6",
+   "sugestao": ""
+  },
+  {
+   "lead": "267314ce",
+   "sugestao": ""
+  },
+  {
+   "lead": "b90774a6",
+   "sugestao": ""
+  },
+  {
+   "lead": "359e742a",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "0549f7c1",
+   "sugestao": "Atacado"
+  },
+  {
+   "lead": "00e0e807",
+   "sugestao": ""
+  },
+  {
+   "lead": "72d54bb1",
+   "sugestao": ""
+  },
+  {
+   "lead": "d5e3311d",
+   "sugestao": ""
+  }
+ ],
+ "marca_propria": [
+  "19477d0e",
+  "8a082d51",
+  "ee4df406",
+  "0a94799a"
+ ],
+ "confirma_optout": [
+  "23a433fe"
+ ],
+ "vendas": [
+  {
+   "venda": "ee7ef39c-c772-4fd9-aa64-1da6d61d65e7",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "7e203c70-1e17-42ea-a8ec-0cdfd6297594",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "b3b8eafe-16ef-4050-b30a-ad865fc3b722",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "c4e85d22-b403-4108-958a-af68c4070029",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "645defe8-95d9-42dc-ba63-e8d9ad1b4c91",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "af88e199-90c6-4270-bd30-79c2a018cfd9",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "e9aaccad-1206-4739-a930-826303c19f3e",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "2ceec534-3d11-4f08-b325-13cd58b17193",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "fb0d3664-5ac0-49e9-bc68-9e2cda05edba",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "be8c907a-df33-4021-913e-fffdc0b6dd1f",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "50be61b5-ed88-4aca-9f30-d89a008833fb",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "69c18e36-0e18-442b-a9cd-0b1418d13220",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "1bb9e3cf-0e2b-43b6-8f9a-53e480d5bcbc",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "5fca9a93-6c88-4e38-a082-58bc86ef0093",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "7bcb09ca-350a-4f5f-b03e-ab5bd6e4a403",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "1674ff00-63ec-4073-9cef-3c14c0f737e7",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "c0314276-0511-4e77-a344-54571da5ecb4",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "2a7779bd-8304-4c56-bc95-e0f8e38eb7fa",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "208d6cbb-9a73-46e1-b704-1529a5ddf127",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "d11c6333-a280-480c-9ac9-8c2366ab5be1",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "2211963e-d970-47d3-9bc4-5462324503e1",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "95fb57e2-6627-4475-b717-ac0c02bf4ce6",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "e5d190b3-6e19-4c0e-be77-108a08f327db",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "bdccdd3d-575f-4ad0-a6c2-afa7783cf5e9",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "98374d0f-5ae1-474a-b27e-dc0b234ee687",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "a9b59e10-cb6e-4375-bfd8-6c21de38338e",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "f9f6ac92-81fb-4b78-8e31-998b0958e4ae",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "695a64db-ed43-40c3-9226-5a258b10f8ff",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "97dca5a0-28ec-426a-ae43-131a9b3b180d",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "2045b320-d3c3-405b-a646-2cebf3223082",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "e2691d65-24b7-4be9-b655-95079bdd45ef",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "56ecde24-a6ff-4a06-aab1-337975f2039c",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "bed10eb5-b3f4-4036-9cb6-cc168632489b",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "2de68008-5f7e-4603-ae68-1c42fc38438c",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "ea50399f-8bfe-49fe-bea7-892a857037c5",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "7b85b10f-0591-42d5-a1a5-28d564964cf5",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "639adf72-52af-4b17-b4ef-f379e3663ea7",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "5cd08381-dbe4-4d37-a9c3-da84e62eb0a7",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "22dbd47d-1ced-459b-b815-230537eb3e25",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "a031625f-9cab-4702-9378-8c4d496eed22",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "905d5221-9849-4995-82c8-504534337db2",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "35586c37-9b5e-4365-a3d9-79768ab5a11b",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "5b04d415-bf00-4b24-a2e0-635c08321ee9",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "3119ac73-9fec-420c-9cab-67c4e74ede2b",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "ca9c2b74-83ee-4b6a-a494-29e544d2dc60",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "1a40d4a4-352e-465b-95e8-0385180ef3c1",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "34ce3013-890c-40d4-9190-92672e141cc9",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "23ef0b19-7280-4469-a64a-ca499b51c9b2",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "f8ccc48a-11ca-47ff-a0ef-ab9c64e5fb34",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "e0362daa-fa06-452d-ae36-77393c9a830e",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "46c20afb-15f1-4238-b04b-bae3f5af0e34",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "c87c1c3d-1a7a-4c5b-a97c-cd4c1602b198",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "1eaa8740-4fda-415a-9b2d-bdabf647e866",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "cd2d3ebc-2e4d-45b2-8f21-9aea4c16f964",
+   "sem_par_no_bling": true
+  },
+  {
+   "venda": "829056c6",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "7e203c70",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "3f32b398",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "56785fdf",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "2cd50bf0",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "2da89b84",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "730aeea8",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "ce340b51",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "05f4d77f",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "9f91b5ec",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "3af06c8c",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "3a1a6b53",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "fd576e04",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "a090c725",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "0a32b2e7",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "e3cca7ca",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "97527a8c",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "26d34603",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "2af6e83b",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "bd3314ac",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "cd2d3ebc",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "d99b2a90",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "68c8232b",
+   "sem_par_no_bling": false
+  },
+  {
+   "venda": "134179ca",
+   "sem_par_no_bling": false
+  }
+ ],
+ "ja_chamado": [
+  "e3854662",
+  "c9345a05",
+  "902fdd31",
+  "3d79288f",
+  "9c66b57e",
+  "37a9460a",
+  "adf09d22",
+  "f30e0ef8",
+  "cf073180",
+  "8471a9fb",
+  "cb691d6d",
+  "13a40ecc",
+  "396ca837",
+  "c8b2582d",
+  "ca7aa643",
+  "5e27b32b",
+  "739ca9ef",
+  "3d5238ef",
+  "c287e12f",
+  "66908bfb",
+  "dd8bbd14",
+  "40f394de"
+ ],
+ "mesma_pessoa": [
+  [
+   "04accd75",
+   "fa3dff70"
+  ],
+  [
+   "0801bf74",
+   "930aa3e1"
+  ],
+  [
+   "0e886a2a",
+   "a3cd80d5"
+  ],
+  [
+   "0eea30f4",
+   "de9103fa"
+  ],
+  [
+   "0fe32a98",
+   "e5a0956d"
+  ],
+  [
+   "11ffb811",
+   "934c92d4"
+  ],
+  [
+   "20467e8c",
+   "7eb73509"
+  ],
+  [
+   "20d31501",
+   "c50bb2fa"
+  ],
+  [
+   "23de0475",
+   "0f96ff3c"
+  ],
+  [
+   "27f00713",
+   "cdc8f57c"
+  ],
+  [
+   "2d6c2fab",
+   "e6d442cd"
+  ],
+  [
+   "38d83969",
+   "611d6202"
+  ],
+  [
+   "40a766cb",
+   "b5e8c689"
+  ],
+  [
+   "4780c7ed",
+   "9263664f"
+  ],
+  [
+   "47cc146b",
+   "b3955a94"
+  ],
+  [
+   "4e9f1265",
+   "c257f068"
+  ],
+  [
+   "4ed838a3",
+   "0d32fda5"
+  ],
+  [
+   "620464e5",
+   "b3e43aac"
+  ],
+  [
+   "62227616",
+   "0ef19e9c"
+  ],
+  [
+   "653f67ad",
+   "f885639d"
+  ],
+  [
+   "690c034f",
+   "379c9a72"
+  ],
+  [
+   "7bddd9ea",
+   "cc952c4d"
+  ],
+  [
+   "815137c6",
+   "c8cb3a7c"
+  ],
+  [
+   "8444307a",
+   "3f63814c"
+  ],
+  [
+   "8f0f4040",
+   "80116534"
+  ],
+  [
+   "8f429fc3",
+   "d4481245"
+  ],
+  [
+   "93a619f4",
+   "be3ef3af"
+  ],
+  [
+   "984980d8",
+   "edaf7b36"
+  ],
+  [
+   "9bc2f4f5",
+   "ec44ee4f"
+  ],
+  [
+   "a7541027",
+   "3defe5a1"
+  ],
+  [
+   "ba6256c8",
+   "5749fb27"
+  ],
+  [
+   "bb346114",
+   "35b4b27e"
+  ],
+  [
+   "bcbb75d2",
+   "44b92c84"
+  ],
+  [
+   "c7cde16e",
+   "72236e39"
+  ],
+  [
+   "cb9512fc",
+   "11ced02a"
+  ],
+  [
+   "cdf72a0d",
+   "0bf00e0a"
+  ],
+  [
+   "e1562a46",
+   "f3eb1970"
+  ],
+  [
+   "e392160f",
+   "60ea70c3"
+  ],
+  [
+   "e4fc1830",
+   "05f68114"
+  ],
+  [
+   "f551f3a8",
+   "4fe9d979"
+  ],
+  [
+   "f626bdca",
+   "554b31de"
+  ],
+  [
+   "fefaae0b",
+   "12626f63"
+  ]
+ ]
+}

@@ -44,6 +44,22 @@ O que este arquivo trava:
      textos passam a ser preenchidos pela tela, sem deploy — e o teste existe
      justamente para que a próxima pessoa não "conserte" o que não está quebrado.
 
+ALINHADO EM 05/12/2026 à régua nova (decisões A3, A4, P4, D5, N43, K1, E21 — sessão
+S3b; especificação em `tests/test_s3b_*.py`). O que mudou nos itens acima:
+
+  · item 1: Novo 0/2/4, Em conversa 0/3/7, Proposta 0/3/7 — sempre 3 toques, e o 3º
+    (a despedida) só existe com a chave `terceiro_toque` ligada (P4). Reposição do
+    Atacado: 45/75/105 dias do ÚLTIMO PEDIDO (A4). A do Private Label segue declarada
+    como era, mas com `bloqueio` (não liga). O pós-kit virou cadência do funil novo
+    "João - Degustação" (K1/N43): são SEIS funis e SEIS job types;
+  · item 2: a fonte dos nomes de template novos é `follow_up/templates_joao.CATALOGO`;
+    o script de 13/09 continua sendo a fonte só dos 4 do Private Label;
+  · item 6: REVOGADO. Os toques da prospecção voltaram a nascer com template; os 16
+    antigos (e os 4 `joao_reposicao_atacado_t*`) seguem desconectados, agora porque
+    foram substituídos;
+  · os CHECKs de pares, toques e ajustes foram redefinidos por
+    `20261205_s3b_cadencia.sql`: os cruzamentos código × banco leem esse arquivo.
+
 A suíte não tem banco: sobre a migration o único guarda-rail possível é o TEXTO do
 arquivo — mesmo padrão de `test_sql_apaga_esteiras_joao_2026_09_18.py`.
 """
@@ -64,6 +80,9 @@ SQL_PATH = RAIZ / "supabase" / "migrations" / "20260918_followup_joao_config.sql
 # 18/09 (nenhuma referência nas duas direções); o backfill não é migration nenhuma —
 # é correção pontual de DADO, descartável depois de aplicada uma única vez.
 SQL_AJUSTES = RAIZ / "supabase" / "migrations" / "20260926_followup_joao_ajustes.sql"
+# A migração de 05/12/2026 (S3b) REDEFINE os CHECKs de pares (funil, cadência) e de teto
+# de toques: os cruzamentos código × banco leem ESTA, não mais a de 18/09.
+SQL_S3B = RAIZ / "supabase" / "migrations" / "20261205_s3b_cadencia.sql"
 SQL_BACKFILL = RAIZ / "scripts" / "backfill_reposicao_ja_chamado.sql"
 SCRIPT_TEMPLATES = RAIZ / "scripts" / "create_templates_esteiras_joao.py"
 MIGRATION_FUNIS = RAIZ / "supabase" / "migrations" / "20260910_contrato_etapas_joao.sql"
@@ -102,16 +121,31 @@ OFFSETS = {
     # ── Prospecção: spec 2026-09-23 §1 (a tabela da reunião de 23/09). ──────────
     # Novo: 3 toques, dias 0/2/4 (era 1 toque só).
     "novo": [0, 2, 4],
-    # Em conversa: 4 toques, dias 0/2/4/9 (eram 7, até o dia 28).
-    "em_conversa": [0, 2, 4, 9],
-    # Proposta Enviada: cadência NOVA, 4 toques, dias 0/1/4/8.
-    "proposta": [0, 1, 4, 8],
-    # ── Reposição: intocada, os números são os da ata de 10/09/2026. ───────────
+    # Em conversa: régua de 05/12/2026 (A3/P4) — 3 toques, dias 0/3/7 (eram 4: 0/2/4/9).
+    "em_conversa": [0, 3, 7],
+    # Proposta Enviada: régua de 05/12/2026 (A3/P4) — 3 toques, dias 0/3/7 (eram 4: 0/1/4/8).
+    "proposta": [0, 3, 7],
+    # ── Reposição do PRIVATE LABEL: declarada como na ata de 10/09/2026 (e bloqueada
+    # pela A4). A do Atacado mudou — ver `OFFSETS_POR_PAR`. ─────────────────────
     # 34:24 "o dia 45 ele vai receber uma mensagem... de 15 em 15".
     "reposicao": [0, 15, 30, 45],
     # 38:08/41:12 "uma mensagem a cada três dias até ele falar que não quer mais".
     "em_atencao": [3],
+    # Pós-kit (N43, 05/12/2026): dias 14, 18 e 26 da VENDA = gatilho 14 + 0/4/12.
+    "kit": [0, 4, 12],
 }
+
+# Desde 05/12/2026 os funis-irmãos de Reposição NÃO têm mais os mesmos offsets
+# (decisão A4): o Atacado lembra aos 45, 75 e 105 dias do último pedido (gatilho 45 +
+# 0/30/60), o Private Label segue declarado como era. O par vence o código.
+OFFSETS_POR_PAR = {
+    ("reposicao_atacado", "reposicao"): [0, 30, 60],
+}
+
+
+def _offsets(funil_codigo: str, codigo: str) -> list:
+    return OFFSETS_POR_PAR.get((funil_codigo, codigo), OFFSETS[codigo])
+
 
 GATILHO_DIAS = {
     "novo": 2,          # 23/09 §1 (e 01:07:10, "é de dois dias")
@@ -119,6 +153,7 @@ GATILHO_DIAS = {
     "proposta": 1,      # 23/09 §1 — "24h depois" da proposta
     "reposicao": 45,    # 26:35, 33:28, 34:24
     "em_atencao": 90,   # 38:08, 41:12
+    "kit": 14,          # N43 (05/12/2026): dia 14 depois da VENDA do kit
 }
 
 # O SEGUNDO relógio do gatilho (spec 23/09 §5): dias sem NENHUMA conversa, em AND
@@ -130,6 +165,7 @@ GATILHO_SILENCIO_DIAS = {
     "proposta": 0,      # a proposta recém-enviada É o momento em que houve conversa
     "reposicao": 0,
     "em_atencao": 0,
+    "kit": 0,
 }
 
 # Para onde o card vai 24h depois do último toque, quando o lead nunca respondeu
@@ -142,6 +178,7 @@ ETAPA_FINAL_KEY = {
     "proposta": "em_atencao",
     "reposicao": "em_atencao",
     "em_atencao": None,
+    "kit": "em_atencao",   # E21 (05/12/2026): sem resposta depois do dia 26
 }
 
 # O CONJUNTO de etapas em que cada esteira segue viva (spec 26/09 §3.1) — o campo
@@ -153,6 +190,7 @@ ETAPAS_VIVAS = {
     "proposta": (),
     "reposicao": ("novo", "chamado_reposicao"),
     "em_atencao": (),
+    "kit": (),
 }
 
 # O toque que MOVE o card depois de enviar (spec 26/09 §3.2), por código de
@@ -163,6 +201,7 @@ MOVE_POR_TOQUE = {
     "proposta": {},
     "reposicao": {1: "chamado_reposicao"},
     "em_atencao": {},
+    "kit": {},
 }
 
 GATILHO_STAGE_KEY = {
@@ -171,6 +210,7 @@ GATILHO_STAGE_KEY = {
     "proposta": "proposta_enviada",
     "reposicao": "novo",
     "em_atencao": "novo",
+    "kit": "kit_enviado",   # K1: etapa "Kit enviado" do funil de Degustação
 }
 
 # NOVO (21/09): o rótulo hardcoded da etapa que o gatilho vigia. "Cliente Ativo" é a
@@ -184,9 +224,11 @@ GATILHO_STAGE_ROTULO = {
     "proposta": "Proposta Enviada",
     "reposicao": "Cliente Ativo",
     "em_atencao": "Cliente Ativo",
+    "kit": "Kit enviado",
 }
 
-CODIGOS = ("novo", "em_conversa", "proposta", "reposicao", "em_atencao")
+# Seis desde 05/12/2026: o `kit` virou cadência de tela, no funil de Degustação.
+CODIGOS = ("novo", "em_conversa", "proposta", "reposicao", "em_atencao", "kit")
 
 # As três cadências de prospecção — as que mudaram em 23/09/2026 e as únicas que
 # movem card no fim. `PROSPECCAO` é o par (funil, código) de cada uma.
@@ -198,11 +240,12 @@ PROSPECCAO = tuple(
     (f, c) for f in FUNIS_PROSPECCAO for c in CODIGOS_PROSPECCAO
 )
 
-# Os cinco funis (spec §1). "recuperacao" não tem par válido em CODIGOS — cadência
-# vazia, de propósito.
+# Os SEIS funis: os cinco do spec §1 e, desde 05/12/2026 (K1), "João - Degustação",
+# acrescentado no fim. "recuperacao" não tem par válido em CODIGOS — cadência vazia,
+# de propósito.
 FUNIL_CODIGOS = (
     "atacado", "private_label", "reposicao_atacado", "reposicao_private_label",
-    "recuperacao",
+    "recuperacao", "degustacao",
 )
 
 FUNIS_ATACADO = ("atacado", "reposicao_atacado")
@@ -217,7 +260,12 @@ PIPELINES = {
     "reposicao_atacado": "79e35e6b-01d1-482a-bdf0-64c733ff1ca4",
     "reposicao_private_label": "9c027143-72f6-42d6-861f-a494ba5bbb4f",
     "recuperacao": "fa94029b-d524-4550-919e-67233dfe3a94",
+    # João - Degustação (K1, 04/12/2026). O funil é criado pela migração de OUTRA
+    # sessão (`crm-s3a-degustacao`), que não está nesta branch — por isso ele fica de
+    # fora do cruzamento com `20260910_contrato_etapas_joao.sql`.
+    "degustacao": "28512569-84d4-4319-ac3d-d4eef6843027",
 }
+PIPELINES_FORA_DA_MIGRATION_DOS_FUNIS = ("degustacao",)
 
 # Os pares (funil, cadência) que realmente existem — o equivalente novo de
 # "(codigo, linha)" na suíte antiga. `recuperacao` não aparece: zero cadência.
@@ -232,6 +280,7 @@ PARES = (
     ("reposicao_atacado", "em_atencao"),
     ("reposicao_private_label", "reposicao"),
     ("reposicao_private_label", "em_atencao"),
+    ("degustacao", "kit"),
 )
 
 PARES_REPOSICAO = tuple(p for p in PARES if p[0].startswith("reposicao_"))
@@ -244,6 +293,7 @@ CADENCIAS_POR_FUNIL = {
     "reposicao_atacado": 2,
     "reposicao_private_label": 2,
     "recuperacao": 0,
+    "degustacao": 1,   # só o pós-kit (K1/N43, 05/12/2026)
 }
 
 
@@ -279,6 +329,20 @@ def botoes_por_template(script_templates) -> dict:
 
 
 @pytest.fixture(scope="module")
+def botoes_de_todos(botoes_por_template) -> dict:
+    """Os botões de TODO template que o código declara: os do script de 13/09 e os do
+    catálogo de 05/12/2026 (`templates_joao.CATALOGO`, a fonte dos templates novos).
+
+    Só RESPOSTA RÁPIDA: botão de link abre uma URL, o lead não "responde" com ele.
+    """
+    from app.follow_up.templates_joao import BOTAO_RESPOSTA, CATALOGO
+    mapa = dict(botoes_por_template)
+    for nome, template in CATALOGO.items():
+        mapa[nome] = [b.texto for b in template.botoes if b.tipo == BOTAO_RESPOSTA]
+    return mapa
+
+
+@pytest.fixture(scope="module")
 def sql() -> str:
     assert SQL_PATH.exists(), f"migration não encontrada em {SQL_PATH}"
     return SQL_PATH.read_text(encoding="utf-8")
@@ -298,6 +362,27 @@ def _sem_comentarios(texto: str) -> str:
 @pytest.fixture(scope="module")
 def sql_codigo(sql) -> str:
     return _sem_comentarios(sql)
+
+
+@pytest.fixture(scope="module")
+def sql_s3b_codigo() -> str:
+    """O SQL EXECUTÁVEL da migração de 05/12/2026 (o bloco DESFAZER mora em comentário)."""
+    assert SQL_S3B.exists(), f"migration não encontrada em {SQL_S3B}"
+    return _sem_comentarios(SQL_S3B.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def check_de_toques(sql_s3b_codigo) -> str:
+    """Só o corpo do CHECK `followup_joao_toque_dentro_da_cadencia` da migração de 05/12.
+
+    Recortar o bloco importa: o mesmo arquivo tem `WHERE cadencia = 'kit' AND funil <> ...`
+    nas travas, que um regex solto leria como se fosse o CHECK.
+    """
+    m = re.search(
+        r"ADD CONSTRAINT followup_joao_toque_dentro_da_cadencia CHECK \((.*?)\n\s*\);",
+        sql_s3b_codigo, re.S)
+    assert m, "CHECK de teto de toques não encontrado em 20261205_s3b_cadencia.sql"
+    return m.group(1)
 
 
 @pytest.fixture(scope="module")
@@ -353,14 +438,22 @@ def _stub_catalog():
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# 1. Os cinco funis, os pares (funil, cadência), os números da ata
+# 1. Os seis funis, os pares (funil, cadência), os números da ata
 # ═══════════════════════════════════════════════════════════════════════════════
 class TestOsCincoFunis:
-    def test_existem_os_cinco_e_so_eles(self):
+    """Eram cinco até 04/12/2026; a decisão K1 criou o sexto, "João - Degustação"."""
+
+    def test_existem_os_seis_e_so_eles(self):
         assert cj.FUNIL_CODIGOS == FUNIL_CODIGOS
 
-    def test_funis_tem_exatamente_cinco_entradas(self):
-        assert len(cj.FUNIS) == 5
+    def test_funis_tem_exatamente_seis_entradas(self):
+        assert len(cj.FUNIS) == 6
+
+    def test_a_degustacao_e_o_funil_do_pos_kit(self):
+        # K1/N43 (05/12/2026): o kit saiu dos funis de Reposição e é a ÚNICA cadência
+        # do funil novo.
+        assert [c.codigo for c in cj.funil("degustacao").cadencias] == ["kit"]
+        assert cj.CADENCIAS_COMPLEMENTARES == {}
 
     @pytest.mark.parametrize("funil_codigo", FUNIL_CODIGOS)
     def test_cada_funil_aponta_para_o_pipeline_certo(self, funil_codigo):
@@ -371,7 +464,12 @@ class TestOsCincoFunis:
         # trocado aqui apontaria a cadência para um funil que não é do João, e o
         # erro só apareceria em produção, como "a esteira não pega ninguém".
         fonte = MIGRATION_FUNIS.read_text(encoding="utf-8")
-        for uuid in set(PIPELINES.values()):
+        cruzados = {
+            c: u for c, u in PIPELINES.items()
+            if c not in PIPELINES_FORA_DA_MIGRATION_DOS_FUNIS
+        }
+        assert len(cruzados) == 5
+        for uuid in set(cruzados.values()):
             assert uuid in fonte, uuid
 
     def test_recuperacao_tem_zero_cadencia(self):
@@ -416,13 +514,13 @@ class TestParesFunilCadencia:
     @pytest.mark.parametrize("funil_codigo,codigo", PARES)
     def test_a_contagem_de_toques_e_a_da_ata(self, funil_codigo, codigo):
         toques = cj.cadencia_do_funil(funil_codigo, codigo).touches
-        assert len(toques) == len(OFFSETS[codigo])
+        assert len(toques) == len(_offsets(funil_codigo, codigo))
 
     @pytest.mark.parametrize("funil_codigo,codigo", PARES)
     def test_os_offsets_sao_os_da_ata(self, funil_codigo, codigo):
         toques = cj.cadencia_do_funil(funil_codigo, codigo).touches
         assert [t.offset for t in toques] == [
-            timedelta(days=d) for d in OFFSETS[codigo]
+            timedelta(days=d) for d in _offsets(funil_codigo, codigo)
         ]
 
     @pytest.mark.parametrize("funil_codigo,codigo", PARES)
@@ -600,7 +698,11 @@ class TestParesFunilCadencia:
 
 
 class TestATabelaDePrazosDaReuniao:
-    """A tabela do spec 2026-09-23 §1, redigitada à mão e conferida célula a célula.
+    """A tabela de prazos da prospecção, redigitada à mão e conferida célula a célula.
+
+    Os números são os da RÉGUA DE 05/12/2026 (decisões A3 e P4): três toques em cada
+    cadência, o terceiro (a despedida) atrás da chave `terceiro_toque`. Até 04/12 valia
+    a tabela do spec 2026-09-23 §1 (Em conversa 0/2/4/9, Proposta 0/1/4/8).
 
     É de propósito que ela NÃO seja derivada de `OFFSETS`: este é o teste que existe
     para brigar com o código quando alguém mexer nos dias, e um teste que deriva do
@@ -614,24 +716,20 @@ class TestATabelaDePrazosDaReuniao:
         ("atacado",       "novo",        2,  2),
         ("atacado",       "novo",        3,  4),
         ("atacado",       "em_conversa", 1,  0),
-        ("atacado",       "em_conversa", 2,  2),
-        ("atacado",       "em_conversa", 3,  4),
-        ("atacado",       "em_conversa", 4,  9),
+        ("atacado",       "em_conversa", 2,  3),
+        ("atacado",       "em_conversa", 3,  7),
         ("atacado",       "proposta",    1,  0),
-        ("atacado",       "proposta",    2,  1),
-        ("atacado",       "proposta",    3,  4),
-        ("atacado",       "proposta",    4,  8),
+        ("atacado",       "proposta",    2,  3),
+        ("atacado",       "proposta",    3,  7),
         ("private_label", "novo",        1,  0),
         ("private_label", "novo",        2,  2),
         ("private_label", "novo",        3,  4),
         ("private_label", "em_conversa", 1,  0),
-        ("private_label", "em_conversa", 2,  2),
-        ("private_label", "em_conversa", 3,  4),
-        ("private_label", "em_conversa", 4,  9),
+        ("private_label", "em_conversa", 2,  3),
+        ("private_label", "em_conversa", 3,  7),
         ("private_label", "proposta",    1,  0),
-        ("private_label", "proposta",    2,  1),
-        ("private_label", "proposta",    3,  4),
-        ("private_label", "proposta",    4,  8),
+        ("private_label", "proposta",    2,  3),
+        ("private_label", "proposta",    3,  7),
     ]
 
     @pytest.mark.parametrize("funil_codigo,codigo,toque,dia", TABELA)
@@ -654,11 +752,25 @@ class TestATabelaDePrazosDaReuniao:
     @pytest.mark.parametrize("funil_codigo,codigo", PROSPECCAO)
     def test_o_card_se_move_24h_depois_do_ultimo_toque(self, funil_codigo, codigo):
         # O outro número da tabela: o dia em que o card vai para "Em atenção".
-        # Novo termina no dia 4 e move no 5; Em conversa no 9 e move no 10;
-        # Proposta no 8 e move no 9.
+        # Régua de 05/12/2026 (A3/P4). Com os TRÊS toques (chave `terceiro_toque`
+        # ligada): Novo termina no dia 4 e move no 5; Em conversa e Proposta terminam
+        # no 7 e movem no 8.
         cadencia = cj.cadencia_do_funil(funil_codigo, codigo)
         dia_do_move = cadencia.touches[-1].offset.days + cadencia.dias_ate_mover
-        assert dia_do_move == {"novo": 5, "em_conversa": 10, "proposta": 9}[codigo]
+        assert dia_do_move == {"novo": 5, "em_conversa": 8, "proposta": 8}[codigo]
+        # Com a chave DESLIGADA (o padrão), o último toque que existe é o 2º, e é dele
+        # que o dia do move conta: Novo no 3, Em conversa e Proposta no 4.
+        ligados = cj.toques_ligados(cadencia.touches, {})
+        assert [t.sequence for t in ligados] == [1, 2]
+        assert ligados[-1].offset.days + cadencia.dias_ate_mover == \
+            {"novo": 3, "em_conversa": 4, "proposta": 4}[codigo]
+
+    @pytest.mark.parametrize("funil_codigo,codigo", PROSPECCAO)
+    def test_so_o_ultimo_toque_fica_atras_da_chave(self, funil_codigo, codigo):
+        # P4 (05/12/2026): a despedida só existe com `terceiro_toque` ligado.
+        toques = cj.cadencia_do_funil(funil_codigo, codigo).touches
+        assert [t.chave for t in toques] == [None, None, cj.CHAVE_TERCEIRO_TOQUE]
+        assert cj.toques_ligados(toques, {cj.CHAVE_TERCEIRO_TOQUE: 1}) == toques
 
     @pytest.mark.parametrize("funil_codigo,codigo", PROSPECCAO)
     def test_o_primeiro_toque_sai_no_disparo_do_gatilho(self, funil_codigo, codigo):
@@ -678,12 +790,28 @@ class TestATabelaDePrazosDaReuniao:
             assert a.gatilho_dias == b.gatilho_dias
             assert a.gatilho_silencio_dias == b.gatilho_silencio_dias
 
-    def test_os_prazos_da_reposicao_nao_foram_tocados(self):
-        # O contraponto: a metade do desenho que 23/09 NÃO mexeu.
-        for funil_codigo, codigo in PARES_REPOSICAO:
-            esperado = {"reposicao": [0, 15, 30, 45], "em_atencao": [3]}[codigo]
-            toques = cj.cadencia_do_funil(funil_codigo, codigo).touches
-            assert [t.offset.days for t in toques] == esperado
+    def test_os_prazos_da_reposicao_sao_os_da_a4(self):
+        # Substitui `test_os_prazos_da_reposicao_nao_foram_tocados`: a decisão A4
+        # (04/12/2026) TOCOU a Reposição do Atacado — 45, 75 e 105 dias do último
+        # pedido (gatilho 45 + 0/30/60), pelo relógio da VENDA. A do Private Label e as
+        # duas "Em atenção" seguem declaradas com os números da ata de 10/09, e as três
+        # estão bloqueadas (nenhuma mensagem automática).
+        esperado = {
+            ("reposicao_atacado", "reposicao"): [0, 30, 60],
+            ("reposicao_atacado", "em_atencao"): [3],
+            ("reposicao_private_label", "reposicao"): [0, 15, 30, 45],
+            ("reposicao_private_label", "em_atencao"): [3],
+        }
+        assert set(esperado) == set(PARES_REPOSICAO)
+        for (funil_codigo, codigo), dias in esperado.items():
+            cadencia = cj.cadencia_do_funil(funil_codigo, codigo)
+            assert [t.offset.days for t in cadencia.touches] == dias
+            eh_a_regua_viva = (funil_codigo, codigo) == ("reposicao_atacado", "reposicao")
+            assert bool(cadencia.bloqueio) is (not eh_a_regua_viva)
+            assert cadencia.gatilho_por_venda is eh_a_regua_viva
+        atacado = cj.cadencia_do_funil("reposicao_atacado", "reposicao")
+        assert [atacado.gatilho_dias + t.offset.days for t in atacado.touches] == \
+            [45, 75, 105]
 
 
 class TestHelpersDeFunil:
@@ -755,9 +883,12 @@ class TestJobType:
     def test_o_job_type_e_derivado_do_codigo(self, funil_codigo, codigo):
         assert cj.cadencia_do_funil(funil_codigo, codigo).job_type == f"joao_{codigo}"
 
-    def test_os_job_types_sao_cinco_e_distintos(self):
+    def test_os_job_types_sao_seis_e_distintos(self):
+        # Eram cinco; `joao_kit` entrou em 05/12/2026, quando o pós-kit virou cadência
+        # de um funil de tela (K1/N43).
         assert cj.JOB_TYPES == frozenset(f"joao_{c}" for c in CODIGOS)
-        assert len(cj.JOB_TYPES) == 5
+        assert len(cj.JOB_TYPES) == 6
+        assert "joao_kit" in cj.JOB_TYPES
 
     def test_joao_proposta_entra_sozinho_em_job_types(self):
         # `JOB_TYPES` é derivado de `FUNIS`, então a cadência nova aparece aqui sem
@@ -799,10 +930,25 @@ def _templates_declarados():
 # APROVADOS na Meta e ficaram DESCONECTADOS de propósito em 23/09 (spec §2) — a forma
 # das cadências mudou (7 toques viraram 4) e escolher quais 4 dos 7 sobreviveriam
 # seria uma decisão de TEXTO tomada por quem não escreve o texto.
+#
+# 05/12/2026 (A4): os 4 `joao_reposicao_atacado_t*` se juntaram a eles — a Reposição do
+# Atacado passou a usar `joao_reposicao_45/_75/_105`. São 20 desconectados; dos 24 do
+# script, o código só referencia os 4 do Private Label (cadência bloqueada).
 TEMPLATES_DESCONECTADOS = frozenset(
     {"joao_novo_atacado_t1", "joao_novo_privatelabel_t1"}
     | {f"joao_conversa_atacado_t{n}" for n in range(1, 8)}
     | {f"joao_conversa_privatelabel_t{n}" for n in range(1, 8)}
+    | {f"joao_reposicao_atacado_t{n}" for n in range(1, 5)}
+)
+# Os únicos do script de 13/09 que o código ainda nomeia.
+TEMPLATES_DO_SCRIPT_AINDA_DECLARADOS = frozenset(
+    f"joao_reposicao_privatelabel_t{n}" for n in range(1, 5)
+)
+# Os nomes que APARECEM em mais de um par (funil, cadência), de propósito (régua de
+# 05/12/2026): a despedida é uma só para as seis cadências de prospecção, e os textos
+# de "Em conversa" (toque 1) e de "Proposta" são os mesmos nos dois funis.
+TEMPLATES_COMPARTILHADOS = frozenset(
+    {"joao_despedida", "joao_conversa_1", "joao_proposta_1", "joao_proposta_2"}
 )
 
 
@@ -810,58 +956,99 @@ class TestOsTemplatesSaoOsReais:
     def test_o_script_ainda_declara_24_templates(self, nomes_reais):
         assert len(nomes_reais) == 24
 
-    def test_todo_template_declarado_existe_no_script(self, nomes_reais):
-        declarados = set(_templates_declarados())
-        assert declarados <= nomes_reais, declarados - nomes_reais
+    def test_todo_template_declarado_tem_fonte(self, nomes_reais):
+        # Substitui `test_todo_template_declarado_existe_no_script` (05/12/2026): a
+        # fonte dos nomes NOVOS é o catálogo em código (`templates_joao.CATALOGO`); o
+        # script de 13/09 segue sendo a fonte só dos antigos. Nome que não está em
+        # NENHUMA das duas é envio que morre em runtime — a regra não mudou.
+        from app.follow_up.templates_joao import CATALOGO
+        for f in cj.FUNIS:
+            for cadencia in f.cadencias:
+                nomes = {t.template_name for t in cadencia.touches if t.template_name}
+                if cadencia.bloqueio:
+                    # Cadência que não liga (A4): seguem os nomes antigos, do script.
+                    assert nomes <= nomes_reais, (f.codigo, cadencia.codigo, nomes - nomes_reais)
+                else:
+                    faltam = nomes - set(CATALOGO)
+                    assert not faltam, (f.codigo, cadencia.codigo, faltam)
 
-    def test_so_os_8_da_reposicao_seguem_conectados(self, nomes_reais):
-        # A inversão de 23/09, e o teste mais contraintuitivo deste arquivo: dos 24
-        # aprovados, só os 8 de Reposição continuam sendo referenciados pelo código.
+    def test_do_script_so_os_4_do_private_label_seguem_conectados(self, nomes_reais):
+        # Substitui `test_so_os_8_da_reposicao_seguem_conectados` (A4, 05/12/2026): a
+        # Reposição do Atacado trocou os `_t1.._t4` por `joao_reposicao_45/_75/_105`.
+        # Dos 24 do script sobram os 4 do Private Label — e a cadência deles tem
+        # `bloqueio`: nenhum template do script de 13/09 é enviado hoje.
         declarados = set(_templates_declarados())
-        assert len(declarados) == 8
-        assert all("_reposicao_" in nome for nome in declarados), declarados
+        assert declarados & nomes_reais == TEMPLATES_DO_SCRIPT_AINDA_DECLARADOS
+        assert cj.cadencia_do_funil("reposicao_private_label", "reposicao").bloqueio
 
-    def test_os_16_de_prospeccao_estao_desconectados_DE_PROPOSITO(self, nomes_reais):
+    def test_os_20_antigos_estao_desconectados_DE_PROPOSITO(self, nomes_reais):
         # ⚠️ Este teste falha se alguém "consertar" o código reconectando os nomes
-        # antigos. Não é esquecimento (spec 2026-09-23 §2): os textos das três
-        # cadências passam a ser preenchidos pela TELA, sem deploy. Se o dono do
-        # funil mudar de ideia, muda-se o spec e ESTE teste junto — nunca só o
-        # código.
+        # antigos. Eram 16 (spec 2026-09-23 §2) e viraram 20 com a A4. A régua de
+        # 05/12/2026 usa os nomes NOVOS do catálogo; reconectar um `_tN` antigo
+        # mandaria o texto que a validação de 04/12 reprovou.
         assert nomes_reais - set(_templates_declarados()) == TEMPLATES_DESCONECTADOS
+        assert len(TEMPLATES_DESCONECTADOS) == 20
 
-    def test_os_16_desconectados_continuam_existindo_na_meta(self, nomes_reais):
+    def test_os_desconectados_continuam_existindo_na_meta(self, nomes_reais):
         # Desconectado não é apagado: eles seguem aprovados, prontos para serem
         # escolhidos pela tela.
         assert TEMPLATES_DESCONECTADOS <= nomes_reais
 
     def test_nenhum_template_se_repete_entre_toques(self):
         # `broadcast/worker.py::_template_dedup_guardrail` não vale aqui: reusar um
-        # nome faria o MESMO texto sair duas vezes para o mesmo lead.
+        # nome DENTRO de uma cadência faria o MESMO texto sair duas vezes para o
+        # mesmo lead.
+        for f in cj.FUNIS:
+            for cadencia in f.cadencias:
+                nomes = [t.template_name for t in cadencia.touches if t.template_name]
+                assert len(nomes) == len(set(nomes)), (f.codigo, cadencia.codigo, nomes)
+        # Entre cadências, desde 05/12/2026 a repetição existe e é uma lista FECHADA
+        # (a despedida única e os textos iguais nos dois funis). Qualquer outro nome
+        # repetido é engano de digitação, e este teste o pega.
         declarados = _templates_declarados()
-        assert len(declarados) == len(set(declarados))
+        repetidos = {nome for nome in declarados if declarados.count(nome) > 1}
+        assert repetidos == TEMPLATES_COMPARTILHADOS
 
-    @pytest.mark.parametrize("funil_codigo,codigo",
-                              [p for p in PARES_REPOSICAO if p[1] == "reposicao"])
-    def test_o_toque_n_usa_o_template_terminado_em_tn(self, funil_codigo, codigo):
-        for toque in cj.cadencia_do_funil(funil_codigo, codigo).touches:
+    def test_o_toque_n_do_private_label_usa_o_template_terminado_em_tn(self):
+        # Só o Private Label ficou com os nomes `_tN` (cadência declarada e bloqueada).
+        for toque in cj.cadencia_do_funil("reposicao_private_label", "reposicao").touches:
             assert toque.template_name.endswith(f"_t{toque.sequence}"), toque
+
+    def test_o_template_da_reposicao_do_atacado_leva_o_dia_do_ultimo_pedido(self):
+        # A4 (05/12/2026): os nomes passaram a dizer o DIA contado do último pedido
+        # (`joao_reposicao_45/_75/_105`). O nome tem de bater com gatilho + offset:
+        # mexer num sem mexer no outro mandaria o texto "45 dias" no dia 75.
+        cadencia = cj.cadencia_do_funil("reposicao_atacado", "reposicao")
+        for toque in cadencia.touches:
+            dia = cadencia.gatilho_dias + toque.offset.days
+            assert toque.template_name == f"joao_reposicao_{dia}", toque
+        assert [t.template_name for t in cadencia.touches] == [
+            "joao_reposicao_45", "joao_reposicao_75", "joao_reposicao_105"]
 
     def test_o_funil_do_template_bate_com_o_funil_da_cadencia(self):
         # Trocar Atacado por Private Label mandaria a cadência inteira com o texto
-        # da linha errada, sem erro em lugar nenhum. Só sobra a Reposição para
-        # conferir — é a única cadência com template no código.
-        for funil_codigo in FUNIS_ATACADO:
-            cadencia = cj.cadencia_do_funil(funil_codigo, "reposicao")
-            if cadencia is None:
-                continue
-            for toque in cadencia.touches:
-                assert "_atacado_" in toque.template_name
-        for funil_codigo in FUNIS_PRIVATE_LABEL:
-            cadencia = cj.cadencia_do_funil(funil_codigo, "reposicao")
-            if cadencia is None:
-                continue
-            for toque in cadencia.touches:
-                assert "_privatelabel_" in toque.template_name
+        # da linha errada, sem erro em lugar nenhum. Desde 05/12/2026 a prospecção
+        # voltou a ter template no código, então a conferência vale para TODO toque:
+        # nome que diz a linha só pode morar num funil daquela linha.
+        for f in cj.FUNIS:
+            for cadencia in f.cadencias:
+                for toque in cadencia.touches:
+                    nome = toque.template_name or ""
+                    if "_atacado_" in nome:
+                        assert f.codigo in FUNIS_ATACADO, (f.codigo, nome)
+                    if "_pl_" in nome or "_privatelabel_" in nome:
+                        assert f.codigo in FUNIS_PRIVATE_LABEL, (f.codigo, nome)
+        # E os toques que TÊM texto por linha continuam dizendo a linha (senão o laço
+        # acima passaria por vacuidade).
+        por_linha = {"atacado": "_atacado_", "private_label": "_pl_"}
+        for funil_codigo, marca in por_linha.items():
+            novo = cj.cadencia_do_funil(funil_codigo, "novo").touches
+            conversa = cj.cadencia_do_funil(funil_codigo, "em_conversa").touches
+            assert marca in novo[0].template_name
+            assert marca in novo[1].template_name
+            assert marca in conversa[1].template_name
+        for toque in cj.cadencia_do_funil("reposicao_private_label", "reposicao").touches:
+            assert "_privatelabel_" in toque.template_name
 
     def test_em_atencao_ainda_nao_tem_template(self):
         # A 4ª cadência nasceu depois do lote de 13/09 e NÃO tem texto aprovado na
@@ -871,20 +1058,20 @@ class TestOsTemplatesSaoOsReais:
             for toque in cj.cadencia_do_funil(funil_codigo, "em_atencao").touches:
                 assert toque.template_name is None
 
-    @pytest.mark.parametrize("funil_codigo,codigo", PROSPECCAO)
-    def test_TODOS_os_toques_da_prospeccao_nascem_sem_template(
-        self, funil_codigo, codigo,
-    ):
-        # O mesmo de cima, do lado do toque: nenhum dos 22 (3+4+4, vezes dois
-        # funis) referencia template.
-        for toque in cj.cadencia_do_funil(funil_codigo, codigo).touches:
-            assert toque.template_name is None, toque
+    # `test_TODOS_os_toques_da_prospeccao_nascem_sem_template`: premissa REVOGADA em 05/12/2026 (A3/P4/D5) — o teste novo é `test_s3b_prospeccao_2026_12_05.py::test_toques_declarados`.
 
-    def test_sao_22_toques_sem_template_na_prospeccao(self):
-        total = sum(
-            len(cj.cadencia_do_funil(f, c).touches) for f, c in PROSPECCAO
-        )
-        assert total == 22
+    def test_sao_18_toques_na_prospeccao_e_todos_com_template(self):
+        # Substitui `test_sao_22_toques_sem_template_na_prospeccao`: a régua de
+        # 05/12/2026 tem 3 toques em cada uma das 6 cadências (eram 3+4+4, vezes dois
+        # funis), e todos nascem com o nome do template. Com a chave `terceiro_toque`
+        # desligada (o padrão), EXISTEM 12.
+        toques = [t for f, c in PROSPECCAO for t in cj.cadencia_do_funil(f, c).touches]
+        assert len(toques) == 18
+        assert all(t.template_name for t in toques)
+        assert sum(
+            len(cj.toques_ligados(cj.cadencia_do_funil(f, c).touches, {}))
+            for f, c in PROSPECCAO
+        ) == 12
 
     @pytest.mark.parametrize("funil_codigo", ("reposicao_atacado",
                                                "reposicao_private_label"))
@@ -893,15 +1080,18 @@ class TestOsTemplatesSaoOsReais:
         assert cj.toques_sem_template(funil_codigo, "em_atencao") == (1,)
 
     @pytest.mark.parametrize("funil_codigo,codigo", PROSPECCAO)
-    def test_nenhuma_das_tres_pode_ser_ligada_e_a_recusa_nomeia_todo_toque(
-        self, funil_codigo, codigo,
-    ):
-        # `toques_sem_template` devolve TODAS as sequences — é o que a API usa para
-        # recusar `ativa:true` nomeando cada toque vazio, em vez de recusar em
-        # silêncio.
-        toques = cj.cadencia_do_funil(funil_codigo, codigo).touches
-        assert cj.toques_sem_template(funil_codigo, codigo) == \
-            tuple(range(1, len(toques) + 1))
+    def test_as_tres_ja_nascem_sem_toque_vazio(self, funil_codigo, codigo):
+        # Substitui `test_nenhuma_das_tres_pode_ser_ligada_e_a_recusa_nomeia_todo_toque`
+        # (premissa revogada em 05/12/2026): os toques nascem com template, então
+        # `toques_sem_template` não tem o que nomear. O que segura a ativação agora é
+        # a APROVAÇÃO do template na Meta e a foto do toque 2 (trava da API).
+        assert cj.toques_sem_template(funil_codigo, codigo) == ()
+
+    def test_a_recusa_continua_nomeando_o_toque_vazio_onde_ele_existe(self):
+        # O mecanismo não mudou: onde há toque sem template ("Em atenção"), a função
+        # devolve a sequence dele — é o que a API usa para recusar nomeando o toque.
+        for funil_codigo in FUNIS_REPOSICAO:
+            assert cj.toques_sem_template(funil_codigo, "em_atencao") == (1,)
 
     def test_preencher_a_tela_destrava_a_cadencia_sem_deploy(self):
         # O outro lado da decisão: a sobreposição do banco (o que a tela grava) é o
@@ -917,10 +1107,18 @@ class TestOsTemplatesSaoOsReais:
         assert faltando == ()
 
     def test_preencher_so_uma_parte_nao_destrava(self):
+        # Até 04/12 o cenário era a Proposta com 4 toques vazios. Desde a régua de
+        # 05/12/2026 a única cadência com toque vazio é "Em atenção" (1 toque), então
+        # "uma parte" é preencher o toque ERRADO: gravar o template num toque que não
+        # existe não fecha o buraco do que existe.
         faltando = cj.toques_sem_template(
-            "atacado", "proposta", {"toques": {1: {"template_name": "x"}}},
+            "reposicao_atacado", "em_atencao", {"toques": {2: {"template_name": "x"}}},
         )
-        assert faltando == (2, 3, 4)
+        assert faltando == (1,)
+        # E sobrepor UM toque da Proposta não apaga o template dos outros dois.
+        toques = cj.resolver_cadencia(
+            "atacado", "proposta", {"toques": {1: {"template_name": "x"}}})
+        assert [t.template_name for t in toques] == ["x", "joao_proposta_2", "joao_despedida"]
 
     def test_override_de_template_fecha_o_buraco_de_em_atencao(self):
         faltando = cj.toques_sem_template(
@@ -987,15 +1185,19 @@ class TestAdiamentoDoBotaoDeEstoque:
         dias = cj.ADIAMENTO_ESTOQUE.days
         toques = cj.resolver_cadencia("reposicao_atacado", "reposicao")
         adiados = cj.adiar_toques(toques, ultimo_enviado=1)
-        assert [t.sequence for t in adiados] == [2, 3, 4]
-        assert [t.offset.days for t in adiados] == [15 + dias, 30 + dias, 45 + dias]
+        # Régua de 05/12/2026 (A4): a Reposição do Atacado tem 3 toques (0/30/60).
+        assert [t.sequence for t in adiados] == [2, 3]
+        assert [t.offset.days for t in adiados] == [30 + dias, 60 + dias]
 
     def test_adiar_nao_recomeca_a_contagem(self):
         # 41:40: "adia, sem recomeçar". Recomeçar seria devolver a cadência
         # inteira a partir do toque 1 — o lead receberia de novo o texto que já leu.
         toques = cj.resolver_cadencia("reposicao_atacado", "reposicao")
         adiados = cj.adiar_toques(toques, ultimo_enviado=2)
-        assert [t.sequence for t in adiados] == [3, 4]
+        assert [t.sequence for t in adiados] == [3]
+        # No funil-irmão, que segue com 4 toques declarados, sobram os dois últimos.
+        do_pl = cj.resolver_cadencia("reposicao_private_label", "reposicao")
+        assert [t.sequence for t in cj.adiar_toques(do_pl, ultimo_enviado=2)] == [3, 4]
 
     def test_adiar_preserva_o_espacamento_entre_os_toques(self):
         toques = cj.resolver_cadencia("reposicao_atacado", "reposicao")
@@ -1006,7 +1208,8 @@ class TestAdiamentoDoBotaoDeEstoque:
 
     def test_adiar_depois_do_ultimo_toque_nao_sobra_nada(self):
         toques = cj.resolver_cadencia("reposicao_atacado", "reposicao")
-        assert cj.adiar_toques(toques, ultimo_enviado=4) == ()
+        assert cj.adiar_toques(toques, ultimo_enviado=len(toques)) == ()
+        assert len(toques) == 3
 
     def test_adiar_nao_muta_a_tupla_de_origem(self):
         toques = cj.resolver_cadencia("reposicao_atacado", "reposicao")
@@ -1014,10 +1217,13 @@ class TestAdiamentoDoBotaoDeEstoque:
         cj.adiar_toques(toques, ultimo_enviado=1)
         assert [t.offset for t in toques] == antes
 
-    def test_so_aceita_adiamento_o_toque_cujo_template_tem_o_botao(self, botoes_por_template):
-        # A verdade está no template aprovado, não na nossa memória: o toque que NÃO
-        # tem o botão "Ainda tenho estoque" não pode declarar que aceita o adiamento
-        # — ninguém conseguiria apertá-lo.
+    def test_so_aceita_adiamento_o_toque_cujo_template_tem_o_botao(self, botoes_de_todos):
+        # A verdade está no template, não na nossa memória: o toque que NÃO tem o
+        # botão "Ainda tenho estoque" não pode declarar que aceita o adiamento —
+        # ninguém conseguiria apertá-lo. Desde 05/12/2026 os botões vêm do script de
+        # 13/09 (Private Label) OU do catálogo em código (todo o resto); na régua
+        # nova só o toque 2 da Reposição do Atacado tem o botão.
+        botoes_por_template = botoes_de_todos
         for f in cj.FUNIS:
             for cadencia in f.cadencias:
                 for toque in cadencia.touches:
@@ -1029,6 +1235,8 @@ class TestAdiamentoDoBotaoDeEstoque:
                     }
                     tem_botao = bool(cj.ROTULOS_ADIAMENTO & rotulos)
                     assert toque.aceita_adiamento is tem_botao, toque.template_name
+        atacado = cj.cadencia_do_funil("reposicao_atacado", "reposicao")
+        assert [t.aceita_adiamento for t in atacado.touches] == [False, True, False]
 
     def test_o_ultimo_toque_da_reposicao_nao_aceita_adiamento(self):
         # É a despedida ("vou parar de te chamar") — não tem o que adiar.
@@ -1052,6 +1260,12 @@ class TestAdiamentoDoBotaoDeEstoque:
 
 class TestAdiamentoDaRespostaComum:
     """O TERCEIRO ramo (spec 2026-09-25 §3.3): responder qualquer coisa adia 3 dias.
+
+    ⚠️ Desde 05/12/2026 (A3/D5) o SERVIÇO não usa mais este ramo: resposta comum
+    ENCERRA a matrícula (`service.RESPOSTA_ENCERRAR`; ver
+    `test_s3b_prospeccao_2026_12_05.py::test_resposta_comum_encerra_a_matricula`). O que
+    este bloco segue travando é só o que continua em `cadence_joao`: a constante, a
+    relação dela com o adiamento do botão e a função pura que serve aos dois prazos.
 
     Nasce aqui, ao lado do adiamento de 60 dias, porque os dois são o MESMO mecanismo
     com distâncias diferentes — e porque é só lado a lado que dá para ver a relação que
@@ -1081,8 +1295,9 @@ class TestAdiamentoDaRespostaComum:
         toques = cj.resolver_cadencia("reposicao_atacado", "reposicao")
         adiados = cj.adiar_toques(
             toques, ultimo_enviado=1, adiamento=cj.ADIAMENTO_RESPOSTA)
-        assert [t.sequence for t in adiados] == [2, 3, 4]
-        assert [t.offset.days for t in adiados] == [15 + 3, 30 + 3, 45 + 3]
+        # Régua de 05/12/2026 (A4): 3 toques, 0/30/60.
+        assert [t.sequence for t in adiados] == [2, 3]
+        assert [t.offset.days for t in adiados] == [30 + 3, 60 + 3]
 
     def test_o_adiamento_curto_tambem_preserva_o_espacamento(self):
         toques = cj.resolver_cadencia("reposicao_atacado", "reposicao")
@@ -1441,7 +1656,9 @@ class TestOToqueQueMoveOCard:
     def test_so_o_primeiro_toque_da_reposicao_move(self, funil_codigo):
         toques = cj.cadencia_do_funil(funil_codigo, "reposicao").touches
         assert toques[0].move_para == "chamado_reposicao"
-        assert [t.move_para for t in toques[1:]] == [None, None, None]
+        # A4 (05/12/2026): 3 toques no Atacado; o Private Label segue com 4 declarados.
+        resto = {"reposicao_atacado": 2, "reposicao_private_label": 3}[funil_codigo]
+        assert [t.move_para for t in toques[1:]] == [None] * resto
 
     def test_nenhuma_cadencia_de_prospeccao_move_no_meio(self):
         # A exceção é estreita: quem move no MEIO é só a Reposição. As três de
@@ -1471,7 +1688,7 @@ class TestOToqueQueMoveOCard:
                         continue
                     assert toque.move_para != cadencia.etapa_final_key
 
-    def test_o_toque_que_move_continua_mandando_template(self, botoes_por_template):
+    def test_o_toque_que_move_continua_mandando_template(self, botoes_de_todos):
         # O move é um EFEITO do toque, não um toque à parte: o toque 1 da Reposição
         # envia a mensagem E move. Um `move_para` num toque sem template seria um
         # job que só move card, que é outra coisa (o do fim da cadência).
@@ -1481,7 +1698,8 @@ class TestOToqueQueMoveOCard:
                     if toque.move_para is None:
                         continue
                     assert toque.template_name, (f.codigo, cadencia.codigo)
-                    assert toque.template_name in botoes_por_template
+                    # Existe de verdade: no script de 13/09 ou no catálogo de 05/12.
+                    assert toque.template_name in botoes_de_todos
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1503,11 +1721,11 @@ class TestResolverCadencia:
             1: {"dias": 1, "template_name": "t_um"},
             2: {"dias": 2, "template_name": "t_dois"},
             3: {"dias": 3, "template_name": "t_tres"},
-            4: {"dias": 4, "template_name": "t_quatro"},
         }}
+        # Régua de 05/12/2026 (A4): a Reposição do Atacado tem 3 toques.
         toques = cj.resolver_cadencia("reposicao_atacado", "reposicao", overrides)
-        assert [t.offset.days for t in toques] == [1, 2, 3, 4]
-        assert [t.template_name for t in toques] == ["t_um", "t_dois", "t_tres", "t_quatro"]
+        assert [t.offset.days for t in toques] == [1, 2, 3]
+        assert [t.template_name for t in toques] == ["t_um", "t_dois", "t_tres"]
 
     def test_override_parcial_mistura_na_chave_certa(self):
         # O requisito central da ata (33:28) na sua forma mais fina: João mexe em UM
@@ -1520,7 +1738,7 @@ class TestResolverCadencia:
         assert toques[1].template_name == codigo[1].template_name
         assert toques[0] == codigo[0]
         assert toques[2] == codigo[2]
-        assert toques[3] == codigo[3]
+        assert len(toques) == len(codigo) == 3  # A4 (05/12/2026): eram 4
 
     def test_override_so_de_template_nao_mexe_nos_dias(self):
         # O caminho normal da prospecção depois de 23/09: a tela preenche o TEXTO
@@ -1565,7 +1783,12 @@ class TestResolverCadencia:
             "reposicao_atacado", "reposicao",
             {"toques": {3: {"dias": None, "template_name": None}}},
         )
-        assert len(toques) == 4
+        assert len(toques) == 3  # A4 (05/12/2026): eram 4
+        do_pl = cj.resolver_cadencia(
+            "reposicao_private_label", "reposicao",
+            {"toques": {3: {"dias": None, "template_name": None}}},
+        )
+        assert len(do_pl) == 4
 
     def test_devolve_tupla(self):
         assert isinstance(cj.resolver_cadencia("atacado", "novo"), tuple)
@@ -1842,7 +2065,12 @@ class TestMigrationCriaAsDuasTabelas:
 class TestMigrationNaoDeixaAdicionarToque:
     """A trava estrutural, do lado do banco: a tabela é sobreposição, não um
     builder. Sem o CHECK, um INSERT com toque=9 na cadência "Novo" seria aceito
-    pelo banco e ignorado em silêncio pelo código."""
+    pelo banco e ignorado em silêncio pelo código.
+
+    Desde 05/12/2026 o CHECK que vale é o de `20261205_s3b_cadencia.sql`, que derruba e
+    recria o de 18/09 (fixture `check_de_toques`). O teto é por CADÊNCIA, sem funil: na
+    Reposição ele é 4, o do Private Label, e cobre os 3 do Atacado.
+    """
 
     @staticmethod
     def _teto_do_check(sql_codigo: str, codigo: str) -> int:
@@ -1863,29 +2091,41 @@ class TestMigrationNaoDeixaAdicionarToque:
         return int(igual.group(1))
 
     @pytest.mark.parametrize("codigo", CODIGOS)
-    def test_o_check_limita_o_numero_do_toque_ao_que_a_cadencia_tem(self, sql_codigo, codigo):
-        assert self._teto_do_check(sql_codigo, codigo) == len(OFFSETS[codigo])
+    def test_o_check_limita_o_numero_do_toque_ao_que_a_cadencia_tem(
+        self, check_de_toques, codigo,
+    ):
+        maior = max(len(_offsets(f, c)) for f, c in PARES if c == codigo)
+        assert self._teto_do_check(check_de_toques, codigo) == maior
 
     @pytest.mark.parametrize("codigo", CODIGOS)
-    def test_o_teto_do_check_bate_com_FUNIS_de_verdade(self, sql_codigo, codigo):
+    def test_o_teto_do_check_bate_com_FUNIS_de_verdade(self, check_de_toques, codigo):
         # O cruzamento que impede código e banco de divergir em silêncio: o teto do
         # CHECK contra a contagem REAL de toques em `cadence_joao.FUNIS` (e não
         # contra a tabela `OFFSETS` deste arquivo, que é uma terceira cópia).
         do_codigo = {
-            len(c.touches) for f in cj.FUNIS for c in f.cadencias if c.codigo == codigo
+            f.codigo: len(c.touches)
+            for f in cj.FUNIS for c in f.cadencias if c.codigo == codigo
         }
-        assert len(do_codigo) == 1, (codigo, do_codigo)  # funis-irmãos são iguais
-        assert self._teto_do_check(sql_codigo, codigo) == do_codigo.pop()
+        assert do_codigo, codigo
+        # Funis-irmãos são iguais em toda cadência MENOS na Reposição, desde a A4
+        # (05/12/2026): 3 no Atacado, 4 declarados no Private Label. O CHECK não tem
+        # funil, então o teto é o MAIOR dos dois.
+        if codigo == "reposicao":
+            assert do_codigo == {"reposicao_atacado": 3, "reposicao_private_label": 4}
+        else:
+            assert len(set(do_codigo.values())) == 1, (codigo, do_codigo)
+        assert self._teto_do_check(check_de_toques, codigo) == max(do_codigo.values())
 
-    def test_o_check_lista_as_cinco_cadencias(self, sql_codigo):
+    def test_o_check_lista_as_seis_cadencias(self, check_de_toques):
         for codigo in CODIGOS:
-            assert f"'{codigo}'" in sql_codigo
+            assert f"'{codigo}'" in check_de_toques
 
-    def test_o_check_nao_tem_cadencia_a_mais_nem_a_menos(self, sql_codigo):
+    def test_o_check_nao_tem_cadencia_a_mais_nem_a_menos(self, check_de_toques):
         # O outro lado: uma cadência apagada do código e esquecida no CHECK deixaria
         # o banco aceitando linha que o motor nunca lê.
-        no_sql = set(re.findall(r"cadencia = '(\w+)'", sql_codigo))
+        no_sql = set(re.findall(r"cadencia = '(\w+)'", check_de_toques))
         assert no_sql == {c.codigo for f in cj.FUNIS for c in f.cadencias}
+        assert len(no_sql) == 6
 
     def test_o_check_lista_os_funis_com_cadencia(self, sql_codigo):
         for funil_codigo in ("atacado", "private_label", "reposicao_atacado",
@@ -1903,11 +2143,20 @@ class TestMigrationNaoDeixaAdicionarToque:
 
 class TestMigrationParFunilCadenciaBateComOCodigo:
     """O teste que impede o código (`cadence_joao.FUNIS`) e o banco (o CHECK
-    `followup_joao_cadencia_par_valido`) de divergir silenciosamente."""
+    `followup_joao_cadencia_par_valido`) de divergir silenciosamente.
+
+    O CHECK que vale é o de `20261205_s3b_cadencia.sql` (05/12/2026): o kit saiu dos
+    funis de Reposição e entrou no funil `degustacao`.
+    """
 
     def test_cada_funil_do_codigo_aceita_exatamente_as_cadencias_que_ele_declara(
-        self, sql_codigo,
+        self, sql_s3b_codigo,
     ):
+        sql_codigo = sql_s3b_codigo
+        assert sorted(f.codigo for f in cj.FUNIS if f.cadencias) == sorted([
+            "atacado", "private_label", "reposicao_atacado",
+            "reposicao_private_label", "degustacao",
+        ])
         esperado = {
             f.codigo: sorted(c.codigo for c in f.cadencias)
             for f in cj.FUNIS

@@ -21,6 +21,7 @@ import httpx
 from app.conversions.eligibility import parse_ts
 from app.conversions.hashing import meta_email_hash, meta_phone_hash
 from app.conversions.types import SendResult
+from app.leads import lead_bom
 
 GRAPH = "https://graph.facebook.com"
 EVENT_NAMES = {
@@ -28,6 +29,17 @@ EVENT_NAMES = {
     "opportunity": "InitiateCheckout",
     "purchase": "Purchase",
 }
+_SEM_NOME_LEAD_BOM = "CONVERSIONS_LEAD_BOM_META_EVENT não configurado"
+
+
+def event_name(stage: str) -> str | None:
+    """Nome do evento na Meta. O do "lead bom" vem de `CONVERSIONS_LEAD_BOM_META_EVENT`, sem
+    padrão: o nome é decisão do Rafael com a Tati (E25) e, sem ele, nada é enviado."""
+    if stage == "lead_bom":
+        return lead_bom.nome_evento_meta()
+    return EVENT_NAMES[stage]
+
+
 _TIMEOUT = 15.0
 # Códigos da Graph API que se resolvem sem mudar o payload (guia "Handling Errors"): token
 # inválido/vencido (190, 102), permissão negada (10, 200–299) — gerar token novo resolve — e
@@ -85,7 +97,7 @@ def build_event(row: dict[str, Any], lead: dict[str, Any], *, waba_id: str) -> d
     if em:
         user_data["em"] = [em]
     ev: dict[str, Any] = {
-        "event_name": EVENT_NAMES[row["stage"]],
+        "event_name": event_name(row["stage"]),
         "event_time": int(parse_ts(row["event_at"]).timestamp()),
         "event_id": row["event_id"],
         "action_source": "business_messaging",
@@ -151,6 +163,9 @@ def send(row: dict[str, Any], lead: dict[str, Any], *, transport: httpx.BaseTran
     # consome a linha, então o mesmo evento real sairia de novo a cada 6 h. Não chama a Meta.
     if _truthy("CONVERSIONS_TEST_MODE") and not _test_code():
         return SendResult(ok=False, permanent=False, error=_TEST_MODE_SEM_CODIGO)
+    # "Lead bom" sem nome de evento: não chama a Meta (a varredura já não enfileira; segunda trava).
+    if not event_name(row["stage"]):
+        return SendResult(ok=False, permanent=False, error=_SEM_NOME_LEAD_BOM)
     version = (os.getenv("META_CAPI_API_VERSION") or "").strip() or "v25.0"
     url = f"{GRAPH}/{version}/{os.getenv('META_CAPI_DATASET_ID', '').strip()}/events"
     payload = build_payload(build_event(row, lead, waba_id=os.getenv("META_WABA_ID", "").strip()))

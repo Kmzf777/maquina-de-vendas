@@ -61,6 +61,22 @@ O que esta suíte trava, em ordem de importância:
    para apagar, e o dia em que a constante virar 4 a suíte diria "verde" com o payload
    mentindo.
 
+RÉGUA DE 05/12/2026 (decisões A3, A4, P4, R2, N43/K1 — `tests/test_s3b_*.py` são a
+especificação). O que ela muda NESTA suíte, e revoga dos itens 4 e 6 acima:
+
+- São SEIS funis (entrou "João - Degustação", com a cadência `kit`) e 11 cadências.
+- Os toques da prospecção voltaram a NASCER com template (`joao_novo_atacado_1`…):
+  "as três de prospecção não ligam" deixou de ser verdade. Novo = dias 0/2/4,
+  Em conversa e Proposta = 0/3/7; o 3º toque (`joao_despedida`) só existe com o
+  ajuste `terceiro_toque` ligado, e a trava de ativação olha SÓ os toques ligados.
+- A trava ganhou duas recusas: `toque_sem_imagem` (template com foto no cabeçalho sem
+  URL em `followup_joao_template_midia`) e `cadencia_bloqueada` (Reposição do Private
+  Label e as duas "Em atenção": decisão A4, não há template que destrave).
+- Reposição do Atacado: 3 toques (45/75/105 dias do último pedido), templates
+  `joao_reposicao_45/_75/_105`.
+- `toque_sem_template` só é alcançável com o banco editado à mão (`template_name = ''`):
+  o PUT normaliza vazio para `null`, que devolve o toque ao template do código.
+
 Sem banco na suíte: as duas tabelas de sobreposição e `message_templates` vêm do
 `_Banco` deste arquivo, no mesmo estilo do `_BancoDeTemplates` de
 `test_activate_guards_2026_09_16.py` (patch em `app.db.supabase.get_supabase`, porque
@@ -92,16 +108,23 @@ PRIVATE_LABEL = "private_label"
 REPOSICAO_ATACADO = "reposicao_atacado"
 REPOSICAO_PRIVATE_LABEL = "reposicao_private_label"
 RECUPERACAO = "recuperacao"
+DEGUSTACAO = "degustacao"
 
-# As três de PROSPECÇÃO (spec 2026-09-23): moram em Atacado e Private Label, e desde
-# 23/09/2026 NENHUMA tem template em nenhum toque.
+# As três de PROSPECÇÃO (spec 2026-09-23): moram em Atacado e Private Label. Desde a
+# régua de 05/12/2026 (A3 + P4) os toques NASCEM com template; o 3º fica atrás da
+# chave `terceiro_toque`.
 PROSPECCAO = ("novo", "em_conversa", "proposta")
 
-# A ÚNICA cadência que ainda nasce com template no código — os 4 `joao_reposicao_*`
-# do funil, aprovados na Meta em 13/09/2026. É ela que os casos de "tudo aprovado"
-# usam: com as três de prospecção desconectadas, não sobrou outra que passe na trava
-# sem um override de template inventado pelo próprio teste.
+# A cadência dos casos de "tudo aprovado": a Reposição do Atacado, 3 toques
+# (`joao_reposicao_45/_75/_105`, régua de 05/12/2026, A4), todos sempre ligados. O
+# toque 2 tem foto no cabeçalho, então o cenário "tudo certo" precisa também da linha
+# em `followup_joao_template_midia` (ver `_fotos_de`).
 CADENCIA_COM_TEMPLATE = (REPOSICAO_ATACADO, "reposicao")
+TABELA_MIDIA = "followup_joao_template_midia"
+
+# Os dois metadados que o bloco `joao.ajustes` ganhou em 05/12/2026 (E15): tipo
+# (booleano/inteiro) e limites de cada chave. Prefixo `_` = não é ajuste.
+METADADOS_DOS_AJUSTES = {"_tipos", "_limites"}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -242,6 +265,26 @@ def _todos_os_templates_de(funil_codigo, codigo) -> list[str]:
     return [t.template_name for t in cadencia.touches if t.template_name]
 
 
+def _templates_ligados_de(funil_codigo, codigo, ajustes=None) -> list[str]:
+    """Os templates dos toques LIGADOS com os ajustes dados (padrão: os de código, com
+    `terceiro_toque` desligado) — é só deles que a trava de ativação cobra aprovação."""
+    cadencia = cj.cadencia_do_funil(funil_codigo, codigo)
+    ligados = cj.toques_ligados(cadencia.touches, AJUSTES_PADRAO if ajustes is None else ajustes)
+    return [t.template_name for t in ligados if t.template_name]
+
+
+def _fotos_de(funil_codigo, codigo) -> list[dict]:
+    """As linhas de `followup_joao_template_midia` dos templates COM FOTO da cadência
+    (R2, 05/12/2026). Lidas do catálogo, não escritas à mão: um template que ganhe ou
+    perca o cabeçalho de imagem muda o cenário sozinho."""
+    from app.follow_up.templates_joao import CABECALHO_IMAGEM, CATALOGO
+    return [
+        {"template_name": nome, "header_url": f"https://exemplo.invalid/{nome}.jpg"}
+        for nome in _todos_os_templates_de(funil_codigo, codigo)
+        if nome in CATALOGO and CATALOGO[nome].cabecalho == CABECALHO_IMAGEM
+    ]
+
+
 def _joao(payload) -> dict:
     return payload["joao"]
 
@@ -322,11 +365,14 @@ class TestRegressaoValeria:
 # ═══════════════════════════════════════════════════════════════════════════════
 class TestGetJoao:
 
-    def test_traz_os_cinco_funis_na_ordem_do_codigo(self):
+    def test_traz_os_seis_funis_na_ordem_do_codigo(self):
+        """Eram cinco até 05/12/2026: entrou "João - Degustação" (K1), no fim."""
         with _banco():
             payload = client.get(GET_URL).json()
         assert [f["codigo"] for f in _joao(payload)["funis"]] == list(cj.FUNIL_CODIGOS)
-        assert len(cj.FUNIL_CODIGOS) == 5
+        assert len(cj.FUNIL_CODIGOS) == 6
+        assert cj.FUNIL_CODIGOS[-1] == DEGUSTACAO
+        assert [c["codigo"] for c in _funil(payload, DEGUSTACAO)["cadencias"]] == ["kit"]
 
     def test_cada_funil_traz_rotulo_completo_e_pipeline_id(self):
         with _banco():
@@ -353,6 +399,7 @@ class TestGetJoao:
         (PRIVATE_LABEL, "proposta"),
         (REPOSICAO_ATACADO, "reposicao"), (REPOSICAO_ATACADO, "em_atencao"),
         (REPOSICAO_PRIVATE_LABEL, "reposicao"), (REPOSICAO_PRIVATE_LABEL, "em_atencao"),
+        (DEGUSTACAO, "kit"),
     ])
     def test_sem_override_os_dias_e_templates_sao_os_do_codigo(self, funil_codigo, codigo):
         with _banco():
@@ -402,16 +449,15 @@ class TestGetJoao:
         """Gravar só os dias não pode apagar o template — é a regra que o
         `resolver_cadencia` implementa campo a campo, e que a API tem de preservar.
 
-        Em `reposicao` porque é a única cadência que ainda TEM template no código
-        para ser apagado (23/09/2026): nas três de prospecção o campo já nasce nulo,
-        e o teste passaria por acidente."""
+        O template do código é `joao_reposicao_45` desde a régua de 05/12/2026 (A4:
+        45/75/105 dias do último pedido); era `joao_reposicao_atacado_t1`."""
         tabelas = {"followup_joao_toque": [
             _toque(REPOSICAO_ATACADO, "reposicao", 1, dias=4)]}
         with _banco(tabelas):
             payload = client.get(GET_URL).json()
         t1 = _cadencia(_funil(payload, REPOSICAO_ATACADO), "reposicao")["toques"][0]
         assert t1["dias"] == 4
-        assert t1["template_name"] == "joao_reposicao_atacado_t1"
+        assert t1["template_name"] == "joao_reposicao_45"
 
     def test_o_payload_diz_o_que_o_codigo_manda_por_baixo_da_sobreposicao(self):
         """A tela precisa mostrar "padrão 45" ao lado do 60 gravado, senão ninguém
@@ -428,8 +474,10 @@ class TestGetJoao:
         assert c["toques"][0]["dias_codigo"] == 0
 
     def test_diz_quais_toques_estao_sem_template(self):
-        """TODOS os toques das três de prospecção (spec 2026-09-23 §2) e o único de
-        "Em atenção". Só `reposicao` sai limpa."""
+        """Só o único toque de "Em atenção" (nos dois funis de Reposição). Desde a
+        régua de 05/12/2026 (A3 + P4) os toques da prospecção NASCEM com template —
+        a regra de 23/09 ("todos os 22 nascem vazios") foi revogada —, e a Reposição
+        e o pós-kit também saem limpos."""
         with _banco():
             payload = client.get(GET_URL).json()
         em_atencao_atacado = _cadencia(_funil(payload, REPOSICAO_ATACADO), "em_atencao")
@@ -439,27 +487,43 @@ class TestGetJoao:
         assert em_atencao_private["toques_sem_template"] == [1]
         assert _cadencia(_funil(payload, REPOSICAO_ATACADO),
                          "reposicao")["toques_sem_template"] == []
-        for funil_codigo in (ATACADO, PRIVATE_LABEL):
-            f = _funil(payload, funil_codigo)
-            assert _cadencia(f, "novo")["toques_sem_template"] == [1, 2, 3]
-            assert _cadencia(f, "em_conversa")["toques_sem_template"] == [1, 2, 3, 4]
-            assert _cadencia(f, "proposta")["toques_sem_template"] == [1, 2, 3, 4]
-
-    def test_so_reposicao_pode_ser_ligada_hoje(self):
-        """Quatro das cinco cadências não podem ser ligadas: "Em atenção" nunca teve
-        template, e as três de prospecção foram DESCONECTADAS dos 16 delas em
-        23/09/2026 (spec §2). É o que o dono pediu, e a tela tem de dizer isso antes
-        de alguém tentar o PUT."""
-        with _banco():
-            payload = client.get(GET_URL).json()
-        assert _cadencia(_funil(payload, REPOSICAO_ATACADO),
-                         "em_atencao")["pode_ligar"] is False
-        assert _cadencia(_funil(payload, REPOSICAO_ATACADO),
-                         "reposicao")["pode_ligar"] is True
+        assert _cadencia(_funil(payload, DEGUSTACAO), "kit")["toques_sem_template"] == []
         for funil_codigo in (ATACADO, PRIVATE_LABEL):
             f = _funil(payload, funil_codigo)
             for codigo in PROSPECCAO:
-                assert _cadencia(f, codigo)["pode_ligar"] is False, codigo
+                assert _cadencia(f, codigo)["toques_sem_template"] == [], codigo
+
+    def test_toque_esvaziado_a_mao_no_banco_aparece_como_sem_template(self):
+        """O único caminho que sobrou para um toque sem template fora de "Em atenção":
+        `template_name = ''` gravado por fora do CRM. A tela tem de mostrar o toque
+        culpado, e `pode_ligar` cai junto."""
+        tabelas = {"followup_joao_toque": [_toque(ATACADO, "novo", 2, template_name="")]}
+        with _banco(tabelas):
+            payload = client.get(GET_URL).json()
+        novo = _cadencia(_funil(payload, ATACADO), "novo")
+        assert novo["toques_sem_template"] == [2]
+        assert novo["pode_ligar"] is False
+        # Não vaza para o funil-irmão.
+        assert _cadencia(_funil(payload, PRIVATE_LABEL), "novo")["toques_sem_template"] == []
+
+    def test_pode_ligar_do_payload_depois_da_regua_de_05_12(self):
+        """Substitui `test_so_reposicao_pode_ser_ligada_hoje` (premissa revogada em
+        05/12/2026, A3 + P4): as três de prospecção voltaram a ter template em todo
+        toque, então `pode_ligar` — que no payload diz "todo toque tem template", a
+        metade da trava que não depende da Meta — passou a ser True nelas, na
+        Reposição do Atacado e no pós-kit. "Em atenção" segue sem template e False."""
+        with _banco():
+            payload = client.get(GET_URL).json()
+        for funil_codigo in (REPOSICAO_ATACADO, REPOSICAO_PRIVATE_LABEL):
+            assert _cadencia(_funil(payload, funil_codigo),
+                             "em_atencao")["pode_ligar"] is False
+        assert _cadencia(_funil(payload, REPOSICAO_ATACADO),
+                         "reposicao")["pode_ligar"] is True
+        assert _cadencia(_funil(payload, DEGUSTACAO), "kit")["pode_ligar"] is True
+        for funil_codigo in (ATACADO, PRIVATE_LABEL):
+            f = _funil(payload, funil_codigo)
+            for codigo in PROSPECCAO:
+                assert _cadencia(f, codigo)["pode_ligar"] is True, codigo
 
     def test_repete_ultimo_viaja_no_payload(self):
         with _banco():
@@ -528,7 +592,9 @@ class TestTerceiraCadenciaEOsCamposNovos:
 
     def test_proposta_traz_gatilho_etapa_e_toques_proprios(self):
         """A cadência nova por inteiro: vigia "Proposta Enviada" (a etapa em que o
-        /orcamento já larga o card sozinho), dispara em 1 dia, 4 toques em 0/1/4/8."""
+        /orcamento já larga o card sozinho), dispara em 1 dia, 3 toques em 0/3/7
+        (régua de 05/12/2026, A3 + P4; eram 4 em 0/1/4/8, sem template) — os dois
+        primeiros de proposta e a despedida, que só sai com `terceiro_toque` ligado."""
         with _banco():
             payload = client.get(GET_URL).json()
         c = _cadencia(_funil(payload, ATACADO), "proposta")
@@ -537,8 +603,9 @@ class TestTerceiraCadenciaEOsCamposNovos:
         assert c["gatilho_stage_key"] == "proposta_enviada"
         assert c["gatilho_stage_rotulo"] == "Proposta Enviada"
         assert c["gatilho_dias"] == 1
-        assert [t["dias"] for t in c["toques"]] == [0, 1, 4, 8]
-        assert [t["template_name"] for t in c["toques"]] == [None] * 4
+        assert [t["dias"] for t in c["toques"]] == [0, 3, 7]
+        assert [t["template_name"] for t in c["toques"]] == [
+            "joao_proposta_1", "joao_proposta_2", "joao_despedida"]
 
     @pytest.mark.parametrize("funil_codigo,codigo,silencio,destino,dias_ate_mover", [
         # As três de prospecção: silêncio 2 em Novo e Em conversa (o dono escreveu
@@ -608,92 +675,52 @@ class TestTerceiraCadenciaEOsCamposNovos:
 class TestAdiamentoRespostaNoPayload:
     """O que a RESPOSTA do lead faz com os toques restantes, dito para a tela.
 
-    Desde 25/09/2026 responder não mata mais a esteira: os toques que faltam deslizam
-    `cadence_joao.ADIAMENTO_RESPOSTA` e continuam de onde pararam. Isso é invisível na
-    tela sem este campo — e um toque chegando 3 dias depois de uma conversa, sem
-    explicação no cabeçalho, é lido como atraso do motor.
-
-    NENHUMA asserção desta classe escreve o número à mão. O contrato é
-    "`ADIAMENTO_RESPOSTA.days`, seja ele qual for": é exatamente a propriedade que
-    permite ao frontend não ter o número, e um `== 3` aqui reintroduziria a segunda
-    fonte de verdade no lugar onde ela é mais difícil de ver.
+    RÉGUA DE 05/12/2026: qualquer resposta ENCERRA a sequência e o vendedor assume (antes,
+    desde 25/09, os toques deslizavam `cadence_joao.ADIAMENTO_RESPOSTA`). A tela precisa
+    dizer o que acontece de verdade: `resposta_encerra` é True em toda cadência, e o
+    campo antigo `adiamento_resposta_dias` vai ZERADO — com 3 ali, a tela escreveria
+    "os toques restantes esperam 3 dias", que deixou de ser verdade.
     """
 
-    def test_todas_as_cadencias_dos_cinco_funis_trazem_o_campo(self):
-        """Uma varredura, não uma parametrização: a garantia que a tela precisa é
-        "não existe cadência sem este campo", e um `parametrize` só cobre a lista que
-        alguém lembrou de atualizar. Uma cadência nova (como "Proposta Enviada" foi em
-        23/09) entra neste teste sozinha."""
+    def test_todas_as_cadencias_dos_seis_funis_trazem_os_dois_campos(self):
+        """Uma varredura, não uma parametrização: cadência nova entra sozinha.
+        São 11 desde 05/12/2026: as 10 de antes e o `kit` do funil de Degustação (K1)."""
         with _banco():
             payload = client.get(GET_URL).json()
         vistas = [(f["codigo"], c["codigo"])
                   for f in _joao(payload)["funis"] for c in f["cadencias"]]
-        # Trava contra o verde vazio: "Recuperação" tem zero cadências DE PROPÓSITO,
-        # e um payload que viesse com todos os funis vazios passaria no laço abaixo
-        # sem executar nenhuma asserção.
-        assert len(vistas) == 10, vistas
+        # Trava contra o verde vazio: "Recuperação" tem zero cadências DE PROPÓSITO.
+        assert len(vistas) == 11, vistas
         for f in _joao(payload)["funis"]:
             for c in f["cadencias"]:
-                assert c["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days, (
-                    f'{f["codigo"]}/{c["codigo"]}')
+                onde = f'{f["codigo"]}/{c["codigo"]}'
+                assert c["resposta_encerra"] is True, onde
+                assert c["adiamento_resposta_dias"] == 0, onde
 
-    def test_e_o_mesmo_numero_em_todas_elas(self):
-        """Hoje o adiamento é UMA constante do motor, não um campo por cadência. Se
-        um dia virar por-cadência, a FORMA do payload não muda — mas até lá um valor
-        diferente entre duas cadências só pode ser bug de montagem."""
-        with _banco():
-            payload = client.get(GET_URL).json()
-        valores = {c["adiamento_resposta_dias"]
-                   for f in _joao(payload)["funis"] for c in f["cadencias"]}
-        assert valores == {cj.ADIAMENTO_RESPOSTA.days}
-
-    def test_e_um_int_de_dias_nunca_o_timedelta(self):
-        """`timedelta` não é serializável por JSON, e `.seconds`/`.total_seconds()`
-        dariam 0 e 259200 — dois números que a tela escreveria como "dias"."""
+    def test_o_campo_antigo_segue_sendo_int_para_o_frontend_antigo(self):
+        """Frontend de antes do deploy lê `adiamento_resposta_dias`: tem de continuar um
+        inteiro (0 = a frase some), nunca ausente nem `timedelta`."""
         with _banco():
             payload = client.get(GET_URL).json()
         v = _cadencia(_funil(payload, ATACADO), "novo")["adiamento_resposta_dias"]
         assert isinstance(v, int) and not isinstance(v, bool)
-        assert v > 0
+        assert v == 0
 
-    def test_as_duas_de_reposicao_tambem_adiam(self):
-        """As de Reposição são as que mais mudaram nas últimas duas semanas, e por
-        isso o lugar natural para alguém "otimizar" o campo para fora. Passaram a
-        adiar em vez de morrer (spec 2026-09-25 §4), então a frase vale para elas."""
-        with _banco():
-            payload = client.get(GET_URL).json()
-        for funil_codigo in (REPOSICAO_ATACADO, REPOSICAO_PRIVATE_LABEL):
-            for codigo in ("reposicao", "em_atencao"):
-                c = _cadencia(_funil(payload, funil_codigo), codigo)
-                assert c["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days
-
-    def test_o_banco_NAO_sobrepoe_o_adiamento(self):
-        """Ele não tem coluna de sobreposição — nem poderia, já que nem é campo da
-        `Cadencia`. Uma linha gravada com esse nome (de um PUT ingênuo, ou de alguém
-        editando o banco à mão) não pode vazar para o payload."""
+    def test_o_banco_NAO_sobrepoe_os_campos_de_resposta(self):
+        """Não têm coluna de sobreposição. Uma linha gravada com esses nomes (de um PUT
+        ingênuo, ou de alguém editando o banco à mão) não pode vazar para o payload."""
         tabelas = {"followup_joao_cadencia": [
-            {**_cad(ATACADO, "novo", gatilho_dias=9), "adiamento_resposta_dias": 99},
+            {**_cad(ATACADO, "novo", gatilho_dias=9), "adiamento_resposta_dias": 99,
+             "resposta_encerra": False},
         ]}
         with _banco(tabelas):
             payload = client.get(GET_URL).json()
         c = _cadencia(_funil(payload, ATACADO), "novo")
         assert c["gatilho_dias"] == 9          # esse SIM é sobreposto
-        assert c["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days
-
-    def test_o_adiamento_do_BOTAO_nao_entra_no_payload(self):
-        """`ADIAMENTO_ESTOQUE` (60 dias, "ainda tenho estoque") continua só no motor.
-        A tela mostra UMA frase, sobre a resposta comum; dois números de adiamento no
-        mesmo cabeçalho é o tipo de detalhe que faz o operador ler o errado."""
-        with _banco():
-            payload = client.get(GET_URL).json()
-        c = _cadencia(_funil(payload, ATACADO), "novo")
-        assert "adiamento_estoque_dias" not in c
-        assert c["adiamento_resposta_dias"] != cj.ADIAMENTO_ESTOQUE.days
+        assert c["adiamento_resposta_dias"] == 0
+        assert c["resposta_encerra"] is True
 
 
-# ═══════════════════════════════════════════════════════════════════════════════
-# 3. PUT: grava a sobreposição de UM (funil, cadência) — merge, nunca replace
-# ═══════════════════════════════════════════════════════════════════════════════
 class TestPutGravacao:
 
     def test_grava_os_dias_de_um_toque_so_no_funil_pedido(self):
@@ -816,11 +843,13 @@ class TestPutGravacao:
 class TestPutTravasDeForma:
 
     @pytest.mark.parametrize("funil_codigo,codigo,fora", [
-        # Os limites mudaram em 23/09/2026: `novo` foi de 1 para 3 toques,
-        # `em_conversa` de 7 para 4, e `proposta` nasceu com 4.
-        (ATACADO, "novo", 4), (ATACADO, "em_conversa", 5), (ATACADO, "proposta", 5),
+        # Os limites da régua de 05/12/2026: as três de prospecção e a Reposição do
+        # Atacado têm 3 toques (eram 3/4/4 e 4); a do Private Label segue declarada
+        # com 4; o pós-kit tem 3. O primeiro toque FORA é sempre o seguinte ao último.
+        (ATACADO, "novo", 4), (ATACADO, "em_conversa", 4), (ATACADO, "proposta", 4),
         (PRIVATE_LABEL, "proposta", 0),
-        (REPOSICAO_ATACADO, "reposicao", 5), (REPOSICAO_ATACADO, "em_atencao", 2),
+        (REPOSICAO_ATACADO, "reposicao", 4), (REPOSICAO_PRIVATE_LABEL, "reposicao", 5),
+        (REPOSICAO_ATACADO, "em_atencao", 2), (DEGUSTACAO, "kit", 4),
     ])
     def test_sequence_fora_do_intervalo_e_recusada(self, funil_codigo, codigo, fora):
         """A TRAVA. Sem ela a tela volta a ser um builder: o toque extra é gravado,
@@ -835,13 +864,13 @@ class TestPutTravasDeForma:
         assert b.escritas == [], "gravou um toque que o código não declara"
 
     def test_a_recusa_diz_quais_toques_existem(self):
-        """"Em conversa" tem 1 a 4 desde 23/09/2026 (eram 7 toques ao longo de ~30
-        dias). A recusa tem de citar o intervalo REAL — se citasse o antigo, mandaria
+        """"Em conversa" tem 1 a 3 desde a régua de 05/12/2026 (eram 1 a 4 desde
+        23/09). A recusa tem de citar o intervalo REAL — se citasse o antigo, mandaria
         a pessoa tentar de novo um toque que não existe mais."""
         with _banco():
             r = client.put(PUT_URL, json={"funil": ATACADO, "cadencia": "em_conversa",
                                           "toques": {"9": {"dias": 3}}})
-        assert "os toques 1 a 4" in _texto(r)
+        assert "os toques 1 a 3" in _texto(r)
         assert _problemas(r)[0]["codigo"] == "toque_inexistente"
 
     def test_sequence_zero_ou_negativa_e_recusada(self):
@@ -934,46 +963,87 @@ class TestPutTravasDeForma:
 # ═══════════════════════════════════════════════════════════════════════════════
 class TestTravaDeAtivacao:
 
-    def test_ligar_em_atencao_e_sempre_recusado_hoje(self):
-        """Os 24 templates aprovados em 13/09/2026 cobrem Novo, Em conversa e
-        Reposição. "Em atenção" nasceu depois do lote e não tem texto aprovado — então
-        ligá-la é recusado até alguém configurar o template pela tela."""
+    @pytest.mark.parametrize("funil_codigo,codigo", [
+        (REPOSICAO_ATACADO, "em_atencao"), (REPOSICAO_PRIVATE_LABEL, "em_atencao"),
+        (REPOSICAO_PRIVATE_LABEL, "reposicao"),
+    ])
+    def test_ligar_cadencia_bloqueada_e_sempre_recusado(self, funil_codigo, codigo):
+        """Era `test_ligar_em_atencao_e_sempre_recusado_hoje`, recusada por
+        `toque_sem_template`. Desde a decisão A4 (04/12/2026) a recusa é DEFINITIVA e
+        tem código próprio: "Em atenção" (uma mensagem a cada 3 dias) foi revogada, e
+        private label / recorrentes só geram alerta de ciclo ao João. Um problema só,
+        e ele não manda a pessoa atrás de um template que não destravaria nada."""
         with _banco() as b:
-            r = client.put(PUT_URL, json={"funil": REPOSICAO_ATACADO,
-                                          "cadencia": "em_atencao", "ativa": True})
+            r = client.put(PUT_URL, json={"funil": funil_codigo,
+                                          "cadencia": codigo, "ativa": True})
         assert r.status_code == 400, r.text
-        assert b.escritas == [], "ligou (ou gravou) uma cadência sem template"
-        assert {p["codigo"] for p in _problemas(r)} == {"toque_sem_template"}
+        assert b.escritas == [], "ligou (ou gravou) uma cadência bloqueada"
+        problemas = _problemas(r)
+        assert [(p["codigo"], p["funil"], p["cadencia"], p["sequence"])
+                for p in problemas] == [("cadencia_bloqueada", funil_codigo, codigo, None)]
+        assert cj.cadencia_do_funil(funil_codigo, codigo).bloqueio in _texto(r)
+
+    def test_nem_com_template_aprovado_a_bloqueada_liga(self):
+        """O caminho que ligava "Em atenção" até 04/12 — configurar o template e
+        ligar no mesmo PUT — não destrava mais: o bloqueio é decisão (A4), não
+        pendência. E não chega nem a consultar a Meta."""
+        nome = "joao_atencao_atacado_t1"
+        with _banco({"message_templates": _templates(nome)}) as b:
+            r = client.put(PUT_URL, json={
+                "funil": REPOSICAO_ATACADO, "cadencia": "em_atencao", "ativa": True,
+                "toques": {"1": {"template_name": nome}},
+            })
+        assert r.status_code == 400, r.text
+        assert {p["codigo"] for p in _problemas(r)} == {"cadencia_bloqueada"}
+        assert b.escritas == []
+        assert "message_templates" not in b.tabelas_tocadas
 
     def test_a_recusa_nomeia_o_funil_e_a_sequencia_de_cada_toque_sem_template(self):
-        with _banco():
-            r = client.put(PUT_URL, json={"funil": REPOSICAO_ATACADO,
-                                          "cadencia": "em_atencao", "ativa": True})
-        problemas = _problemas(r)
-        assert [(p["funil"], p["cadencia"], p["sequence"]) for p in problemas] == [
-            (REPOSICAO_ATACADO, "em_atencao", 1)]
-        assert "toque 1" in _texto(r)
-
-    def test_a_recusa_nao_vaza_para_o_funil_irmao(self):
-        """Ativar 'Em atenção' do Reposição Atacado não olha o Reposição Private
-        Label — os dois funis deixaram de estar acoplados (spec §2, decisão 1)."""
-        nome = "joao_atencao_atacado_t1"
-        tabelas = {
-            "followup_joao_toque": [_toque(REPOSICAO_ATACADO, "em_atencao", 1,
-                                           template_name=nome)],
-            "message_templates": _templates(nome),
-        }
+        """O cenário mudou em 05/12/2026: "Em atenção" (o toque sem template de antes)
+        agora é barrada antes, por `cadencia_bloqueada`. Toque sem template numa
+        cadência que PODE ligar só existe com o banco editado à mão
+        (`template_name = ''`), e é para esse caso que a recusa por toque continua."""
+        tabelas = {"followup_joao_toque": [
+            _toque(REPOSICAO_ATACADO, "reposicao", 1, template_name=""),
+            _toque(REPOSICAO_ATACADO, "reposicao", 3, template_name=""),
+        ]}
         with _banco(tabelas) as b:
             r = client.put(PUT_URL, json={"funil": REPOSICAO_ATACADO,
-                                          "cadencia": "em_atencao", "ativa": True})
+                                          "cadencia": "reposicao", "ativa": True})
+        assert r.status_code == 400, r.text
+        assert b.escritas == []
+        sem_template = [p for p in _problemas(r) if p["codigo"] == "toque_sem_template"]
+        assert [(p["funil"], p["cadencia"], p["sequence"]) for p in sem_template] == [
+            (REPOSICAO_ATACADO, "reposicao", 1), (REPOSICAO_ATACADO, "reposicao", 3)]
+        assert "toque 1 não tem template configurado" in _texto(r)
+        assert "toque 3 não tem template configurado" in _texto(r)
+
+    def test_a_recusa_nao_vaza_para_o_funil_irmao(self):
+        """Ativar "Novo" do Atacado não olha o Private Label — os dois funis deixaram
+        de estar acoplados (spec §2, decisão 1). O cenário era "Em atenção" até a A4
+        bloqueá-la; a propriedade é a mesma: os templates e a foto do funil-irmão
+        (`joao_novo_pl_*`) NÃO existem aqui, e ligar o Atacado passa assim mesmo."""
+        nomes = _templates_ligados_de(ATACADO, "novo")
+        tabelas = {
+            "message_templates": _templates(*nomes),
+            TABELA_MIDIA: _fotos_de(ATACADO, "novo"),
+        }
+        do_irmao = set(_todos_os_templates_de(PRIVATE_LABEL, "novo")) - set(
+            _todos_os_templates_de(ATACADO, "novo"))
+        assert do_irmao, "o funil-irmão não tem template próprio — teste vazio passa"
+        with _banco(tabelas) as b:
+            r = client.put(PUT_URL, json={"funil": ATACADO,
+                                          "cadencia": "novo", "ativa": True})
         assert r.status_code == 200, r.text
         assert b.escritas_em("followup_joao_cadencia") == [
-            {"funil": REPOSICAO_ATACADO, "cadencia": "em_atencao", "ativa": True}]
+            {"funil": ATACADO, "cadencia": "novo", "ativa": True}]
+        assert not (do_irmao & {n for nomes_ in b.nomes_consultados for n in nomes_})
 
     def test_ligar_com_tudo_aprovado_passa(self):
         funil_codigo, codigo = CADENCIA_COM_TEMPLATE
         nomes = _todos_os_templates_de(funil_codigo, codigo)
-        with _banco({"message_templates": _templates(*nomes)}) as b:
+        with _banco({"message_templates": _templates(*nomes),
+                     TABELA_MIDIA: _fotos_de(funil_codigo, codigo)}) as b:
             r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
                                           "ativa": True})
         assert r.status_code == 200, r.text
@@ -1000,12 +1070,13 @@ class TestTravaDeAtivacao:
         funil_codigo, codigo = CADENCIA_COM_TEMPLATE
         nomes = _todos_os_templates_de(funil_codigo, codigo)
         linhas = _templates(*nomes[:-1]) + _templates(nomes[-1], status="PENDING")
-        with _banco({"message_templates": linhas}) as b:
+        with _banco({"message_templates": linhas,
+                     TABELA_MIDIA: _fotos_de(funil_codigo, codigo)}) as b:
             r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
                                           "ativa": True})
         assert r.status_code == 400, r.text
         assert b.escritas == []
-        assert _problemas(r)[0]["codigo"] == "template_nao_aprovado"
+        assert [p["codigo"] for p in _problemas(r)] == ["template_nao_aprovado"]
         texto = _texto(r)
         assert nomes[-1] in texto and "PENDING" in texto
         assert "aprovação" in texto.lower()
@@ -1014,7 +1085,8 @@ class TestTravaDeAtivacao:
         funil_codigo, codigo = CADENCIA_COM_TEMPLATE
         nomes = _todos_os_templates_de(funil_codigo, codigo)
         linhas = _templates(*nomes[:-1]) + _templates(nomes[-1], status="REJECTED")
-        with _banco({"message_templates": linhas}):
+        with _banco({"message_templates": linhas,
+                     TABELA_MIDIA: _fotos_de(funil_codigo, codigo)}):
             r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
                                           "ativa": True})
         assert r.status_code == 400, r.text
@@ -1026,7 +1098,8 @@ class TestTravaDeAtivacao:
         na tela cai, e dizer "não aprovado" mandaria a pessoa procurar o que não há."""
         funil_codigo, codigo = CADENCIA_COM_TEMPLATE
         nomes = _todos_os_templates_de(funil_codigo, codigo)
-        with _banco({"message_templates": _templates(*nomes[:-1])}):
+        with _banco({"message_templates": _templates(*nomes[:-1]),
+                     TABELA_MIDIA: _fotos_de(funil_codigo, codigo)}):
             r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
                                           "ativa": True})
         assert r.status_code == 400, r.text
@@ -1041,7 +1114,8 @@ class TestTravaDeAtivacao:
         nomes = _todos_os_templates_de(funil_codigo, codigo)
         linhas = (_templates(*nomes[:-1]) + _templates(nomes[-1])
                   + _templates(nomes[-1], status="PENDING"))
-        with _banco({"message_templates": linhas}):
+        with _banco({"message_templates": linhas,
+                     TABELA_MIDIA: _fotos_de(funil_codigo, codigo)}):
             r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
                                           "ativa": True})
         assert r.status_code == 200, r.text
@@ -1050,10 +1124,12 @@ class TestTravaDeAtivacao:
         """`{}` é uma RESPOSTA ("a Meta não conhece nenhum desses nomes") e reprova —
         estado inicial de qualquer template que nunca foi submetido."""
         funil_codigo, codigo = CADENCIA_COM_TEMPLATE
-        with _banco({"message_templates": []}):
+        with _banco({"message_templates": [],
+                     TABELA_MIDIA: _fotos_de(funil_codigo, codigo)}):
             r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
                                           "ativa": True})
         assert r.status_code == 400, r.text
+        assert {p["codigo"] for p in _problemas(r)} == {"template_nao_aprovado"}
         assert "NÃO EXISTE" in _texto(r)
 
     def test_falha_na_consulta_faz_fail_open_so_na_regra_de_template(self):
@@ -1063,7 +1139,9 @@ class TestTravaDeAtivacao:
         `if not templates: templates = None`."""
         funil_codigo, codigo = CADENCIA_COM_TEMPLATE
         erro = Exception("timeout")
-        with _banco({"followup_joao_toque": []}, erros={"message_templates": erro}) as b:
+        with _banco({"followup_joao_toque": [],
+                     TABELA_MIDIA: _fotos_de(funil_codigo, codigo)},
+                    erros={"message_templates": erro}) as b:
             r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
                                           "ativa": True})
         assert r.status_code == 200, r.text
@@ -1072,12 +1150,49 @@ class TestTravaDeAtivacao:
 
     def test_fail_open_nao_anistia_o_toque_sem_template(self):
         """Oscilação de banco não é anistia para a metade da regra que não depende da
-        Meta: toque SEM NOME continua reprovando."""
+        Meta: toque SEM NOME continua reprovando. (Cenário de 05/12/2026: o toque
+        esvaziado à mão — "Em atenção", o de antes, hoje é barrada pelo bloqueio.)"""
+        funil_codigo, codigo = CADENCIA_COM_TEMPLATE
         erro = Exception("timeout")
-        with _banco(erros={"message_templates": erro}) as b:
-            r = client.put(PUT_URL, json={"funil": REPOSICAO_ATACADO,
-                                          "cadencia": "em_atencao", "ativa": True})
+        tabelas = {"followup_joao_toque": [_toque(funil_codigo, codigo, 1, template_name="")],
+                   TABELA_MIDIA: _fotos_de(funil_codigo, codigo)}
+        with _banco(tabelas, erros={"message_templates": erro}) as b:
+            r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
+                                          "ativa": True})
         assert r.status_code == 400, r.text
+        assert [(p["codigo"], p["sequence"]) for p in _problemas(r)] == [
+            ("toque_sem_template", 1)]
+        assert b.escritas == []
+
+    def test_fail_open_nao_anistia_a_foto_que_falta(self):
+        """A outra metade que não depende da Meta (R2, 05/12/2026): template com foto
+        no cabeçalho sem URL configurada é recusado mesmo sem conseguir consultar o
+        status — e a tabela de fotos ilegível vale como "sem foto" (falha fechada)."""
+        funil_codigo, codigo = CADENCIA_COM_TEMPLATE
+        erro = Exception("timeout")
+        for erros in ({"message_templates": erro},
+                      {"message_templates": erro, TABELA_MIDIA: erro}):
+            with _banco(erros=erros) as b:
+                r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
+                                              "ativa": True})
+            assert r.status_code == 400, r.text
+            assert [(p["codigo"], p["sequence"]) for p in _problemas(r)] == [
+                ("toque_sem_imagem", 2)]
+            assert "joao_reposicao_75" in _texto(r)
+            assert b.escritas == []
+
+    def test_foto_que_nao_e_https_nao_vale(self):
+        """A Meta só busca a mídia por HTTPS; `http://` gravado na tabela é foto que
+        não chega (R2)."""
+        funil_codigo, codigo = CADENCIA_COM_TEMPLATE
+        nomes = _todos_os_templates_de(funil_codigo, codigo)
+        fotos = [{**f, "header_url": f["header_url"].replace("https://", "http://")}
+                 for f in _fotos_de(funil_codigo, codigo)]
+        with _banco({"message_templates": _templates(*nomes), TABELA_MIDIA: fotos}) as b:
+            r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
+                                          "ativa": True})
+        assert r.status_code == 400, r.text
+        assert [p["codigo"] for p in _problemas(r)] == ["toque_sem_imagem"]
         assert b.escritas == []
 
     def test_desligar_nunca_exige_template(self):
@@ -1100,16 +1215,25 @@ class TestTravaDeAtivacao:
 
     def test_o_template_do_proprio_corpo_conta_na_trava(self):
         """Configurar o template e ligar no MESMO PUT tem de funcionar: a trava olha a
-        configuração RESULTANTE, não a que estava no banco antes."""
-        nome = "joao_atencao_atacado_t1"
-        with _banco({"message_templates": _templates(nome)}) as b:
+        configuração RESULTANTE, não a que estava no banco antes.
+
+        Cenário de 05/12/2026 (o de antes era "Em atenção", hoje bloqueada pela A4):
+        o toque 1 de "Novo" troca de template no próprio PUT. Só o nome NOVO está
+        aprovado — o do código (`joao_novo_atacado_1`) não existe na Meta daqui —,
+        então o PUT só passa se a trava olhar o corpo."""
+        nome = "joao_novo_atacado_1_v2"
+        _, do_toque_2 = _templates_ligados_de(ATACADO, "novo")
+        tabelas = {"message_templates": _templates(nome, do_toque_2),
+                   TABELA_MIDIA: _fotos_de(ATACADO, "novo")}
+        with _banco(tabelas) as b:
             r = client.put(PUT_URL, json={
-                "funil": REPOSICAO_ATACADO, "cadencia": "em_atencao", "ativa": True,
+                "funil": ATACADO, "cadencia": "novo", "ativa": True,
                 "toques": {"1": {"template_name": nome}},
             })
         assert r.status_code == 200, r.text
         assert b.escritas_em("followup_joao_toque")[0]["template_name"] == nome
         assert r.json()["ativa"] is True
+        assert b.nomes_consultados == [sorted([nome, do_toque_2])]
 
     def test_ativacao_recusada_nao_grava_NADA(self):
         """Nem o gatilho, nem os dias, nem o `ativa`. Uma recusa que grava metade
@@ -1126,7 +1250,8 @@ class TestTravaDeAtivacao:
     def test_a_consulta_a_meta_leva_so_os_templates_da_cadencia(self):
         funil_codigo, codigo = CADENCIA_COM_TEMPLATE
         nomes = _todos_os_templates_de(funil_codigo, codigo)
-        with _banco({"message_templates": _templates(*nomes)}) as b:
+        with _banco({"message_templates": _templates(*nomes),
+                     TABELA_MIDIA: _fotos_de(funil_codigo, codigo)}) as b:
             client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
                                       "ativa": True})
         assert b.nomes_consultados == [sorted(nomes)]
@@ -1139,45 +1264,101 @@ class TestTravaDeAtivacao:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# 6. PUT depois de 23/09/2026: as três de prospecção não ligam, e os campos
-#    só-leitura não quebram nada
+# 6. PUT depois de 05/12/2026: as três de prospecção LIGAM — com os toques ligados
+#    aprovados na Meta e a foto do toque 2 configurada —, e os campos só-leitura não
+#    quebram nada
 # ═══════════════════════════════════════════════════════════════════════════════
-class TestProspeccaoNaoLigaHoje:
-    """O teste que o dono do funil pediu por escrito, e o motivo dele:
+class TestProspeccaoLigaSoComTemplateAprovadoEFoto:
+    """Era `TestProspeccaoNaoLigaHoje` (23/09/2026: "os 22 toques nascem SEM template,
+    nenhuma das três pode ser ligada"). A régua de 05/12/2026 (A3 + P4 + R2) REVOGOU
+    essa premissa: os toques nascem com o nome do template, e o que a trava protege
+    passou a ser o equivalente novo do mesmo estrago —
 
-    os 22 toques das três cadências nasceram SEM template (spec 2026-09-23 §2). Se a
-    trava não valesse, ligar uma delas inscreveria o card, não mandaria mensagem
+    ligar uma cadência cujo template não está APROVADO, ou cujo toque 2 não tem a
+    FOTO que a Meta exige em cada envio, inscreveria o card, não mandaria mensagem
     nenhuma e caminharia até o fim — inclusive movendo o card para "Em atenção" —
-    registrando "não teve resposta" para um lead que nunca foi contatado. É
-    exatamente o estrago que `_ENVIO_MUDO` descreve, e agora ele cabe em 6 das 6
-    cadências de prospecção (3 códigos × 2 funis) em vez de só em "Em atenção"."""
+    registrando "não teve resposta" para um lead que nunca foi contatado.
+
+    A trava cobra só os toques LIGADOS: o 3º (`joao_despedida`) fica atrás da chave
+    `terceiro_toque` e não pode travar a ativação dos dois primeiros."""
 
     @pytest.mark.parametrize("funil_codigo", [ATACADO, PRIVATE_LABEL])
     @pytest.mark.parametrize("codigo", PROSPECCAO)
-    def test_ligar_qualquer_uma_das_tres_e_recusado(self, funil_codigo, codigo):
+    def test_ligar_sem_aprovacao_e_sem_foto_e_recusado(self, funil_codigo, codigo):
+        """O estado de HOJE no banco: nenhum `joao_*` novo em `message_templates`,
+        nenhuma foto configurada. Ligar qualquer uma das seis é recusado."""
         with _banco() as b:
             r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
                                           "ativa": True})
         assert r.status_code == 400, r.text
-        assert b.escritas == [], "ligou uma cadência sem template em nenhum toque"
-        assert {p["codigo"] for p in _problemas(r)} == {"toque_sem_template"}
+        assert b.escritas == [], "ligou uma cadência sem template aprovado e sem foto"
+        assert {p["codigo"] for p in _problemas(r)} == {
+            "toque_sem_imagem", "template_nao_aprovado"}
 
-    @pytest.mark.parametrize("codigo,quantos", [
-        ("novo", 3), ("em_conversa", 4), ("proposta", 4),
-    ])
-    def test_a_recusa_nomeia_TODOS_os_toques_vazios_um_a_um(self, codigo, quantos):
+    @pytest.mark.parametrize("funil_codigo", [ATACADO, PRIVATE_LABEL])
+    @pytest.mark.parametrize("codigo", PROSPECCAO)
+    def test_com_os_dois_toques_aprovados_e_a_foto_liga_sem_a_despedida(
+            self, funil_codigo, codigo):
+        """O caminho de saída, e o ponto da P4: com `terceiro_toque` desligado (o
+        padrão), a despedida NÃO precisa estar aprovada — ela nem existe na Meta
+        daqui, e nem é consultada."""
+        ligados = _templates_ligados_de(funil_codigo, codigo)
+        assert len(ligados) == 2 and "joao_despedida" not in ligados
+        tabelas = {"message_templates": _templates(*ligados),
+                   TABELA_MIDIA: _fotos_de(funil_codigo, codigo)}
+        with _banco(tabelas) as b:
+            r = client.put(PUT_URL, json={"funil": funil_codigo, "cadencia": codigo,
+                                          "ativa": True})
+        assert r.status_code == 200, r.text
+        assert r.json()["ativa"] is True
+        assert b.escritas_em("followup_joao_cadencia") == [
+            {"funil": funil_codigo, "cadencia": codigo, "ativa": True}]
+        assert b.nomes_consultados == [sorted(ligados)]
+
+    @pytest.mark.parametrize("codigo", PROSPECCAO)
+    def test_com_o_terceiro_toque_ligado_a_despedida_passa_a_ser_cobrada(self, codigo):
+        """A mesma configuração que liga acima é RECUSADA quando a chave está ligada:
+        o 3º toque passou a existir, e o template dele não está aprovado."""
+        ligados = _templates_ligados_de(ATACADO, codigo)
+        tabelas = {"message_templates": _templates(*ligados),
+                   TABELA_MIDIA: _fotos_de(ATACADO, codigo),
+                   "followup_joao_ajustes": [_ajuste("terceiro_toque", 1)]}
+        with _banco(tabelas) as b:
+            r = client.put(PUT_URL, json={"funil": ATACADO, "cadencia": codigo,
+                                          "ativa": True})
+        assert r.status_code == 400, r.text
+        assert [(p["codigo"], p["sequence"]) for p in _problemas(r)] == [
+            ("template_nao_aprovado", 3)]
+        assert "joao_despedida" in _texto(r)
+        assert b.escritas_em("followup_joao_cadencia") == []
+
+    @pytest.mark.parametrize("codigo", PROSPECCAO)
+    def test_a_recusa_nomeia_TODOS_os_toques_culpados_um_a_um(self, codigo):
         """Um problema por toque, com a sequence dentro — a tela destaca o toque
         culpado, e uma recusa genérica ("faltam templates") obrigaria a pessoa a
-        descobrir quais abrindo um por um."""
+        descobrir quais abrindo um por um. Desde 05/12/2026 os culpados são os toques
+        LIGADOS (1 e 2; o 3º só com a chave) e a falta é de aprovação e de foto, não
+        mais de nome."""
         with _banco():
             r = client.put(PUT_URL, json={"funil": ATACADO, "cadencia": codigo,
                                           "ativa": True})
         problemas = _problemas(r)
-        assert [(p["funil"], p["cadencia"], p["sequence"]) for p in problemas] == [
-            (ATACADO, codigo, s) for s in range(1, quantos + 1)]
+        assert all((p["funil"], p["cadencia"]) == (ATACADO, codigo) for p in problemas)
+        assert sorted((p["codigo"], p["sequence"]) for p in problemas) == [
+            ("template_nao_aprovado", 1), ("template_nao_aprovado", 2),
+            ("toque_sem_imagem", 2)]
         texto = _texto(r)
-        for s in range(1, quantos + 1):
-            assert f"toque {s} não tem template configurado" in texto
+        primeiro, segundo = _templates_ligados_de(ATACADO, codigo)
+        assert f"O toque 1 usa o template `{primeiro}`, que NÃO EXISTE na Meta" in texto
+        assert f"O toque 2 usa o template `{segundo}`, que NÃO EXISTE na Meta" in texto
+        assert f"O toque 2 usa o template `{segundo}`, que tem foto no cabeçalho" in texto
+
+        with _banco({"followup_joao_ajustes": [_ajuste("terceiro_toque", 1)]}):
+            r = client.put(PUT_URL, json={"funil": ATACADO, "cadencia": codigo,
+                                          "ativa": True})
+        assert sorted((p["codigo"], p["sequence"]) for p in _problemas(r)) == [
+            ("template_nao_aprovado", 1), ("template_nao_aprovado", 2),
+            ("template_nao_aprovado", 3), ("toque_sem_imagem", 2)]
 
     def test_a_recusa_explica_a_CONSEQUENCIA_nao_so_a_falta(self):
         """O estrago não é "não enviou", é "registrou que não teve resposta"."""
@@ -1187,23 +1368,38 @@ class TestProspeccaoNaoLigaHoje:
         assert "não teve resposta" in _texto(r)
 
     def test_nem_com_o_template_de_METADE_dos_toques(self):
-        """Preencher só uma parte não libera: a trava é por TODO toque. É o caso mais
-        provável na prática — alguém preenche o primeiro texto e tenta ligar."""
-        nome = "joao_novo_atacado_t1"
+        """Aprovar só uma parte não libera: a trava é por TODO toque ligado. É o caso
+        mais provável na prática — a Meta aprova o primeiro texto antes do segundo e
+        alguém tenta ligar. (Até 04/12 a "metade" era de toques PREENCHIDOS; com os
+        toques nascendo com template, é de toques APROVADOS.)"""
+        primeiro, _segundo = _templates_ligados_de(ATACADO, "novo")
         tabelas = {
-            "followup_joao_toque": [_toque(ATACADO, "novo", 1, template_name=nome)],
-            "message_templates": _templates(nome),
+            "message_templates": _templates(primeiro),
+            TABELA_MIDIA: _fotos_de(ATACADO, "novo"),
         }
         with _banco(tabelas) as b:
             r = client.put(PUT_URL, json={"funil": ATACADO, "cadencia": "novo",
                                           "ativa": True})
         assert r.status_code == 400, r.text
         assert b.escritas == []
-        assert [p["sequence"] for p in _problemas(r)] == [2, 3]
+        assert [(p["codigo"], p["sequence"]) for p in _problemas(r)] == [
+            ("template_nao_aprovado", 2)]
+
+    def test_aprovado_sem_a_foto_do_toque_2_nao_liga(self):
+        """A outra metade (R2): os dois aprovados e a foto por configurar."""
+        ligados = _templates_ligados_de(ATACADO, "novo")
+        with _banco({"message_templates": _templates(*ligados)}) as b:
+            r = client.put(PUT_URL, json={"funil": ATACADO, "cadencia": "novo",
+                                          "ativa": True})
+        assert r.status_code == 400, r.text
+        assert b.escritas == []
+        assert [(p["codigo"], p["sequence"]) for p in _problemas(r)] == [
+            ("toque_sem_imagem", 2)]
 
     def test_preencher_os_tres_pela_TELA_libera_o_liga(self):
-        """O caminho de saída, e ele existe sem deploy: configurar os templates e
-        ligar no MESMO PUT. É o que faz a recusa acima ser uma trava e não um beco."""
+        """A tela continua podendo trocar o template de cada toque e ligar no MESMO
+        PUT, sem deploy. Template de fora do catálogo não tem cabeçalho de imagem
+        conhecido, então não pede foto."""
         nomes = [f"joao_novo_atacado_t{n}" for n in (1, 2, 3)]
         with _banco({"message_templates": _templates(*nomes)}) as b:
             r = client.put(PUT_URL, json={
@@ -1282,7 +1478,8 @@ class TestPutIgnoraOsCamposSoLeitura:
         assert resolvida["gatilho_silencio_dias"] == 0
         assert resolvida["etapa_final_rotulo"] == "Em atenção"
         assert resolvida["dias_ate_mover"] == 1
-        assert resolvida["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days
+        assert resolvida["adiamento_resposta_dias"] == 0   # 05/12/2026: a resposta encerra
+        assert resolvida["resposta_encerra"] is True
 
     def test_a_resposta_do_PUT_traz_os_quatro_campos(self):
         """O GET e o PUT devolvem a MESMA forma de cadência — a tela consome os dois
@@ -1296,7 +1493,8 @@ class TestPutIgnoraOsCamposSoLeitura:
         assert corpo["gatilho_silencio_dias"] == 2
         assert corpo["etapa_final_rotulo"] == "Em atenção"
         assert corpo["dias_ate_mover"] == 1
-        assert corpo["adiamento_resposta_dias"] == cj.ADIAMENTO_RESPOSTA.days
+        assert corpo["adiamento_resposta_dias"] == 0   # 05/12/2026: a resposta encerra
+        assert corpo["resposta_encerra"] is True
 
     def test_gravar_dias_e_template_de_proposta_funciona_normalmente(self):
         """A cadência nova não é um caso especial do PUT: o par (funil, cadência) é
@@ -1314,8 +1512,10 @@ class TestPutIgnoraOsCamposSoLeitura:
         assert gravada["template_name"] == "joao_proposta_t2"
         t2 = r.json()["toques"][1]
         assert t2["dias"] == 2
-        assert t2["dias_codigo"] == 1          # o que o código manda por baixo
-        assert t2["template_name_codigo"] is None
+        # O que o código manda por baixo — régua de 05/12/2026: dia 3 (era 1) e o
+        # template já nasce declarado (era nulo).
+        assert t2["dias_codigo"] == 3
+        assert t2["template_name_codigo"] == "joao_proposta_2"
 
     def test_proposta_do_atacado_nao_vaza_para_o_private_label(self):
         with _banco() as b:
@@ -1342,9 +1542,10 @@ class TestEtapasVivasEToqueQueMove:
     # ali a string é o nome da cadência (contrato de 18/09), não uma etapa vazada.
     KEYS_CRUAS = ("chamado_reposicao", "em_atencao", "proposta_enviada", "respondeu")
 
-    # Quantos toques o código declara, somando as 10 cadências dos 5 funis:
-    # (3+4+4) em Atacado, os mesmos em Private Label, e (4+1) em cada Reposição.
-    TOTAL_DE_TOQUES = 32
+    # Quantos toques o código declara, somando as 11 cadências dos 6 funis (régua de
+    # 05/12/2026): (3+3+3) em Atacado, os mesmos em Private Label, (3+1) na Reposição
+    # do Atacado, (4+1) na do Private Label e 3 no pós-kit da Degustação. Eram 32.
+    TOTAL_DE_TOQUES = 30
 
     @pytest.mark.parametrize("funil_codigo", [REPOSICAO_ATACADO,
                                               REPOSICAO_PRIVATE_LABEL])
@@ -1402,17 +1603,19 @@ class TestEtapasVivasEToqueQueMove:
                 for key in self.KEYS_CRUAS:
                     assert key not in texto, f'{f["codigo"]}/{c["codigo"]}: {key}'
 
-    @pytest.mark.parametrize("funil_codigo", [REPOSICAO_ATACADO,
-                                              REPOSICAO_PRIVATE_LABEL])
-    def test_so_o_toque_1_da_reposicao_move(self, funil_codigo):
+    @pytest.mark.parametrize("funil_codigo,quantos", [
+        # 3 toques no Atacado desde 05/12/2026 (A4: 45/75/105); o Private Label
+        # segue declarado com 4.
+        (REPOSICAO_ATACADO, 3), (REPOSICAO_PRIVATE_LABEL, 4)])
+    def test_so_o_toque_1_da_reposicao_move(self, funil_codigo, quantos):
         with _banco():
             payload = client.get(GET_URL).json()
         toques = _cadencia(_funil(payload, funil_codigo), "reposicao")["toques"]
-        assert [t["move_para_rotulo"] for t in toques] == [
-            "Já chamado", None, None, None]
+        assert [t["move_para_rotulo"] for t in toques] == (
+            ["Já chamado"] + [None] * (quantos - 1))
 
     def test_todos_os_outros_toques_nao_movem_nada(self):
-        """Só DOIS dos 32 toques movem card (o toque 1 de cada Reposição). Um
+        """Só DOIS dos 30 toques movem card (o toque 1 de cada Reposição). Um
         `move_para_rotulo` não-nulo numa cadência de prospecção seria um card saindo
         da etapa vigiada no meio da esteira — e, sem `etapas_vivas`, a esteira
         morrendo ali."""
@@ -1492,7 +1695,12 @@ class TestAjustesGlobaisNoGet:
         with _banco():
             ajustes = _joao(client.get(GET_URL).json())["ajustes"]
         esperado = set(AJUSTES_PADRAO) | {f"{k}_codigo" for k in AJUSTES_PADRAO}
-        assert set(ajustes) == esperado
+        # 05/12/2026 (E15): dois METADADOS viajam junto, com prefixo `_` — a tela
+        # desenha interruptor ou número a partir deles. Não são ajustes, e as chaves
+        # DENTRO deles também têm de ser exatamente as do motor.
+        assert set(ajustes) == esperado | METADADOS_DOS_AJUSTES
+        for metadado in METADADOS_DOS_AJUSTES:
+            assert set(ajustes[metadado]) == set(AJUSTES_PADRAO), metadado
 
     def test_a_linha_do_banco_vence_o_codigo_e_o_codigo_continua_visivel(self):
         tabelas = {"followup_joao_ajustes": [_ajuste("teto_diario_disparos", 250)]}
@@ -1514,7 +1722,11 @@ class TestAjustesGlobaisNoGet:
         with _banco(erros={"followup_joao_ajustes": erro}):
             r = client.get(GET_URL)
         assert r.status_code == 200, r.text
-        assert _joao(r.json())["ajustes"] == {
+        ajustes = _joao(r.json())["ajustes"]
+        # Fora os dois metadados de 05/12/2026 (`_tipos`, `_limites`), que não vêm da
+        # tabela: os VALORES são todos os de código.
+        assert METADADOS_DOS_AJUSTES <= set(ajustes)
+        assert {k: v for k, v in ajustes.items() if k not in METADADOS_DOS_AJUSTES} == {
             **AJUSTES_PADRAO,
             **{f"{k}_codigo": v for k, v in AJUSTES_PADRAO.items()},
         }
@@ -1591,7 +1803,7 @@ class TestPutAjustesGlobais:
             r = client.put(PUT_URL, json={"ajustes": {"teto_diario_disparos": 250}})
         corpo = r.json()
         assert set(corpo) == set(AJUSTES_PADRAO) | {
-            f"{k}_codigo" for k in AJUSTES_PADRAO}
+            f"{k}_codigo" for k in AJUSTES_PADRAO} | METADADOS_DOS_AJUSTES
         # E o valor que voltou é o que ACABOU de ser gravado, lido de volta da tabela.
         assert corpo["teto_diario_disparos"] == 250
         assert b.tabelas["followup_joao_ajustes"] == [

@@ -111,7 +111,13 @@ async def fire_trigger(event_type: str, lead_id: str, data: dict | None = None) 
 
         if event_type == "sale_created":
             # Registrar venda move o deal p/ fechado_ganho sem emitir deal_stage_enter → hook aqui.
-            ensure_reposicao_deal(lead_id, deal_id=data.get("deal_id"))
+            # S3a (K1, G1): a venda manual passa antes pelo funil de Degustação. Venda de kit
+            # nunca abre Reposição; o primeiro pedido de quem está na Degustação já abre a
+            # Reposição do segmento lá dentro (`saiu`).
+            from app.leads import degustacao
+            funil_kit = degustacao.apos_venda(data.get("sale_id"))
+            if data.get("tipo") != "kit" and funil_kit.get("acao") in ("nada", "funil_ausente", "erro"):
+                ensure_reposicao_deal(lead_id, deal_id=data.get("deal_id"))
 
         if event_type == "message_received":
             # RESPOSTA DO LEAD ÀS CADÊNCIAS DO JOÃO (ata 41:40): "ainda tenho estoque"

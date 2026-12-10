@@ -1,20 +1,23 @@
 """O que conta como KIT DE DEGUSTAÇÃO (P6 / Task 6.3, refeito pela decisão KIT de 04/12/2026).
 
-Decisão do Rafael: kit é identificado SÓ pelo id do produto no Bling, e só por estes quatro.
-Descrição não decide. Ficam de fora por escolha dele: `16536419853` e `9256328993` (sem venda
-desde julho) e `16719862354` ("personalizado").
+Decisão do Rafael: kit é identificado SÓ pelo id do produto no Bling. Descrição não decide.
+Eram quatro ids (04/12/2026); em 06/12/2026 ele incluiu o "Kit degustação personalizado"
+(`16719862354`, conta `secundaria`). Ficam de fora por escolha dele: `16536419853` e `9256328993`
+(sem venda desde julho).
 """
 import pytest
 
 from app.follow_up import kit as K
 
-OS_QUATRO = [16637692216, 16658150270, 16697411791, 16701798396]
-FORA_POR_DECISAO = [16536419853, 9256328993, 16719862354]
+PERSONALIZADO = 16719862354
+OS_CINCO = [16637692216, 16658150270, 16697411791, 16701798396, PERSONALIZADO]
+OS_QUATRO = OS_CINCO   # nome antigo, usado abaixo
+FORA_POR_DECISAO = [16536419853, 9256328993]
 
 
 def test_skus_de_kit_das_duas_contas_bling():
     assert K.SKUS_KIT["default"] == frozenset({16637692216, 16658150270})
-    assert K.SKUS_KIT["secundaria"] == frozenset({16697411791, 16701798396})
+    assert K.SKUS_KIT["secundaria"] == frozenset({16697411791, 16701798396, PERSONALIZADO})
     assert K.SKUS_KIT_TODOS == frozenset(OS_QUATRO)
 
 
@@ -29,7 +32,7 @@ def test_sku_em_texto_tambem_casa():
 
 
 @pytest.mark.parametrize("sku", FORA_POR_DECISAO)
-def test_os_tres_ids_antigos_nao_sao_kit(sku):
+def test_os_dois_ids_antigos_nao_sao_kit(sku):
     assert not K.venda_e_kit([{"bling_product_id": sku, "descricao": "KIT DEGUSTAÇÃO"}])
 
 
@@ -72,3 +75,10 @@ def test_a_lista_do_seletor_de_produtos_do_crm_e_a_mesma():
     bloco = re.search(r"IDS_KIT_DEGUSTACAO[^=]*=\s*new Set(?:<number>)?\(\[(.*?)\]\)", texto, re.S)
     assert bloco, "IDS_KIT_DEGUSTACAO não encontrado em kits.ts"
     assert {int(n) for n in re.findall(r"\b\d{9,}\b", bloco.group(1))} == set(K.SKUS_KIT_TODOS)
+
+
+def test_kit_personalizado_e_kit_desde_06_12():
+    # Decisão do Rafael em 06/12/2026 ("2 A"): o personalizado entra na lista.
+    assert K.item_e_kit({"bling_product_id": PERSONALIZADO, "descricao": "qualquer"})
+    assert K.venda_e_kit([{"bling_product_id": 1}, {"bling_product_id": str(PERSONALIZADO)}])
+    assert len(K.SKUS_KIT_TODOS) == 5

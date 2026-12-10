@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import type { Deal, Pipeline, PipelineStage } from "@/lib/types";
 import { DEAL_CATEGORIES } from "@/lib/constants";
+import { motivoDoCard, nomeDoCard, observacoesLegiveis } from "@/lib/card-do-funil";
 import { SaleCreateModal } from "@/components/sales/sale-create-modal";
 import { StageTargetPicker } from "@/components/deals/stage-target-picker";
 import { lostReasonLabel, type LostReasonValue } from "@/lib/lost-reason";
@@ -240,7 +241,10 @@ export function DealDetailSidebar({ deal, stages, pipelines, onClose, onUpdate, 
         ) : (
           <>
             <div>
-              <h3 className="text-[18px] font-normal text-[#111111]" style={{ letterSpacing: '-0.48px', lineHeight: '1.00' }}>{deal.title}</h3>
+              <h3 className="text-[18px] font-normal text-[#111111]" style={{ letterSpacing: '-0.48px', lineHeight: '1.00' }} title={deal.title}>{nomeDoCard(deal)}</h3>
+              {motivoDoCard(deal.title, nomeDoCard(deal)) && (
+                <p className="text-[13px] text-[#313130] mt-1.5">{motivoDoCard(deal.title, nomeDoCard(deal))}</p>
+              )}
               <p className="text-[20px] font-normal text-[#111111] mt-1" style={{ letterSpacing: '-0.2px' }}>{formatCurrency(deal.value)}</p>
             </div>
             {categoryInfo && (
@@ -315,7 +319,7 @@ export function DealDetailSidebar({ deal, stages, pipelines, onClose, onUpdate, 
           <div className="border-t border-[#dedbd6] pt-4">
             <span className="text-[11px] uppercase tracking-[0.6px] text-[#7b7b78] block mb-2">Observacoes</span>
             {lead?.notes ? (
-              <p className="text-[13px] text-[#111111] whitespace-pre-wrap">{lead.notes}</p>
+              <p className="text-[13px] text-[#111111] whitespace-pre-wrap">{observacoesLegiveis(lead.notes)}</p>
             ) : (
               <p className="text-[13px] text-[#7b7b78] italic">Nenhuma observacao. Clique em Editar para adicionar.</p>
             )}

@@ -14,6 +14,11 @@ Regra de QUALIFICADO (decisão 22), lida das respostas:
   intenção de pedir o mínimo de R$ 500), deu prazo com data e tem CNPJ ou MEI quando
   vai revender. Brinde não exige CNPJ (decisão 9). No private label: disse a situação
   da marca, o lote, deu prazo com data e aceitou a oferta.
+
+Brinde (A2, R4, E23 — 05/12/2026): nos dados é private label; aqui ele é reconhecido
+pelas telas B0/B1 e sai MARCADO (`e_brinde`, chave `brinde` dos estados, "BRINDE" no
+resumo). Sem logo qualifica com prazo com data; com a logo do cliente, pela regra do
+private label (lote e prazo com data).
 """
 from __future__ import annotations
 
@@ -27,6 +32,7 @@ _ROTULO_DO_NO = {
     "N0": "Caso", "N1": "Negócio", "NP": "Preço e mínimo", "N2": "Volume", "NC": "CNPJ",
     "N3": "Fornecedor", "N4": "Prazo", "N5": "Oferta", "N5b": "Oferta (Suave)",
     "P1": "Marca", "P2": "Lote", "P3": "Lançamento", "P4": "Oferta", "P4b": "Oferta (silk)",
+    "B0": "Brinde: embalagem", "B0b": "Brinde: embalagem",
     "B1": "Brinde: unidades", "B2": "Brinde: prazo", "B3": "Oferta",
     "C1": "Consumo", "E1": "Destino", "E2": "Exportação", "E3": "Objetivo", "E4": "Oferta",
 }
@@ -67,13 +73,26 @@ def _mapa(respostas: list[dict]) -> dict[str, str]:
     return {r["no"]: r["id"] for r in respostas}
 
 
+def e_brinde(respostas: list[dict]) -> bool:
+    """O lead entrou pelo caminho de brinde (com ou sem a logo dele)."""
+    m = _mapa(respostas)
+    return "B0" in m or "B1" in m
+
+
+def _brinde_com_logo(m: dict[str, str]) -> bool:
+    """Última escolha de embalagem: a da B0b ("ainda não sei") vence a da B0."""
+    return (m.get("B0b") or m.get("B0")) == "com_logo"
+
+
 def qualifica(respostas: list[dict]) -> bool:
     """Regra da decisão 22. Só o que o lead DECLAROU nos botões conta."""
     m = _mapa(respostas)
     aceitou = any((no, bid) in _ACEITOU_OFERTA for no, bid in m.items())
     if not aceitou:
         return False
-    if "B1" in m:                                   # brinde: sem CNPJ
+    if "B0" in m or "B1" in m:                      # brinde: sem CNPJ
+        if _brinde_com_logo(m):                     # com logo: regra do private label
+            return "P2" in m and m.get("P3") in _PRAZO_COM_DATA
         return m.get("B2") in _PRAZO_COM_DATA
     if "P1" in m and "N1" not in m:                 # marca própria
         return "P2" in m and m.get("P3") in _PRAZO_COM_DATA
@@ -103,8 +122,11 @@ def criterios(respostas: list[dict]) -> dict | None:
         return None
     m = _mapa(respostas)
     rotulo = {r["no"]: (r.get("rotulo") or r["id"]) for r in respostas}
-    if "B1" in m:
-        tipo, prazo, cnpj = "brinde", rotulo.get("B2"), None
+    if "B0" in m or "B1" in m:
+        if _brinde_com_logo(m):
+            tipo, prazo, cnpj = "brinde com a logo do cliente", rotulo.get("P3"), None
+        else:
+            tipo, prazo, cnpj = "brinde na embalagem Canastra", rotulo.get("B2"), None
     elif "P1" in m and "N1" not in m:
         tipo, prazo, cnpj = f"marca própria: {rotulo.get('P1')}", rotulo.get("P3"), None
     else:
@@ -121,6 +143,8 @@ def estados(respostas: list[dict], motivo_codigo: str | None) -> dict:
     detalhe = criterios(respostas)
     if detalhe:
         saida["criterios"] = detalhe
+    if e_brinde(respostas):
+        saida["brinde"] = True
     return saida
 
 
@@ -130,6 +154,15 @@ def resumo(respostas: list[dict], digitados: list[str] | None = None,
     partes: list[str] = []
     if ramo in _RAMO_HUMANO:
         partes.append(f"Ramo: {_RAMO_HUMANO[ramo]}")
+    if e_brinde(respostas):
+        m = _mapa(respostas)
+        if _brinde_com_logo(m):
+            jeito = "com a logo do cliente"
+        elif "B1" in m or m.get("B0") == "canastra":
+            jeito = "na embalagem Canastra"
+        else:
+            jeito = "embalagem a definir"
+        partes.append(f"BRINDE ({jeito}; pode ser no CPF)")
     for r in respostas:
         if r["no"] == "N0":
             continue

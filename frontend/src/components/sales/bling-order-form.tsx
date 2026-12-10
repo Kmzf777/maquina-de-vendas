@@ -47,6 +47,7 @@ import {
   ehKitDegustacao,
   kitsPrimeiro,
 } from "@/components/sales/kits";
+import { comNome } from "@/components/sales/produtos-com-nome";
 
 /**
  * Conta Bling deste formulario — primeiro campo, porque catalogo, pagamento e
@@ -423,7 +424,7 @@ export function BlingOrderForm({
   // ── render ───────────────────────────────────────────────────────────────
   // Com busca digitada, só reordena o que a busca trouxe (kits primeiro); sem
   // busca, os kits buscados à parte entram no topo da página inicial.
-  const visiveis = busca.trim() ? kitsPrimeiro(resultados) : comKitsNoTopo(kits, resultados);
+  const visiveis = comNome(busca.trim() ? kitsPrimeiro(resultados) : comKitsNoTopo(kits, resultados));
   const grupoKits = visiveis.filter((p) => ehKitDegustacao(p));
   const demais = visiveis.filter((p) => !ehKitDegustacao(p));
   const semParcela = result.total > 0 && result.installments.length === 0;

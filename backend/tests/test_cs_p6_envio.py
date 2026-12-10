@@ -54,18 +54,40 @@ def _db(vendas, *, deal_criado_dias=200, quebra=False):
         vendas=vendas, quebra=quebra)
 
 
+ETAPA_KIT_ENVIADO = "st-kit-enviado-degustacao"
+
+
 def _db_kit(vendas):
+    """Régua de 05/12/2026 (K1): o card do pós-kit mora no funil "João - Degustação",
+    etapa "Kit enviado" — não mais em "Cliente Ativo" da Reposição."""
     return _ComVendas(
-        deals={"deal-1": {"id": "deal-1", "pipeline_id": S.PIPELINE_JOAO_REPOSICAO_ATACADO,
-                          "stage_id": T.ETAPA_CLIENTE_ATIVO_REPOSICAO,
+        deals={"deal-1": {"id": "deal-1", "pipeline_id": S.PIPELINE_JOAO_DEGUSTACAO,
+                          "stage_id": ETAPA_KIT_ENVIADO,
                           "created_at": _iso(30)}},
-        vendas=vendas, stages=T.ETAPAS_COM_REPOSICAO)
+        vendas=vendas,
+        stages=T.ETAPAS_COM_REPOSICAO + [
+            {"id": ETAPA_KIT_ENVIADO, "key": "kit_enviado",
+             "pipeline_id": S.PIPELINE_JOAO_DEGUSTACAO}])
 
 
 def _job_kit():
     return T._joao_job(job_type="joao_kit", metadata={
-        "cadencia": "kit", "funil": "reposicao_atacado", "toque": 2,
-        "template_name": "followjoao_kit_2", "matricula_em": _iso(7)})
+        "cadencia": "kit", "funil": "degustacao", "toque": 2,
+        "template_name": "joao_kit_serviu", "matricula_em": _iso(7)})
+
+
+def _db_reposicao(vendas):
+    return _ComVendas(
+        deals={"deal-1": {"id": "deal-1", "pipeline_id": S.PIPELINE_JOAO_REPOSICAO_ATACADO,
+                          "stage_id": T.ETAPA_JA_CHAMADO_REPOSICAO,
+                          "created_at": _iso(200)}},
+        vendas=vendas, stages=T.ETAPAS_COM_REPOSICAO)
+
+
+def _job_reposicao(**metadata):
+    return T._joao_job(job_type="joao_reposicao", metadata={
+        "cadencia": "reposicao", "funil": "reposicao_atacado", "toque": 2,
+        "template_name": "joao_reposicao_75", "matricula_em": _iso(30), **metadata})
 
 
 def test_toque_de_prospeccao_e_cancelado_quando_o_lead_comprou():
@@ -108,9 +130,25 @@ def test_kit_sem_compra_nova_sai():
     calls["meta"].send_template.assert_awaited_once()
 
 
-def test_reposicao_nao_e_afetada_pela_regra():
-    job = T._joao_job(job_type="joao_reposicao", metadata={
-        "cadencia": "reposicao", "funil": "reposicao_atacado", "toque": 2,
-        "template_name": "joao_reposicao_atacado_t2"})
-    calls = T._run_handler(job, sb=_db_kit([_venda(1)]))
+# Substitui `test_reposicao_nao_e_afetada_pela_regra`: desde a régua de 05/12/2026 (A4) a
+# Reposição do Atacado é contada do ÚLTIMO PEDIDO, e por isso passou a reler as vendas no
+# envio — a mesma regra do kit: pedido novo depois da matrícula encerra a régua.
+def test_reposicao_cancela_se_o_cliente_pediu_de_novo_depois_da_matricula():
+    calls = T._run_handler(
+        _job_reposicao(), sb=_db_reposicao([_venda(75, id="antigo"), _venda(1, id="novo")]))
+    calls["cancel"].assert_called_once_with("job-joao-1", "lead_comprou")
+    calls["meta"].send_template.assert_not_awaited()
+
+
+def test_reposicao_sem_pedido_novo_sai():
+    """O pedido que DISPAROU a régua (anterior à matrícula) não a encerra."""
+    calls = T._run_handler(_job_reposicao(), sb=_db_reposicao([_venda(75, id="antigo")]))
+    calls["meta"].send_template.assert_awaited_once()
+    assert calls["meta"].send_template.await_args.args[1] == "joao_reposicao_75"
+    calls["cancel"].assert_not_called()
+
+
+def test_reposicao_com_pedido_novo_cancelado_sai():
+    calls = T._run_handler(_job_reposicao(), sb=_db_reposicao(
+        [_venda(75, id="antigo"), _venda(1, id="novo", status="cancelada")]))
     calls["meta"].send_template.assert_awaited_once()

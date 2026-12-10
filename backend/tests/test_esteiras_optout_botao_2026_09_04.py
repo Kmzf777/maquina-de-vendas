@@ -65,19 +65,21 @@ class TestGravacao:
     def test_grava_os_mesmos_campos_da_tool(self):
         with (
             patch("app.leads.service.update_lead") as mock_update,
-            patch("app.leads.service.apply_optout_side_effects") as mock_side,
+            patch("app.campaigns.worker._aplicar_saida") as mock_side,
             patch("app.leads.service.append_lead_observation"),
             patch("app.leads.service.save_message"),
         ):
             assert handle_optout_reply(LEAD, "Nao tenho interesse", conversation_id="conv-1") is True
         mock_update.assert_called_once_with("lead-1", ai_enabled=False, opt_out=True)
-        assert mock_side.call_args.args[0] == "lead-1"
-        assert mock_side.call_args.args[1] == "5511999999999"
+        # E18 (05/12/2026): o destino e `_aplicar_saida` (Perdido no proprio funil ou
+        # cliente parado onde esta), nao mais `apply_optout_side_effects` (Blacklist).
+        assert mock_side.call_args.args[0]["id"] == "lead-1"
+        assert mock_side.call_args.args[0]["phone"] == "5511999999999"
 
     def test_texto_fora_do_rotulo_nao_grava_nada(self):
         with (
             patch("app.leads.service.update_lead") as mock_update,
-            patch("app.leads.service.apply_optout_side_effects") as mock_side,
+            patch("app.campaigns.worker._aplicar_saida") as mock_side,
         ):
             assert handle_optout_reply(LEAD, "não tenho interesse em cápsulas, só em grãos") is False
         mock_update.assert_not_called()
@@ -96,7 +98,7 @@ class TestGravacao:
     def test_erro_nos_efeitos_colaterais_nao_levanta(self):
         with (
             patch("app.leads.service.update_lead"),
-            patch("app.leads.service.apply_optout_side_effects", side_effect=RuntimeError("boom")),
+            patch("app.campaigns.worker._aplicar_saida", side_effect=RuntimeError("boom")),
             patch("app.leads.service.append_lead_observation"),
             patch("app.leads.service.save_message"),
         ):
@@ -105,7 +107,7 @@ class TestGravacao:
     def test_nao_envia_mensagem_nenhuma_para_quem_pediu_para_sair(self):
         with (
             patch("app.leads.service.update_lead"),
-            patch("app.leads.service.apply_optout_side_effects"),
+            patch("app.campaigns.worker._aplicar_saida"),
             patch("app.leads.service.append_lead_observation"),
             patch("app.leads.service.save_message") as mock_save,
         ):
@@ -202,7 +204,7 @@ async def test_inbound_real_grava_opt_out_de_ponta_a_ponta():
         patch("app.buffer.processor._maybe_send_handoff_bridge", new=AsyncMock()),
         patch("app.campaigns.worker.handle_campaign_reply"),
         patch("app.leads.service.update_lead") as mock_update,
-        patch("app.leads.service.apply_optout_side_effects") as mock_side,
+        patch("app.campaigns.worker._aplicar_saida") as mock_side,
         patch("app.leads.service.append_lead_observation"),
         patch("app.leads.service.save_message"),
     ):

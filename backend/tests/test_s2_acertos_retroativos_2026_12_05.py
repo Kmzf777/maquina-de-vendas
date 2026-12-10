@@ -241,3 +241,95 @@ rollback;
     assert r.returncode == 0, r.stderr
     assert "ARQUIVADO|fechado_perdido|perdido|true" in r.stdout
     assert "DESFEITO|em_atencao|respondeu|true|true|2019-07-01 10:00" in r.stdout
+
+
+# ── 6. o acerto acumulado lê em páginas (achado em produção, 06/12/2026) ─────────────
+#
+# A API do banco (PostgREST) devolve no máximo 1.000 linhas por consulta, peça o que pedir
+# (`PGRST_DB_MAX_ROWS=1000` em produção). O script lia os cards abertos numa consulta só, com
+# `.limit(5000)`: com 2.365 cards abertos, enxergou menos da metade e a simulação achou 4 cards
+# em vez de 28. O dublê abaixo aplica o mesmo teto.
+
+TETO = 1000
+
+
+class _BancoComTeto(_Banco):
+    def table(self, nome):
+        consulta = super().table(nome)
+        executar = consulta.execute
+
+        def com_teto():
+            resposta = executar()
+            if consulta.acao == "select" and isinstance(getattr(resposta, "data", None), list):
+                resposta.data = resposta.data[:TETO]
+            return resposta
+        consulta.execute = com_teto
+        return consulta
+
+
+def _banco_grande(n_cards, compradores, itens_por_venda=None):
+    """`n_cards` leads com card aberto em João - Atacado; `compradores` = índices que têm venda."""
+    banco = _BancoComTeto()
+    _semear(banco)
+    t = banco.tabelas
+    novo = next(e["id"] for e in t["pipeline_stages"] if e["pipeline_id"] == JOAO_ATACADO and e["key"] == "novo")
+    t["deals"] = [{"id": f"D{i:05d}", "lead_id": f"L{i:05d}", "pipeline_id": JOAO_ATACADO, "stage_id": novo,
+                   "closed_at": None, "created_at": "2026-11-01T00:00:00+00:00"} for i in range(n_cards)]
+    t["sales"] = [{"id": f"S{i:05d}", "lead_id": f"L{i:05d}", "deal_id": None, "value": 500.0,
+                   "status": "registrada", "sold_at": "2026-11-10T12:00:00+00:00"} for i in compradores]
+    itens_por_venda = itens_por_venda or {}
+    t["sale_items"] = [{"id": f"I{i:05d}-{n}", "sale_id": f"S{i:05d}", "bling_product_id": pid, "descricao": "x"}
+                       for i in compradores for n, pid in enumerate(itens_por_venda.get(i, [123]))]
+    return banco
+
+
+def test_o_duble_tem_o_teto_de_mil_linhas():
+    banco = _banco_grande(1500, [])
+    assert len(banco.table("deals").select("id").limit(5000).execute().data) == TETO
+
+
+def test_acerto_acumulado_enxerga_cards_alem_das_mil_linhas(monkeypatch):
+    compradores = [5, 999, 1000, 1001, 1499, 2364]
+    banco = _banco_grande(2365, compradores)
+    monkeypatch.setattr(fechar, "get_supabase", lambda: banco)
+    achados = sorted(c["sale_id"] for c in fechar.candidatos())
+    assert achados == [f"S{i:05d}" for i in compradores]
+
+
+def test_acerto_acumulado_le_todos_os_itens_antes_de_decidir_se_e_kit(monkeypatch):
+    # 60 vendas de 20 itens cada (1.200 linhas de itens no mesmo bloco de leads). A última tem o
+    # kit no último item: com o teto, o item de kit ficava de fora e a venda fechava card.
+    compradores = list(range(60))
+    itens = {i: [123] * 20 for i in compradores}
+    itens[59] = [123] * 19 + [16637692216]
+    banco = _banco_grande(60, compradores, itens)
+    monkeypatch.setattr(fechar, "get_supabase", lambda: banco)
+    achados = {c["sale_id"] for c in fechar.candidatos()}
+    assert "S00059" not in achados and len(achados) == 59
+
+
+# ── 7. deixar vendas de fora do acerto acumulado, por decisão (06/12/2026) ───────────
+#
+# Na conferência à mão do acerto 4, 4 das 28 vendas pediam olho humano: 3 de kit que os quatro
+# ids não reconhecem (2 lançadas à mão sem item, 1 "personalizado") e 1 venda de R$ 0,00.
+
+def test_acerto_acumulado_deixa_de_fora_as_vendas_indicadas(monkeypatch, capsys):
+    banco = _banco_de_vendas([[123], [123], [123]])
+    monkeypatch.setattr(fechar, "get_supabase", lambda: banco)
+    monkeypatch.setattr(fechar.sys, "argv", ["x", "--exceto", "S2, S3"])
+    fechar.main()
+    saida = capsys.readouterr().out
+    assert "cards a fechar como Ganho: 1;" in saida and '"sale_id": "S1"' in saida
+    assert "deixadas de fora por --exceto: 2" in saida
+    assert '"sale_id": "S2"' not in saida
+
+
+def test_exceto_com_venda_que_nao_esta_na_lista_para_tudo(monkeypatch, capsys):
+    banco = _banco_de_vendas([[123]])
+    monkeypatch.setattr(fechar, "get_supabase", lambda: banco)
+    fechados = []
+    monkeypatch.setattr(fechar.cc, "fechar_card_por_venda", lambda sale_id: fechados.append(sale_id) or {})
+    monkeypatch.setattr(fechar.sys, "argv", ["x", "--aplicar", "--exceto", "NAO-EXISTE"])
+    with pytest.raises(SystemExit):
+        fechar.main()
+    assert fechados == [], "id errado em --exceto não pode deixar o lote rodar inteiro"

@@ -15,6 +15,7 @@ import { SlaTable } from "@/components/dashboard/sla-table";
 import { OverdueLeadsSection } from "@/components/dashboard/overdue-leads-section";
 import { OnlineUsersSection } from "@/components/dashboard/online-users-section";
 import { ConversionsSection } from "@/components/dashboard/conversions-section";
+import { AvisosDoTopo } from "@/components/dashboard/avisos-do-topo";
 import { fmtDuration, fmtInt, fmtPct } from "@/components/dashboard/format";
 import { dualFromUsd, type FxRate } from "@/components/dashboard/currency";
 import type {
@@ -124,9 +125,9 @@ const HINT_TAXA_REPASSE =
 const HINT_QUALIFICADOS =
   "leads que cumpriram a regra da política: tipo de negócio, intenção de pedir R$ 500 ou mais, viu preço e mínimo e disse que serve, prazo, e CNPJ ou MEI se for revender. Quem só pediu humano não entra.";
 const HINT_SLA_CORRIDO =
-  "mediana do tempo entre o repasse e a primeira mensagem digitada pelo vendedor, no relógio de parede (noite e fim de semana contam). É o que o lead espera. O tempo útil conta só seg–sex, 10h–16h.";
+  "mediana do tempo entre o repasse e a primeira mensagem digitada pelo vendedor, no relógio de parede (noite e fim de semana contam). É o que o lead espera. O tempo útil conta só o horário de atendimento configurado para o vendedor.";
 const HINT_SLA_UTIL =
-  "Conta apenas horário comercial: seg–sex, 10h–16h (BRT). Feriados não são descontados.";
+  "Conta apenas o horário de atendimento configurado para o vendedor em Configurações (dias e horas, horário de Brasília). Feriados não são descontados.";
 const HINT_TODOS_CONTATOS =
   "todos os leads criados no CRM no período, inclusive importados e quem já era cliente";
 
@@ -286,6 +287,8 @@ export default function DashboardPage() {
 
         {/* Main content */}
         <div className="px-4 md:px-8 py-4 md:py-8 overflow-auto flex-1 bg-[#faf9f6]">
+          <AvisosDoTopo />
+
           {/* Linha 1 — O motor hoje */}
           <div className="mb-8">
             <SectionLabel>O motor hoje</SectionLabel>

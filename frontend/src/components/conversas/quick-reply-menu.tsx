@@ -45,7 +45,7 @@ export function QuickReplyMenu({ items, highlightedIndex, onSelect, onCreate, on
         onMouseDown={(e) => { e.preventDefault(); onCreate(); }}
         className="w-full text-left px-3 py-2 border-t border-[#dedbd6] text-[14px] text-[#111111] hover:bg-[#faf9f6] transition-colors"
       >
-        + Criar mensagem
+        Gerenciar respostas (criar, editar, apagar)
       </button>
     </div>
   );

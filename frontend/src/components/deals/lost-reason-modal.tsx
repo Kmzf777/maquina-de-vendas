@@ -13,6 +13,8 @@ import {
 interface LostReasonModalProps {
   onConfirm: (value: LostReasonValue) => void | Promise<void>;
   onCancel: () => void;
+  /** H69: uma linha dizendo qual card vai para Perdido (quando a janela abre fora do quadro). */
+  contexto?: string;
 }
 
 const fieldClass =
@@ -22,7 +24,7 @@ const fieldClass =
  * Motivo da perda (F4): o motivo sai de uma lista fechada e é obrigatório; o concorrente
  * é obrigatório quando o lead comprou de outro; a observação continua livre.
  */
-export function LostReasonModal({ onConfirm, onCancel }: LostReasonModalProps) {
+export function LostReasonModal({ onConfirm, onCancel, contexto }: LostReasonModalProps) {
   const [code, setCode] = useState("");
   const [competitor, setCompetitor] = useState("");
   const [note, setNote] = useState("");
@@ -53,6 +55,7 @@ export function LostReasonModal({ onConfirm, onCancel }: LostReasonModalProps) {
         onClick={(e) => e.stopPropagation()}
       >
         <h3 id="lost-reason-title" className="text-[16px] font-normal text-[#111111] mb-1" style={{ letterSpacing: '-0.48px', lineHeight: '1.00' }}>Motivo da perda</h3>
+        {contexto && <p className="text-[13px] text-[#111111] mb-1">{contexto}</p>}
         <p className="text-[13px] text-[#7b7b78] mb-4">Por que essa oportunidade foi perdida?</p>
 
         <label htmlFor="lost-reason-code" className="text-[11px] uppercase tracking-[0.6px] text-[#7b7b78] block mb-1">Motivo *</label>

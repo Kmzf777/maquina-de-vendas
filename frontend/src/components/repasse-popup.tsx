@@ -1,0 +1,108 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useRepassesPendentes } from "@/hooks/use-repasses-pendentes";
+import { haQuanto, rotuloMotivo, rotuloSegmento, type RepassePendente } from "@/lib/repasse-popup";
+
+/**
+ * Pop-up de repasse (E24/E27, 05/12/2026): avisa o vendedor na hora em que um lead é
+ * repassado a ele, para começar a atender o mais rápido possível.
+ *
+ * NÃO é janela modal e nunca puxa o foco. O pop-up de SLA antigo abria sozinho por cima do
+ * chat, roubava o foco, e uma tabela colada para um cliente saiu para outro. Aqui são
+ * cartões no canto, que só agem por clique.
+ *
+ * O contador "N esperando atendimento" e a lista NÃO moram aqui (H1a, 06/12/2026): o Rafael
+ * viu os dois fixados no alto da tela, por cima da conversa, e mandou tirar. Eles são o bloco
+ * `RepassesEsperandoBloco`, na coluna de /conversas e no Dashboard. O cartão "N leads chegaram
+ * fora do horário" também saiu (H32, 07/12/2026). Daqui sai só o cartão do momento do repasse
+ * (e a faixa que pede a permissão de notificação).
+ */
+export function RepassePopup() {
+  const { popups, recebeRepasse, agoraMs, permissao, adiar, pedirPermissao } =
+    useRepassesPendentes();
+  const router = useRouter();
+  const [faixaFechada, setFaixaFechada] = useState(false);
+
+  const mostrarFaixa = recebeRepasse && permissao === "default" && !faixaFechada;
+  if (popups.length === 0 && !mostrarFaixa) return null;
+
+  function atender(repasse: RepassePendente) {
+    adiar(repasse.id); // sai do pop-up; fica na lista de /conversas até um humano responder
+    router.push(`/conversas?lead_id=${repasse.lead_id}`);
+  }
+
+  return (
+    <>
+      {/* Cartões: canto superior direito (o aviso de mensagem nova fica embaixo). */}
+      <div
+        aria-live="polite"
+        className="fixed top-16 right-3 z-50 flex w-[340px] max-w-[calc(100vw-1.5rem)] flex-col gap-2 pointer-events-none md:top-3"
+      >
+        {mostrarFaixa && (
+          <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 rounded-[8px] border border-[#dedbd6] bg-[#faf9f6] px-3 py-2 shadow-sm">
+            <p className="w-full text-[12px] leading-snug text-[#313130]">
+              Receba o aviso de lead novo mesmo com o CRM em outra aba.
+            </p>
+            <button
+              type="button"
+              onClick={pedirPermissao}
+              className="order-2 rounded-[4px] bg-[#111111] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-[#313130]"
+            >
+              Ativar avisos de lead novo
+            </button>
+            <button
+              type="button"
+              onClick={() => setFaixaFechada(true)}
+              className="text-[12px] text-[#7b7b78] hover:text-[#111111]"
+            >
+              Agora não
+            </button>
+          </div>
+        )}
+
+        {popups.map((r) => (
+          <div
+            key={r.id}
+            role="status"
+            className="pointer-events-auto overflow-hidden rounded-[10px] border border-[#dedbd6] bg-[#faf9f6] shadow-[0_16px_40px_-18px_rgba(17,17,17,0.45)]"
+          >
+            <div aria-hidden className="h-[3px] w-full bg-[#ff5600]" />
+            <div className="px-4 py-3">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-[11px] font-medium uppercase tracking-wide text-[#ff5600]">
+                  {r.meu ? "Lead novo para você" : `Lead novo para ${r.vendedor ?? "o vendedor"}`}
+                </p>
+                <span className="text-[11px] text-[#7b7b78]">{haQuanto(agoraMs - new Date(r.occurred_at).getTime())}</span>
+              </div>
+              <p className="mt-1 text-[16px] font-semibold leading-snug text-[#111111]">{r.primeiro_nome}</p>
+              <p className="text-[13px] text-[#313130]">
+                {rotuloSegmento(r.segmento)} · {rotuloMotivo(r.motivo_codigo, r.qualificado_regra)}
+              </p>
+              <p className="mt-1.5 line-clamp-3 break-words text-[13px] leading-snug text-[#7b7b78]">
+                {r.resumo ?? "Sem qualificação, abordar direto."}
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => atender(r)}
+                  className="flex-1 rounded-[6px] bg-[#111111] px-3 py-2 text-[13px] font-medium text-white hover:bg-[#313130]"
+                >
+                  Atender agora
+                </button>
+                <button
+                  type="button"
+                  onClick={() => adiar(r.id)}
+                  className="rounded-[6px] border border-[#dedbd6] px-3 py-2 text-[13px] text-[#313130] hover:bg-white"
+                >
+                  Depois
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

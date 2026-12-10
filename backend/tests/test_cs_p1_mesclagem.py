@@ -6,6 +6,8 @@ Casos reais da call de 01/10: Jovens/Iago (celular no campo `telefone` do Bling)
 import importlib.util
 from pathlib import Path
 
+import re
+
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "bling" / "mesclar_leads_duplicados.py"
@@ -141,10 +143,14 @@ def test_tabela_com_lead_id_nao_coberta_aborta():
     m.verificar_cobertura(set(m.TABELAS_COBERTAS))
 
 
-def test_cobertura_bate_com_as_22_tabelas_de_producao():
+def test_cobertura_bate_com_as_23_tabelas_de_producao():
     # 22ª: ad_conversions (20261008_ad_conversions.sql) — fila de conversões para Meta/Google.
+    # 23ª: audience_sync_members (20261031_4e04_audience_sync.sql) — quem já foi enviado aos
+    # públicos de anúncio. Achado em 06/12/2026, ao ensaiar a fusão num banco de rascunho: a
+    # tabela existe em produção desde 31/10 e a ferramenta abortava por não conhecê-la. A
+    # simulação com o usuário de leitura não acusava, porque ele não enxerga essa tabela.
     producao = {
-        "ad_conversions", "broadcast_leads", "campaign_enrollments", "campaign_execution_log", "conversations",
+        "ad_conversions", "audience_sync_members", "broadcast_leads", "campaign_enrollments", "campaign_execution_log", "conversations",
         "conversion_events", "deals", "follow_up_jobs", "follow_up_jobs_incidente_20261003",
         "lead_bling_contacts", "lead_daily_sends", "lead_events", "lead_notes",
         "lead_qualification_scores", "lead_seller_feelings", "lead_tags", "lp_email_jobs",
@@ -416,3 +422,14 @@ def test_backup_traz_as_chaves_de_todas_as_tabelas_cobertas():
     assert "as ids_por_tabela" in sql
     assert "'sales', (select coalesce(jsonb_agg(to_jsonb(x.id)" in sql
     assert "'lead_tags', (select coalesce(jsonb_agg(jsonb_build_object('tag_id', x.tag_id)" in sql
+
+
+def test_membro_de_publico_de_anuncio_acompanha_o_lead_que_fica():
+    """audience_sync_members: PK (audience_key, ident_hash); `lead_id` é só o ponteiro de quem
+    originou a linha, sem unicidade. Na fusão ele passa a apontar para o lead que fica (não
+    pode ficar apontando para um lead apagado)."""
+    assert "audience_sync_members" in m.SO_MOVER
+    chaves = {"audience_sync_members": ["audience_key", "ident_hash"]}
+    sql = m.sql_mesclar_par(DUP, HIAGO, {"audience_sync_members"}, "m", chaves)
+    assert re.search(r"update public\.audience_sync_members x set lead_id = '%s'\s+where x\.lead_id = '%s'" % (HIAGO, DUP), sql)
+    assert "'audience_key', x.audience_key, 'ident_hash', x.ident_hash" in sql

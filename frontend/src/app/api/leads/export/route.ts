@@ -1,17 +1,24 @@
 import { NextResponse } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase/api";
+import { lerEmPaginas, LeituraIncompletaError } from "@/lib/ler-em-paginas";
 
 export async function GET() {
   const supabase = await getServiceSupabase();
 
-  const { data: leads, error } = await supabase
-    .from("leads")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  // Em páginas (S14): com um pedido só o CSV saía com 1.000 dos ~7 mil leads, sem aviso.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let leads: any[];
+  try {
+    leads = await lerEmPaginas(
+      () => supabase.from("leads").select("*").order("id", { ascending: true }),
+      { rotulo: "exportação de leads", chave: (l: { id: string }) => l.id },
+    );
+  } catch (err) {
+    if (!(err instanceof LeituraIncompletaError)) throw err;
+    return NextResponse.json({ error: err.message }, { status: 500 });
   }
+  // Ordem de antes: mais novo primeiro.
+  leads.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
 
   const headers = [
     "nome", "telefone", "email", "instagram", "empresa", "cnpj",
@@ -19,7 +26,7 @@ export async function GET() {
     "stage", "canal", "criado_em",
   ];
 
-  const rows = (leads || []).map((l) => [
+  const rows = leads.map((l) => [
     l.name || "",
     l.phone,
     l.email || "",

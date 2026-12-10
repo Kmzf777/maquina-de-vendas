@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from app.button_flow import config, effects
@@ -61,12 +62,14 @@ LEMBRETE_FIM_HORAS = 23.5          # depois disso a janela de 24 h fecha
 LEMBRETE_HORA_INICIO = 8           # não manda de madrugada
 LEMBRETE_HORA_FIM = 21
 MAX_LEMBRETES_POR_RODADA = 40
-# PROVISÓRIOS: os textos aprovados vêm da cadeia única da F3.
+# Esperam a aprovação do Rafael (S4, 05/12/2026). A linha do "atendente" só entra com a
+# árvore nova ligada: é ela que faz a palavra levar ao vendedor (decisão 21).
 CORPO_LEMBRETE = {
     1: "oi! ficou faltando só um toque pra eu te levar pro que você precisa 👇",
     2: ("passando pra não te deixar sem resposta: se ainda fizer sentido, é só tocar "
-        "numa opção 👇\n\nse preferir falar com uma pessoa, escreve \"atendente\""),
+        "numa opção 👇"),
 }
+LINHA_ATENDENTE = "se preferir falar com uma pessoa, escreve \"atendente\""
 
 # ── 15. recontato prometido ─────────────────────────────────────────────────
 ENV_RECONTATO = "VALERIA_RECONTATO_ENABLED"
@@ -212,9 +215,12 @@ async def repassar_parado(*, lead: dict, conversation: dict, channel: dict, prov
         digitados = await asyncio.to_thread(v1._textos_digitados, conversation_id)
         codigo = _repasse.MOTIVO_AUTOMATICO
         resumo = resumo_lead.resumo(respostas, digitados, ramo, codigo) or None
+        efeitos = decisao.efeitos
+        if resumo_lead.e_brinde(respostas):
+            efeitos = replace(efeitos, tags=(*efeitos.tags, arvore.TAG_BRINDE))
         with _repasse.motivo_do_repasse(codigo, resumo_lead.estados(respostas, codigo)):
             await asyncio.to_thread(
-                effects.aplicar, decisao.efeitos, lead=lead,
+                effects.aplicar, efeitos, lead=lead,
                 conversation_id=conversation_id, evidencia={"origem": "repasse_auto"},
                 fluxo=effects.FLUXO_VALERIA, ramo=ramo, resumo=resumo,
                 motivo_texto=f"repasse automático — parado há {horas:.0f}h em {node}",
@@ -336,6 +342,8 @@ def corpo_do_lembrete(toque: int, no: reg.No) -> str:
     """O lembrete + a pergunta da tela em que o lead parou (último parágrafo do corpo)."""
     pergunta = (no.corpo or "").strip().split("\n\n")[-1].strip()
     aviso = CORPO_LEMBRETE.get(toque, CORPO_LEMBRETE[1])
+    if toque >= 2 and arvore.ligada():
+        aviso = f"{aviso}\n\n{LINHA_ATENDENTE}"
     return f"{aviso}\n\n{pergunta}" if pergunta else aviso
 
 

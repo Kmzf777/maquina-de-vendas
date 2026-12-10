@@ -47,7 +47,7 @@ AUTH_PAUSE = timedelta(minutes=30)
 _META_MARGIN = timedelta(hours=1)
 _SAVE_TRIES = 3
 STALE_META_MSG = "envio interrompido — conferir no Gerenciador de Eventos antes de reenviar"
-_STAGES = ("lead", "qualified", "opportunity", "purchase")
+_STAGES = ("lead", "qualified", "opportunity", "purchase", "lead_bom")
 _CLIENTS = {"meta": meta, "google": google}
 _sleep = time.sleep  # trocável nos testes
 

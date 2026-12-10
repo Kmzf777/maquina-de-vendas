@@ -111,12 +111,18 @@ class TestApplyOptoutSideEffects:
 
 
 def test_botao_do_template_chega_no_cancelamento_de_enrollment():
-    """Ponta a ponta do caminho novo: clique na saida digna -> enrollment cancelado."""
+    """Ponta a ponta do caminho novo: clique na saida digna -> enrollment cancelado.
+
+    E18 (05/12/2026): por este caminho o card nao vai mais ao funil Blacklist. Quem
+    cancela e `worker._aplicar_saida`, e quem nunca comprou vai a Perdido no proprio
+    funil — o cenario dubla a leitura de vendas e esse move, em vez do Blacklist."""
     from app.campaigns.worker import handle_optout_reply
 
     with (
         patch("app.leads.service.update_lead"),
-        patch("app.leads.service.move_lead_deals_to_blacklist"),
+        patch("app.campaigns.worker.lead_ja_comprou", return_value=False),
+        patch("app.leads.service.move_lead_deals_to_perdido") as mock_perdido,
+        patch("app.leads.service.move_lead_deals_to_blacklist") as mock_blacklist,
         patch("app.campaigns.service.cancel_enrollments_for_lead") as mock_cancel,
         patch("app.follow_up.service.cancel_followups_by_phone"),
         patch("app.leads.service.append_lead_observation"),
@@ -127,3 +133,6 @@ def test_botao_do_template_chega_no_cancelamento_de_enrollment():
             "Nao tenho interesse",
         )
     mock_cancel.assert_called_once_with("lead-1")
+    mock_perdido.assert_called_once()
+    assert mock_perdido.call_args.args[0] == "lead-1"
+    mock_blacklist.assert_not_called()

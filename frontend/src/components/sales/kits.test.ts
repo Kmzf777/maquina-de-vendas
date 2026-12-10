@@ -8,18 +8,18 @@ const K1 = 16637692216; // KIT DEGUSTAÇÃO 1° (conta default)
 const K2 = 16658150270; // KIT DEGUSTAÇÃO 2 (conta default)
 const K3 = 16697411791; // Kit Degustação 1 (conta secundaria)
 const K4 = 16701798396; // Kit Degustação 2 (conta secundaria)
+const K5 = 16719862354; // Kit degustação personalizado (conta secundaria), desde 06/12/2026
 const p = (id: number, nome = "Produto") => ({ id, nome });
 
 describe("ehKitDegustacao", () => {
-  it("são exatamente os quatro ids das duas contas", () => {
-    expect([...IDS_KIT_DEGUSTACAO].sort()).toEqual([K1, K2, K3, K4].sort());
-    for (const id of [K1, K2, K3, K4]) expect(ehKitDegustacao(p(id, "qualquer nome"))).toBe(true);
+  it("são exatamente os cinco ids das duas contas", () => {
+    expect([...IDS_KIT_DEGUSTACAO].sort()).toEqual([K1, K2, K3, K4, K5].sort());
+    for (const id of [K1, K2, K3, K4, K5]) expect(ehKitDegustacao(p(id, "qualquer nome"))).toBe(true);
   });
-  it("o nome não decide: os três kits antigos e outros produtos ficam de fora", () => {
+  it("o nome não decide: os dois kits antigos e outros produtos ficam de fora", () => {
     for (const [id, nome] of [
       [16536419853, "Kit Degustação"],
       [9256328993, "KIT DEGUSTAÇÃO"],
-      [16719862354, "Kit degustação personalizado"],
       [1, "Kit Promo 1 - Cápsula Clássico"],
       [2, "Café Clássico Moído 250g"],
     ] as const) {

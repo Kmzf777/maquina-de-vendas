@@ -8,6 +8,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, cleanup, fireEvent, screen, act } from "@testing-library/react";
 import type { Conversation } from "@/lib/types";
+import { limparRepassesEsperando, publicarRepassesEsperando } from "@/lib/repasses-store";
+
+// O bloco "esperando atendimento" (H1a) abre a conversa pelo roteador do Next.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+
 import { ChatList } from "./chat-list";
 
 let ioCallback: ((entries: { isIntersecting: boolean }[]) => void) | null = null;
@@ -73,7 +78,8 @@ afterEach(() => {
 describe("ChatList — contador de não lidas", () => {
   it("shows the server-side total instead of counting the loaded page", () => {
     renderList({ unreadTotal: 37 });
-    expect(screen.getByLabelText("37 conversas não lidas").textContent).toBe("9+");
+    // Rafael, 06/12/2026: "nao lidas deve mostrar o numero exato" (antes: "9+").
+    expect(screen.getByLabelText("37 conversas não lidas").textContent).toBe("37");
   });
 
   it("falls back to the loaded page when there is no server total", () => {
@@ -139,5 +145,36 @@ describe("ChatList — seleção", () => {
     const { props } = renderList();
     fireEvent.click(screen.getByText("Lead b"));
     expect(props.onSelectConversation).toHaveBeenCalledWith(expect.objectContaining({ id: "b" }));
+  });
+
+  it("não lidas: número exato também acima de 99", () => {
+    renderList({ unreadTotal: 1234 });
+    expect(screen.getByLabelText("1234 conversas não lidas").textContent).toBe("1234");
+  });
+
+  // H1(a): o contador de repasses deixou de flutuar e virou um bloco desta coluna, logo
+  // acima das abas ("junto de não lidas").
+  it("mostra o bloco 'esperando atendimento' dentro da coluna, antes das abas", () => {
+    limparRepassesEsperando();
+    publicarRepassesEsperando([{ id: "r1", lead_id: "l-r1", primeiro_nome: "Ana", occurred_at: "2026-12-07T03:00:00-03:00" } as never], Date.now());
+    const { container } = renderList();
+    const bloco = screen.getByRole("button", { name: /1 esperando atendimento/ });
+    const aba = screen.getByText("Não lidas");
+    expect(container.contains(bloco)).toBe(true);
+    expect(bloco.compareDocumentPosition(aba) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  // H2 ("o contador abre a fila"): o bloco leva à fila do dia, primeira aba de Funis de venda.
+  it("o bloco 'esperando atendimento' tem o atalho 'Abrir a fila do dia' para /vendas", () => {
+    limparRepassesEsperando();
+    publicarRepassesEsperando([{ id: "r1", lead_id: "l-r1", primeiro_nome: "Ana", occurred_at: "2026-12-07T03:00:00-03:00" } as never], Date.now());
+    renderList();
+    expect(screen.getByRole("link", { name: "Abrir a fila do dia" }).getAttribute("href")).toBe("/vendas");
+  });
+
+  it("sem repasse esperando a coluna não ganha bloco nenhum", () => {
+    limparRepassesEsperando();
+    renderList();
+    expect(screen.queryByText(/esperando atendimento/)).toBeNull();
   });
 });

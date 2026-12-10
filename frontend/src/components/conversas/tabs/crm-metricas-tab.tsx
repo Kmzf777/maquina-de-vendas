@@ -4,6 +4,7 @@ import { getTemperature, TEMPERATURE_CONFIG } from "@/lib/temperature";
 import { useRepasseResposta } from "@/hooks/use-repasse-resposta";
 import { descreverEstado, formatarMinutos } from "@/lib/repasse-resposta";
 import type { Lead } from "@/lib/types";
+import { rotuloCanal } from "@/lib/canal";
 
 interface CrmMetricasTabProps {
   lead: Lead;
@@ -76,7 +77,7 @@ export function CrmMetricasTab({ lead }: CrmMetricasTabProps) {
         <p className="text-[11px] uppercase tracking-[0.6px] text-[#7b7b78]">Detalhes</p>
         <div className="flex items-center justify-between">
           <span className="text-[12px] text-[#7b7b78]">Fonte</span>
-          <span className="text-[13px] text-[#111111]">{lead.channel || "—"}</span>
+          <span className="text-[13px] text-[#111111]">{rotuloCanal(lead.channel)}</span>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-[12px] text-[#7b7b78]">Criado em</span>

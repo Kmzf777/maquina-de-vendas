@@ -11,8 +11,10 @@ import { LeadDetailModal } from "@/components/leads/lead-detail-modal";
 import { LeadCreateModal } from "@/components/leads/lead-create-modal";
 import { LeadImportModal } from "@/components/leads/lead-import-modal";
 import type { Lead, Pipeline, Tag } from "@/lib/types";
+import { lerLeadTags, type LeadTag } from "@/lib/mapa-de-tags";
 import { createClient } from "@/lib/supabase/client";
 import { leadMatchesSearch } from "@/lib/search";
+import { rotuloCanal } from "@/lib/canal";
 import { buildDealTitle } from "@/lib/lead-funnel-actions";
 
 const LEADS_PER_PAGE = 30;
@@ -70,7 +72,13 @@ function LeadsPageInner() {
       const { data: tagsData } = await supabase.from("tags").select("*");
       if (tagsData) setTags(tagsData);
 
-      const { data: ltData } = await supabase.from("lead_tags").select("lead_id, tag_id");
+      // Em páginas (S14): `lead_tags` tem mais de 1.000 linhas e vinha cortada.
+      let ltData: LeadTag[] | null = null;
+      try {
+        ltData = await lerLeadTags(supabase);
+      } catch (err) {
+        console.error("[leads] tags dos leads não lidas:", err);
+      }
       if (ltData) {
         const map: Record<string, string[]> = {};
         for (const lt of ltData) {
@@ -522,7 +530,7 @@ function LeadsPageInner() {
               {mobileSelectedLead.channel && (
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] uppercase tracking-[0.6px] text-[#7b7b78]">Canal</span>
-                  <span className="text-[13px] text-[#111111]">{mobileSelectedLead.channel}</span>
+                  <span className="text-[13px] text-[#111111]">{rotuloCanal(mobileSelectedLead.channel)}</span>
                 </div>
               )}
               <div className="flex items-center justify-between">

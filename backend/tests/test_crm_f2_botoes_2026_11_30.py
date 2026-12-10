@@ -92,7 +92,7 @@ def test_arvore_dez_todo_no_e_alcancavel_a_partir_do_menu(dez):
 def test_atacado_mostra_preco_minimo_e_frete_na_segunda_tela(dez):
     assert {b.destino for b in dez["N1"].botoes} == {"NP"}
     np_ = dez["NP"]
-    assert all(m in np_.corpo for m in ("{preco}", "{minimo}", "{frete}"))
+    assert all(m in np_.corpo for m in ("{precos}", "{minimo}", "{frete}"))
     assert {b.id: b.destino for b in np_.botoes} == {
         "serve": "N2", "falar_joao": "T_HANDOFF", "nao_agora": "T_ADIAR"}
     texto = runner._resolver(np_.corpo, {**politica.contexto(), "preco": "R$ 28,70"})
@@ -102,22 +102,17 @@ def test_atacado_mostra_preco_minimo_e_frete_na_segunda_tela(dez):
 def test_menu_ganha_brinde_e_humano_a_um_toque(dez):
     menu = {b.id: b.destino for b in dez["N0"].botoes}
     # N38: quem pede gente no menu passa antes pela tela de preço (dois toques).
-    assert menu["brinde"] == "B1" and menu["pessoa"] == "NH"
+    assert menu["brinde"] == "B0" and menu["pessoa"] == "NH"
     assert dez["N0"].tela == "lista"
     nh = dez["NH"]
     assert {b.id: b.destino for b in nh.botoes} == {"falar_joao": "T_HANDOFF",
                                                     "nao_agora": "T_ADIAR"}
-    assert all(m in nh.corpo for m in ("{preco}", "{minimo}", "{frete}"))
+    assert all(m in nh.corpo for m in ("{precos}", "{minimo}", "{frete}"))
     assert nh.ramo == "entrada"      # passar por aqui não faz do lead um lead de atacado
     assert {b.id: b.destino for b in dez["C1"].botoes}["duvida"] == "NH"
 
 
-def test_brinde_nao_pergunta_cnpj_e_termina_no_joao(dez):
-    caminho = ["B1", "B2", "B3"]
-    assert all(dez[n].ramo == "atacado" for n in caminho)
-    assert all(b.destino != "NC" for n in caminho for b in dez[n].botoes)
-    assert {b.id: b.destino for b in dez["B3"].botoes}["sim"] == "T_HANDOFF"
-    assert "CPF" in dez["B1"].corpo
+# Brinde (A2, R4, E23): os casos estão em tests/test_crm_s4_brinde_2026_12_05.py.
 
 
 def test_private_label_mostra_preco_do_catalogo_e_lote_minimo(dez, monkeypatch):
@@ -128,10 +123,12 @@ def test_private_label_mostra_preco_do_catalogo_e_lote_minimo(dez, monkeypatch):
         {"sector": "Atacado", "name": "Clássico 250g", "price_formatted": "R$ 28,70"},
     ]
     monkeypatch.setattr("app.agent.catalog._fetch_active_products", lambda: produtos)
-    assert runner.faixa_pl_do_catalogo() == "a partir de R$ 25,70 o pacote de 250 g"
+    assert runner.faixa_pl_do_catalogo() == (
+        "a partir de R$ 26,70 o pacote de 250 g, já com embalagem e a sua logo")
     p4 = dez["P4"]
     texto = runner._resolver(p4.corpo, runner._contexto_de_envio(p4, motor.Decisao(proximo_no="P4")))
-    assert "a partir de R$ 25,70 o pacote de 250 g, em lote mínimo de 100 unidades." in texto
+    assert ("a partir de R$ 26,70 o pacote de 250 g, já com embalagem e a sua logo, "
+            "em lote mínimo de 100 unidades.") in texto
     assert "sai do catálogo" not in texto and "{" not in texto
 
 
@@ -151,7 +148,7 @@ def test_private_label_sem_catalogo_corta_a_linha_de_preco(dez, monkeypatch):
     ("C1", {"ramo": "consumo"}, "NH"),
     ("N1", {"ramo": "atacado"}, "NP"),
     ("P2", {"ramo": "private_label"}, "P4"),
-    ("B1", {"ramo": "atacado"}, "B3"),
+    ("B1", {"ramo": "private_label"}, "B3"),
     ("E2", {"ramo": "exportacao"}, None),                     # Arthur: sem preço a mostrar
     ("N5", {"ramo": "atacado"}, None),                        # já está vendo preço
     ("N3", {"ramo": "atacado", "respostas": [{"no": "NP", "id": "serve"}]}, None),
@@ -222,21 +219,6 @@ async def test_arvore_dez_atacado_passa_pela_tela_de_preco_e_qualifica(v1, monke
 
 
 @pytest.mark.asyncio
-async def test_arvore_dez_brinde_chega_ao_joao_como_atacado_sem_cnpj(v1, monkeypatch):
-    monkeypatch.setenv(arvore.CHAVE_ENV, "on")
-    t = v1
-    estado = await t("Pra brinde", payload="brinde", no="N0")
-    assert estado["node"] == "B1" and estado["ramo"] == "atacado"
-    await t("50 a 200", payload="ate200")
-    estado = await t("Próximos 15 dias", payload="dias15")
-    assert estado["node"] == "B3"
-    estado = await t("Sim, quero falar", payload="sim")
-    assert estado["node"] == "T_HANDOFF"
-    assert t.chamadas[-1]["ramo"] == "atacado"
-    assert t.estados[-1]["qualificado"] is True
-
-
-@pytest.mark.asyncio
 async def test_no_da_arvore_nova_segue_funcionando_se_a_chave_for_desligada(v1, monkeypatch):
     """Lead parado na NP quando a chave volta para off: a tela continua valendo para
     ele (senão cairia em T_HUMANO, que é mudo) e o clique segue o caminho declarado."""
@@ -298,7 +280,7 @@ def test_sem_prazo_com_data_ou_sem_cnpj_e_repassado_mas_nao_qualificado(falta):
 
 
 def test_brinde_qualifica_sem_cnpj():
-    r = _r(("B1", "ate200"), ("B2", "mes"), ("B3", "sim"))
+    r = _r(("B0", "canastra"), ("B1", "ate200"), ("B2", "mes"), ("B3", "sim"))
     assert resumo_lead.qualifica(r) is True
     # Contrato com a F6: no brinde e no private label a chave fica None (não se aplica).
     assert resumo_lead.criterios(r)["cnpj_ou_mei"] is None
@@ -363,25 +345,14 @@ async def test_duvida_do_consumo_passa_como_pediu_humano(v1):
     assert v1.chamadas[-1]["ramo"] == "consumo"
 
 
-# ── Texto do repasse pelo horário (decisões 15 e 27) ────────────────────────
-@pytest.mark.parametrize("agora,esperado", [
-    (_brt(30, 11), "em alguns minutos"),           # segunda, dentro de 10h–16h
-    (_brt(30, 8), "hoje a partir das 10h"),        # segunda cedo
-    (_brt(30, 19), "amanhã a partir das 10h"),     # segunda à noite
-    (_brt(27, 17), "na segunda a partir das 10h"),  # sexta depois das 16h
-    (_brt(28, 11), "na segunda a partir das 10h"),  # sábado
-])
-def test_quando_o_vendedor_chama_diz_a_verdade(agora, esperado):
-    assert esperado in politica.quando_o_vendedor_chama(agora)
-
-
+# ── Texto do repasse pelo horário (decisão 15) ──────────────────────────────
+# O horário passou a vir de `sla_seller_config` (J2): os casos estão em
+# tests/test_crm_s4_horario_2026_12_05.py.
 def test_terminal_de_repasse_usa_o_horario_so_com_a_chave(monkeypatch):
     assert "em instantes" in arvore.terminais()["T_HANDOFF"].corpo
     monkeypatch.setenv(arvore.CHAVE_TEXTO_HORARIO, "on")
     corpo = arvore.terminais()["T_HANDOFF"].corpo
-    assert "em instantes" not in corpo
-    texto = runner._resolver(corpo, politica.contexto(_brt(28, 11)))
-    assert texto.endswith("ele te chama na segunda a partir das 10h")
+    assert "em instantes" not in corpo and "{quando}" in corpo
 
 
 # ── Pular o menu pelo anúncio (decisão 18) ──────────────────────────────────

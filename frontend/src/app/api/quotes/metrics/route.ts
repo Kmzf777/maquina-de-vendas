@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase/api";
+import { lerEmPaginas, LeituraIncompletaError } from "@/lib/ler-em-paginas";
 import { resolverEscopoDeOrcamentos } from "@/lib/quotes/quotes-scope-route";
 import { contarAprovacoes, taxaDeAprovacao } from "@/lib/quotes/quote-display";
 
@@ -33,22 +34,30 @@ export async function GET(request: NextRequest) {
   if (!escopoRes.ok) return escopoRes.resposta;
   const escopo = escopoRes.escopo;
 
-  let query = supabase.from("quotes").select("total, status");
-  // `quoted_at` e `date`: comparacao com "YYYY-MM-DD" cru, sem sufixo de hora.
-  if (from) query = query.gte("quoted_at", from);
-  if (to) query = query.lte("quoted_at", to);
-  if (createdBy) query = query.eq("created_by", createdBy);
-  // O filtro de situacao tambem move os cards. Filtrar por "Enviado" e ver uma
-  // taxa de aprovacao de 62% ao lado de uma lista onde nada foi aprovado seria
-  // exatamente o defeito que 85598b89 corrigiu, so que numa coluna diferente.
-  if (status) query = query.eq("status", status);
-  // AND com tudo acima: os filtros da URL restringem, o escopo delimita.
-  if (escopo) query = query.or(escopo);
+  // Lido em páginas (S14): a soma e a taxa saem de TODOS os orçamentos do recorte, não dos
+  // 1.000 primeiros. A consulta é montada de novo a cada página, com os mesmos filtros.
+  const montar = () => {
+    let query = supabase.from("quotes").select("id, total, status").order("id", { ascending: true });
+    // `quoted_at` e `date`: comparacao com "YYYY-MM-DD" cru, sem sufixo de hora.
+    if (from) query = query.gte("quoted_at", from);
+    if (to) query = query.lte("quoted_at", to);
+    if (createdBy) query = query.eq("created_by", createdBy);
+    // O filtro de situacao tambem move os cards. Filtrar por "Enviado" e ver uma
+    // taxa de aprovacao de 62% ao lado de uma lista onde nada foi aprovado seria
+    // exatamente o defeito que 85598b89 corrigiu, so que numa coluna diferente.
+    if (status) query = query.eq("status", status);
+    // AND com tudo acima: os filtros da URL restringem, o escopo delimita.
+    if (escopo) query = query.or(escopo);
+    return query;
+  };
 
-  const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  const linhas = data ?? [];
+  let linhas: Array<{ id: string; total: number | string | null; status: string | null }>;
+  try {
+    linhas = await lerEmPaginas(montar, { rotulo: "orçamentos", chave: (q) => q.id });
+  } catch (err) {
+    if (!(err instanceof LeituraIncompletaError)) throw err;
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
   const count = linhas.length;
   // `Number()` explicito: `numeric(12,2)` chega como string pelo PostgREST e
   // `soma + "1500.00"` concatenaria em vez de somar.

@@ -82,6 +82,8 @@ export const config = {
     "/canais/:path*",
     "/estatisticas/:path*",
     "/trafego/:path*",
+    "/pesquisas/:path*",
+    "/representantes/:path*",
     "/config/:path*",
     "/api/channels/:path*",
     "/api/dashboard/:path*",

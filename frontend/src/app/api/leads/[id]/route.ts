@@ -17,6 +17,17 @@ function backendUrl(): string {
   return (process.env.NEXT_PUBLIC_FASTAPI_URL || "http://localhost:8000").replace(/\/+$/, "");
 }
 
+/** E-mail de quem está logado, para o histórico da troca manual de segmento (S5). */
+async function quemEditou(): Promise<string> {
+  try {
+    const { createClient } = await import("@/lib/supabase/server");
+    const { data } = await (await createClient()).auth.getUser();
+    return data.user?.email || data.user?.id || "ficha do lead";
+  } catch {
+    return "ficha do lead";
+  }
+}
+
 /** Só para falha de rede/timeout: o backend nem chegou a responder. */
 const BLING_INDISPONIVEL: BlingEnderecoResultado = {
   status: "error",
@@ -168,6 +179,17 @@ export async function PATCH(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ event_type: "stage_enter", lead_id: id, data }),
+      }).catch(() => {});
+    }
+
+    // S5 (M4): segmento trocado pela ficha é troca MANUAL. O backend carimba a origem, grava o
+    // histórico e faz o card acompanhar. Fail-soft: banco sem a migração responde 503 e a ficha
+    // salva do mesmo jeito.
+    if (body.segmento && body.segmento !== currentLead.segmento) {
+      await fetch(`${backendUrl()}/api/leads/${id}/segmento`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ segmento: body.segmento, by: await quemEditou() }),
       }).catch(() => {});
     }
   }

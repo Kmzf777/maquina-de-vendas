@@ -195,6 +195,9 @@ def registrar_repasse(*, lead_id: str, conversation_id: str | None, message_id: 
     if estados is not None:
         evento["metadata"]["qualificado_regra"] = bool(estados.get("qualificado"))
         evento["metadata"]["pediu_humano"] = bool(estados.get("pediu_humano"))
+        # Brinde é private label nos dados (A2); a marca separa o brinde nos relatórios.
+        if estados.get("brinde"):
+            evento["metadata"]["brinde"] = True
     if occurred_at:
         evento["occurred_at"] = occurred_at
     try:

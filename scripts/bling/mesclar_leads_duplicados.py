@@ -214,10 +214,13 @@ def vendas_gemeas(pares, vendas):
 # `ad_conversions`: a unica unicidade e `dedupe_key` (plataforma + etapa + clique/venda, sem
 # lead_id). Trocar o lead_id nao muda a chave, entao o UPDATE nunca colide; duas linhas com a
 # mesma chave nem chegam a existir (a UNIQUE ja barrou na insercao da varredura).
+# `audience_sync_members` (20261031): quem ja foi enviado aos publicos de anuncio. A PK e
+# (audience_key, ident_hash); `lead_id` e so o ponteiro de quem originou a linha, sem unicidade
+# e sem FK. Mover evita deixar a linha apontando para um lead apagado.
 SO_MOVER = (
     "sales", "deals", "quotes", "lead_notes", "lead_events", "conversations", "messages",
     "messages_archive", "conversion_events", "campaign_execution_log", "lp_email_jobs",
-    "token_usage", "ad_conversions",
+    "token_usage", "ad_conversions", "audience_sync_members",
 )
 
 # Com unicidade: a linha do duplicado que colidiria com uma do sobrevivente e APAGADA (o

@@ -18,6 +18,12 @@ from app.follow_up.service import (
     adiar_job_para_amanha,
     carregar_ajustes_joao,
     disparos_de_hoje,
+    SEM_TETO,
+    marcar_cobranca_pendente,
+    tick_cobrancas_se_pendente,
+    esperar_pelo_vendedor,
+    ultima_mensagem_do_vendedor,
+    vendedor_escreveu_desde,
     templates_do_joao_hoje,
     # Quem comprou não recebe prospecção (spec 2026-10-06, P6) — a MESMA regra da
     # matrícula, relida na hora do envio.
@@ -140,6 +146,7 @@ PIPELINE_JOAO_ATACADO = "9706a14a-3d9a-413b-bceb-26838fc2cc45"
 PIPELINE_JOAO_PRIVATE_LABEL = "24fb6ce8-6b7b-4612-970d-8debb8c041b7"
 PIPELINE_JOAO_REPOSICAO_ATACADO = "79e35e6b-01d1-482a-bdf0-64c733ff1ca4"
 PIPELINE_JOAO_REPOSICAO_PRIVATE_LABEL = "9c027143-72f6-42d6-861f-a494ba5bbb4f"
+PIPELINE_JOAO_DEGUSTACAO = "28512569-84d4-4319-ac3d-d4eef6843027"
 
 # 1:1, sem colisão — spec 2026-09-21 §1/§6: o dicionário antigo (`_LINHA_POR_PIPELINE`)
 # mapeava o Atacado normal E a Reposição Atacado para a MESMA string "atacado" (e o
@@ -154,6 +161,8 @@ _FUNIL_POR_PIPELINE: dict[str, str] = {
     PIPELINE_JOAO_PRIVATE_LABEL: "private_label",
     PIPELINE_JOAO_REPOSICAO_ATACADO: "reposicao_atacado",
     PIPELINE_JOAO_REPOSICAO_PRIVATE_LABEL: "reposicao_private_label",
+    # João - Degustação (K1): o pós-kit roda lá desde a régua de 05/12/2026.
+    PIPELINE_JOAO_DEGUSTACAO: "degustacao",
 }
 _FUNIL_CODIGOS_CONHECIDOS: tuple[str, ...] = tuple(dict.fromkeys(_FUNIL_POR_PIPELINE.values()))
 
@@ -670,6 +679,9 @@ async def process_due_followups(now: datetime | None = None) -> None:
     # após reivindicar, ou falha transitória sem estado terminal) ANTES de buscar os
     # devidos — assim eles reentram na fila deste tick. Espelha broadcast/worker.py.
     await asyncio.to_thread(_recover_stale_followup_jobs, now)
+    # Medição de cobrança (P4, 05/12/2026): só toca no banco se houve envio recente do
+    # João (marca em memória) e no máximo uma vez a cada 10 minutos.
+    await asyncio.to_thread(tick_cobrancas_se_pendente, now)
     jobs = await asyncio.to_thread(get_due_followups, now)
 
     # O ORÇAMENTO DE DISPAROS DO DIA (spec 2026-09-26 §4), resolvido NO MÁXIMO UMA VEZ
@@ -750,6 +762,10 @@ async def process_due_followups(now: datetime | None = None) -> None:
         # caminho `standard`: o canal do João é `mode='human'`, e lá embaixo o guard de
         # canal humano cancelaria o toque em silêncio.
         if _is_joao_job_type(job.get("job_type")):
+            # "O João escreveu nas últimas 48 h: o toque espera" (E38, 06/12/2026). Antes
+            # do teto, para quem espera não gastar o saldo do dia.
+            if await asyncio.to_thread(esperar_pelo_vendedor, job, now):
+                continue
             # O TETO DIÁRIO, no ENVIO (spec 2026-09-26 §4). O teto por passagem (20)
             # continua existindo e resolve outro problema ("varrer a base inteira numa
             # consulta"); este limita VOLUME DO DIA, que o outro nunca limitou — o
@@ -1180,6 +1196,8 @@ async def _fire_proactive_handoff(job: dict, lead: dict, phone: str) -> None:
 
 # `cancel_reason` do `handoff_rescue` que não saiu porque o lead já escreveu ao vendedor.
 RESCUE_CANCEL_LEAD_JA_FALOU = "lead_ja_falou_com_vendedor"
+# Abertura nova (07/12/2026): o vendedor chamou o lead pela tela entre o repasse e o envio.
+RESCUE_CANCEL_VENDEDOR_JA_ESCREVEU = "vendedor_ja_escreveu"
 
 
 def _rescue_contact_cutoff(job: dict, now: datetime) -> str:
@@ -1214,6 +1232,24 @@ def _rescue_contact_cutoff(job: dict, now: datetime) -> str:
         if ref <= now:
             return str(candidato)
     return (now - timedelta(minutes=15)).isoformat()
+
+
+def _componentes_do_resgate(metadata: dict, lead: dict, lead_name: str) -> list:
+    """Os parâmetros do template do repasse: os do resgate antigo, ou os da abertura nova.
+
+    A abertura nova (N37/E19) usa os templates `joao_abertura_*`, que têm UM parâmetro
+    posicional (o primeiro nome) — o mesmo caminho dos toques da cadência. O resgate
+    antigo (`automacao_valeria_to_joao`) segue com os dois parâmetros NOMEADOS. Mandar o
+    conjunto errado faz a Meta recusar o envio por número de parâmetros.
+    """
+    if not metadata.get("abertura"):
+        return _build_joao_handoff_components(lead_name)
+    from app.broadcast.worker import _build_template_components
+    lead = dict(lead or {})
+    if not lead.get("name") and lead_name:
+        lead["name"] = lead_name
+    return _build_template_components(
+        metadata.get("template_variables") or JOAO_TOUCH_TEMPLATE_VARIABLES, lead)
 
 
 async def _process_handoff_rescue(job: dict, now: datetime) -> None:
@@ -1282,8 +1318,27 @@ async def _process_handoff_rescue(job: dict, now: datetime) -> None:
         )
         # Segurança: se falhou a verificação, envia o template (falso negativo > falso positivo)
 
+    # "SE O JOÃO ESCREVEU, NÃO SAI" (E19; conferência de 07/12/2026). Só para a abertura
+    # nova: com o pop-up de repasse o vendedor pode chamar o lead pela tela dentro dos 1 a
+    # 5 minutos, e a abertura sairia por cima, em dobro. O contato antigo
+    # (`automacao_valeria_to_joao`) continua exatamente como era. Sem conseguir ler, a
+    # abertura fica para o próximo tick: nem envia, nem cancela.
+    if metadata.get("abertura"):
+        try:
+            if vendedor_escreveu_desde(ultima_mensagem_do_vendedor(sb, job["lead_id"]), cutoff):
+                _cancel_job(job["id"], RESCUE_CANCEL_VENDEDOR_JA_ESCREVEU)
+                logger.info(
+                    "[ABERTURA] vendedor já escreveu ao lead %s desde o repasse — abertura cancelada",
+                    job["lead_id"])
+                return
+        except Exception as exc:
+            logger.warning(
+                "[ABERTURA] não li as mensagens do vendedor para o lead %s (%s) — fica para o "
+                "próximo tick", job["lead_id"], exc)
+            return
+
     lead_name = (job.get("leads") or {}).get("name") or metadata.get("lead_name") or ""
-    components = _build_joao_handoff_components(lead_name)
+    components = _componentes_do_resgate(metadata, job.get("leads") or {}, lead_name)
     # Destino entregável: wa_id real do lead quando houver; senão o lead_phone do metadata.
     send_to = resolve_send_target(job.get("leads"), lead_phone)
 
@@ -1327,7 +1382,13 @@ async def _process_handoff_rescue(job: dict, now: datetime) -> None:
 
     # Persiste a mensagem do template na conversa do canal do João (senão o histórico
     # mostra só a resposta do lead — "como se ele tivesse iniciado do nada").
-    _persist_joao_handoff_message(job["lead_id"], joao_channel["id"], lead_name, send_result)
+    if metadata.get("abertura"):
+        # Abertura nova: o texto gravado é o do template novo, pelo mesmo caminho dos toques.
+        await _persist_joao_touch_message(
+            job, joao_channel, template_name,
+            metadata.get("template_variables") or JOAO_TOUCH_TEMPLATE_VARIABLES, send_result)
+    else:
+        _persist_joao_handoff_message(job["lead_id"], joao_channel["id"], lead_name, send_result)
 
     _mark_sent(job["id"])
 
@@ -1945,6 +2006,8 @@ async def _persist_joao_touch_message(
             wamid=extract_wamid(send_result),
             metadata=dispatch_metadata(template_name),
         )
+        # Há retorno de cobrança da Meta a esperar para este envio (P4, 05/12/2026).
+        marcar_cobranca_pendente()
     except Exception as exc:
         logger.error(
             "[JOAO_TOUCH] falha ao persistir a mensagem do toque (lead %s): %s",
@@ -2492,8 +2555,11 @@ def _orcamento_joao_do_tick(now: datetime) -> int:
     mandar mais — o outro lado é o incidente de 16/09 (888 mensagens em 6 minutos).
     """
     try:
-        teto = carregar_ajustes_joao()["teto_diario_disparos"]
-        return teto - disparos_de_hoje(get_supabase(), now=now)
+        ajustes = carregar_ajustes_joao()
+        if not ajustes.get("teto_diario_ligado", 1):
+            # Teto REMOVIDO pela tela (E15, 05/12/2026): ninguém é adiado.
+            return SEM_TETO * 10
+        return ajustes["teto_diario_disparos"] - disparos_de_hoje(get_supabase(), now=now)
     except Exception as exc:
         logger.error(
             "[JOAO_TETO] não consegui apurar o orçamento do dia (%s) — tratando como "

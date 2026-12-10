@@ -82,7 +82,10 @@ def _ambiente(matriculas, gatilho=None, lead=None, **sobrepoe):
             get_lead=p("app.leads.service.get_lead", return_value=lead),
             update_lead=p("app.leads.service.update_lead",
                           **sobrepoe.get("update_lead", {})),
-            efeitos=p("app.leads.service.apply_optout_side_effects"),
+            # E18 (05/12/2026): o destino de quem sai por este caminho e
+            # `worker._aplicar_saida` (Perdido no proprio funil, ou cliente parado onde
+            # esta) — nao mais `leads.service.apply_optout_side_effects` (funil Blacklist).
+            efeitos=p("app.campaigns.worker._aplicar_saida"),
             observacao=p("app.leads.service.append_lead_observation"),
             save_message=p("app.leads.service.save_message"),
         )
@@ -207,20 +210,26 @@ class TestRespostaQueNaoCasaBotao:
 
 class TestPoliticaOptout:
     def test_4a_espelha_registrar_optout_campo_a_campo(self):
-        """Os MESMOS campos de `agent/tools.py::registrar_optout`: `leads.opt_out`,
-        `ai_enabled=False`, `apply_optout_side_effects` (funil Blacklist + cancelamento
-        dos follow-ups) e a observacao no card. Duas definicoes de "esta na blacklist"
-        divergindo e exatamente o que `is_lead_blacklisted` nao pode ter."""
+        """Os MESMOS campos de `agent/tools.py::registrar_optout` no LEAD: `leads.opt_out`
+        e `ai_enabled=False` — duas definicoes de "nao recebe mais automacao" divergindo e
+        exatamente o que `is_lead_blacklisted` nao pode ter — e a observacao no card.
+
+        E18 (05/12/2026) mudou o DESTINO do card neste caminho: sai
+        `apply_optout_side_effects` (funil Blacklist, que ficou so para bloqueio manual)
+        e entra `_aplicar_saida`, que recebe o lead inteiro e o texto do clique (e por
+        ele que o motivo do Perdido e escolhido). O marcador da observacao virou
+        "SEM MENSAGENS AUTOMATICAS"."""
         e = _roda(
             _no("send", on_reply_por_botao={"parar atendimento": "optout"}),
             texto="Parar atendimento", tipo="button",
         )
 
         e.update_lead.assert_called_once_with("lead-1", ai_enabled=False, opt_out=True)
-        args, kwargs = e.efeitos.call_args
-        assert args[0] == "lead-1" and args[1] == "5534988861441"
-        assert kwargs["reason"] == "optout_botao"
-        assert "OPT-OUT DEFINITIVO" in e.observacao.call_args[0][1]
+        e.efeitos.assert_called_once()
+        args, _kwargs = e.efeitos.call_args
+        assert args[0]["id"] == "lead-1" and args[0]["phone"] == "5534988861441"
+        assert args[1] == "Parar atendimento"
+        assert "SEM MENSAGENS AUTOMÁTICAS" in e.observacao.call_args[0][1]
 
     def test_4b_cancela_a_matricula(self):
         e = _roda(

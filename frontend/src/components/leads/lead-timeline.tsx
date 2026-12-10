@@ -10,6 +10,8 @@ import {
   Megaphone,
   MessageCircle,
   ShoppingBag,
+  Star,
+  Tags,
   Target,
   UserCheck,
   type LucideIcon,
@@ -21,7 +23,7 @@ import {
 export interface TimelineEvent {
   kind: "evento";
   id: string;
-  /** entrada | etapa | venda | venda_cancelada | disparo | repasse | mesclagem | atribuicao_manual | (legado) stage_change */
+  /** entrada | etapa | venda | venda_cancelada | disparo | repasse | mesclagem | atribuicao_manual | lead_bom | segmento | (legado) stage_change */
   event_type: string;
   /** occurred_at (quando aconteceu; no backfill ≠ inserção), ISO. */
   at: string;
@@ -77,6 +79,17 @@ function texto(v: unknown): string | null {
 function dinheiro(v: unknown): string | null {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
   return Number.isFinite(n) ? BRL.format(n) : null;
+}
+
+const SEGMENTO_ROTULO: Record<string, string> = {
+  atacado: "Atacado",
+  private_label: "Private Label",
+  consumo: "Consumo",
+  exportacao: "Exportação",
+};
+
+function rotuloSegmento(v: string | null): string {
+  return v ? (SEGMENTO_ROTULO[v] ?? v) : "A definir";
 }
 
 function descrever(item: TimelineItem): Linha {
@@ -136,6 +149,38 @@ function descrever(item: TimelineItem): Linha {
         detalhe: texto(m.campanha_nome) ?? item.new_value,
         selos: ["manual"],
       };
+    case "lead_bom": {
+      // S5: marcação de "lead bom" pelo vendedor ou administrador.
+      const marcado = item.new_value === "marcado";
+      const por = texto(m.por);
+      return {
+        icon: Star,
+        cor: marcado ? "#d4a017" : "#7b7b78",
+        titulo: marcado ? "Lead bom marcado" : "Lead bom desmarcado",
+        detalhe: por ? `por ${por}` : null,
+        selos: [],
+      };
+    }
+    case "segmento": {
+      // S5: troca manual do segmento (soberana sobre a automática) e o que houve com o card.
+      const cards = Array.isArray(m.cards) ? (m.cards as Record<string, unknown>[]) : [];
+      const destinos = cards
+        .filter((c) => c.acao === "mover" && c.feito === true)
+        .map((c) => texto(c.destino))
+        .filter(Boolean);
+      const partes = [
+        `${rotuloSegmento(item.old_value)} → ${rotuloSegmento(item.new_value)}`,
+        texto(m.por) ? `por ${texto(m.por)}` : null,
+        destinos.length ? `card movido para ${destinos.join(" e ")}` : null,
+      ].filter(Boolean);
+      return {
+        icon: Tags,
+        cor: "#8b6bab",
+        titulo: "Segmento alterado",
+        detalhe: partes.join(" · "),
+        selos: m.fonte === "manual" ? ["manual"] : [],
+      };
+    }
     case "stage_change":
       return {
         icon: ArrowRightLeft,

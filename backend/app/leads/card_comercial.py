@@ -38,6 +38,8 @@ PIPELINE_JOAO_REPOSICAO_ATACADO = "79e35e6b-01d1-482a-bdf0-64c733ff1ca4"
 PIPELINE_JOAO_REPOSICAO_PL = "9c027143-72f6-42d6-861f-a494ba5bbb4f"
 PIPELINE_VALERIA_ATACADO = "bda5a3c1-d12b-4df8-bf94-f0e1b9bb0bdb"
 PIPELINE_VALERIA_PL = "4b70553e-a111-4679-8fa1-e79c12b3c17b"
+PIPELINE_DEGUSTACAO = "28512569-84d4-4319-ac3d-d4eef6843027"   # o mesmo de leads/reposicao.py
+PIPELINE_JOAO_RECUPERACAO = "fa94029b-d524-4550-919e-67233dfe3a94"   # funil legado, não arquivado
 
 # Ordem = prioridade. O card do João vence o da Valéria: é nele que o vendedor trabalha.
 FUNIS_PROSPECCAO: tuple[str, ...] = (
@@ -45,9 +47,15 @@ FUNIS_PROSPECCAO: tuple[str, ...] = (
     PIPELINE_VALERIA_ATACADO, PIPELINE_VALERIA_PL,
 )
 # Orçamento também é feito para cliente de recompra: o card de Reposição conta.
+# S3a (K1): quem está na Degustação recebe o orçamento no card da Degustação (vai para
+# "Proposta enviada" ali); sem isto nasceria um segundo card em João - Atacado.
 FUNIS_ORCAMENTO: tuple[str, ...] = (
+    PIPELINE_DEGUSTACAO,
     PIPELINE_JOAO_ATACADO, PIPELINE_JOAO_PL,
     PIPELINE_JOAO_REPOSICAO_ATACADO, PIPELINE_JOAO_REPOSICAO_PL,
+    # H95 (09/12/2026): sem ele, quem só tinha card na Recuperação ganhava um card novo em
+    # "Proposta Enviada" a cada orçamento (2 casos em 07/12). Por último na prioridade.
+    PIPELINE_JOAO_RECUPERACAO,
 )
 FUNIL_DO_SEGMENTO: dict[str, str] = {
     "atacado": PIPELINE_JOAO_ATACADO,
@@ -211,7 +219,8 @@ def fechar_card_por_venda(sale_id: str | None) -> dict[str, Any]:
 
 
 # ── Decisão 45: orçamento vincula o card ─────────────────────────────────────────────
-def card_para_orcamento(lead_id: str | None, deal_id: str | None = None) -> str | None:
+def card_para_orcamento(lead_id: str | None, deal_id: str | None = None, *,
+                        criar: bool = True) -> str | None:
     """O card que o orçamento deve vincular. `deal_id` informado pela tela manda.
 
     Sem ele: o card aberto do lead nos funis do João (prospecção antes de Reposição).
@@ -219,6 +228,9 @@ def card_para_orcamento(lead_id: str | None, deal_id: str | None = None) -> str 
     Lead sem segmento B2B e sem card → card em "João - Atacado" (decisão N8 do Rafael,
     30/11/2026): orçamento do João é B2B por definição, e em out–nov 63 de 124 leads com
     orçamento não tinham segmento. Se for private label, o João arrasta.
+
+    `criar=False` (H37, 07/12/2026: orçamento só de kit): vincula o card aberto, se houver,
+    mas não cria nenhum.
     """
     if deal_id:
         return deal_id
@@ -228,6 +240,8 @@ def card_para_orcamento(lead_id: str | None, deal_id: str | None = None) -> str 
         card = escolher_card_aberto(_cards_do_lead(lead_id), FUNIS_ORCAMENTO)
         if card:
             return card["id"]
+        if not criar:
+            return None
         from app.leads.service import segmento_do_lead
         lead = _lead(lead_id) or {}
         segmento = segmento_do_lead(lead)

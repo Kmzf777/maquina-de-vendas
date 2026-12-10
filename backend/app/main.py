@@ -126,10 +126,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# CORS próprio do webhook de representantes (formulário do site). Adicionado DEPOIS do global
+# para rodar antes dele: o global recusaria o preflight da origem do site.
+from app.representantes.router import RepresentanteCorsMiddleware
+from app.representantes.router import router as representantes_router
+
+app.add_middleware(RepresentanteCorsMiddleware)
+
 # --- Routers ---
 from app.webhook.router import router as webhook_router
 from app.webhook.meta_router import router as meta_webhook_router
 from app.leads.router import router as leads_router
+from app.leads.router_lead_bom import router as lead_bom_router
 from app.broadcast.router import router as broadcast_router
 # app.stats.router (agregação client-side truncada pelo max-rows=1000) e
 # app.outbound (dispatch manual vestigial) deletados na limpeza de arquitetura
@@ -159,6 +167,7 @@ from app.button_flow.valeria_flow_router import router as valeria_flow_router
 app.include_router(webhook_router)
 app.include_router(meta_webhook_router)
 app.include_router(leads_router)
+app.include_router(lead_bom_router)
 app.include_router(broadcast_router)
 app.include_router(pricing_router)
 app.include_router(channels_router)
@@ -181,6 +190,7 @@ app.include_router(bling_router)
 app.include_router(agente_pedidos_router)
 app.include_router(quotes_router)
 app.include_router(valeria_flow_router)
+app.include_router(representantes_router)
 
 
 @app.get("/health")

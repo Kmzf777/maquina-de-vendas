@@ -1,20 +1,23 @@
-"""Pesquisa de perda do atacado (frente F4): botão → `lost_reason_code` / `lost_competitor`.
+"""Pesquisa de perda: botão → `lost_reason_code` / `lost_competitor`.
 
-ESTE MÓDULO NÃO ESTÁ LIGADO A NADA. Nenhum runner, registro de fluxo, disparo ou template
-o importa: é o mapeamento pronto para quando o Rafael aprovar o texto e a lista. O texto e
-os botões são os do §6 de `Canastra-Content-Creator/relatorios/atacado-funil-completo-2026-11.md`
-(NÃO aprovados). Ligar = (1) template aprovado na Meta com os rótulos de `BOTOES_MOTIVO`,
-enviado pelo número do João; (2) o roteamento de cliques chamar `decidir` + `aplicar` quando
-o estado da conversa tiver `flow == FLOW_ID`.
+Nasceu na frente F4 (06/11/2026) com os 7 motivos como botões do template. Refeita no S17
+(07/12/2026) no formato decidido (N48, D5): template `joao_pesquisa_perda` com 3 botões
+(Ainda quero comprar · Não vou comprar · Parar mensagens) e os motivos em LISTA na 2ª
+mensagem, agora com "Não tive resposta". Textos em
+`Canastra-Content-Creator/relatorios/crm-investigacao-2026-11-30/S17-textos-perda-nps-para-aprovar.txt`.
+
+AINDA NÃO ESTÁ LIGADO: nenhum envio, runner ou gancho de inbound chama `decidir`. Quem grava
+a resposta é `app/pesquisas/gravacao.py`; ligar é outra decisão do Rafael.
+
+"Ainda estou vendo" e os motivos de condição (frete, mínimo, bônus) oferecem um novo contato
+em 15 dias: a data vai para `pesquisa_respostas.chamar_em` e o contato sai sozinho pelo template
+`joao_recontato` (resposta 5 C do Rafael, H62). Quem agenda o envio é a cadência do João.
 
 Mesmo desenho da Recuperação (`flows.py` + `engine.py`): dados puros e uma decisão pura
-(`decidir`), testável sem banco; o único I/O é `aplicar`.
+(`decidir`), testável sem banco; o único I/O daqui é `aplicar` (motivo no card).
 
-Rótulos: template aceita 25 caracteres por botão; a mensagem interativa (2ª pergunta, já
-dentro da janela de 24 h) aceita 20 no botão e 24 na linha de lista. Por isso a 2ª pergunta
-vai como LISTA quando tem mais de 3 opções, e dois rótulos do relatório foram encurtados:
-"Preço no Mercado Livre/site" (27) → "Preço no ML/site" e "Não dava minha margem" (21) →
-"Não dava a margem".
+Rótulos: template aceita 25 caracteres por botão; a mensagem interativa (já dentro da janela
+de 24 h) aceita 20 no botão e 24 na linha de lista.
 """
 from __future__ import annotations
 
@@ -30,12 +33,14 @@ logger = logging.getLogger(__name__)
 FLOW_ID = "pesquisa_perda_v1"
 
 # ── Nós ─────────────────────────────────────────────────────────────────────
+NO_INICIO = "aguardando_inicio"
 NO_MOTIVO = "aguardando_motivo"
 NO_CONCORRENTE = "aguardando_concorrente"
 NO_CONCORRENTE_TEXTO = "aguardando_concorrente_texto"
 NO_PRECO = "aguardando_preco"
 NO_AVISAR = "aguardando_avisar"
 NO_RECONTATO = "aguardando_recontato"
+NO_SEM_RESPOSTA = "aguardando_sem_resposta"
 NO_ENCERRADO = "encerrado"
 
 
@@ -50,14 +55,40 @@ class Opcao:
 
 
 # ── Mensagem 1 (template, fora da janela) ───────────────────────────────────
+TEMPLATE_NOME = "joao_pesquisa_perda"
 TEMPLATE_CORPO = (
-    "Oi, {{1}}! Aqui é o João, do Café Canastra ☕\n\n"
-    "Há algumas semanas você conversou com a gente sobre café para revenda e acabou não "
-    "seguindo. Tudo bem, de verdade.\n\n"
-    "Posso te pedir uma ajuda rápida? Saber o motivo ajuda a gente a melhorar. "
+    "Olá, {{1}}! Aqui é o João, do Café Canastra.\n\n"
+    "Há algumas semanas a gente conversou sobre café para o seu negócio e a conversa não "
+    "seguiu. Tudo bem, de verdade.\n\n"
+    "Posso te pedir uma ajuda rápida? Saber o que aconteceu me ajuda a melhorar. "
     "É só tocar numa opção:"
 )
 
+BOTOES_INICIO: tuple[Opcao, ...] = (
+    Opcao("quero_comprar", "Ainda quero comprar"),
+    Opcao("nao_vou_comprar", "Não vou comprar"),
+    Opcao("parar", "Parar mensagens"),
+)
+
+MSG_QUERO_COMPRAR = "Que bom, {nome}! Já estou com a nossa conversa aqui e te chamo em seguida."
+# Fora do horário: a hora vem do perfil do João (`sla_seller_config`), nunca escrita aqui
+# (regra da S4, `test_nenhum_horario_fixo_no_fluxo_de_botoes`). Sem horário legível, só o dia.
+MSG_QUERO_COMPRAR_FORA = "Que bom, {nome}! Te chamo {quando}."
+QUANDO_SEM_HORARIO = "no próximo dia útil"
+_PREFIXO_POLITICA = "ele te chama "
+
+
+def quando_do_joao(frase_da_politica: str | None) -> str:
+    """A frase de `valeria_politica.quando_o_vendedor_chama` ("ele te chama amanhã a partir
+    das ...") sem o sujeito, para o João falar em primeira pessoa. Outro formato: ""."""
+    frase = (frase_da_politica or "").strip()
+    if not frase.startswith(_PREFIXO_POLITICA):
+        return ""
+    return frase[len(_PREFIXO_POLITICA):].strip()
+
+# ── Mensagem 2: lista de motivos ────────────────────────────────────────────
+PERGUNTA_MOTIVO = "Obrigado por responder! O que pesou mais?"
+LISTA_BOTAO = "Ver opções"
 BOTOES_MOTIVO: tuple[Opcao, ...] = (
     Opcao("preco", "Preço não fechou", "preco_margem"),
     Opcao("frete", "Frete", "frete"),
@@ -66,19 +97,24 @@ BOTOES_MOTIVO: tuple[Opcao, ...] = (
     Opcao("comprou_outro", "Comprei de outro", "comprou_outro"),
     Opcao("ainda_vendo", "Ainda estou vendo", "ainda_pesquisando"),
     Opcao("uso_proprio", "Era para uso próprio", "consumidor_final"),
+    Opcao("sem_resposta", "Não tive resposta", "sem_resposta"),
 )
 
-# ── Mensagem 2, conforme o botão ────────────────────────────────────────────
+# ── Mensagem 3, conforme o motivo ────────────────────────────────────────────
 PERGUNTA_CONCORRENTE = "Obrigado por contar! De qual marca você comprou?"
+# Textos aprovados em 09/12 ("3 A e perguntar qual marca"): a lista NÃO tem nome de marca;
+# depois de escolher o tipo, o lead escreve a marca. "Outra marca (vou escrever)" do pedido
+# tem 26 letras e a linha de lista do WhatsApp aceita 24: ficou "Outra marca".
 BOTOES_CONCORRENTE: tuple[Opcao, ...] = (
-    Opcao("conc_orfeu", "Orfeu", "comprou_outro", concorrente="Orfeu"),
-    Opcao("conc_torrefacao", "Torrefação da região", "comprou_outro", concorrente="Torrefação da região"),
+    Opcao("conc_torrefacao", "Torrefação da região", "comprou_outro",
+          observacao="comprou de torrefação da região"),
     Opcao("conc_distribuidor", "Distribuidor/atacadista", "comprou_outro",
-          concorrente="Distribuidor/atacadista"),
-    Opcao("conc_outra", "Outra (vou escrever)", "comprou_outro"),
+          observacao="comprou de distribuidor/atacadista"),
+    Opcao("conc_outra", "Outra marca", "comprou_outro"),
     Opcao("conc_nao_dizer", "Prefiro não dizer", "comprou_outro", observacao="preferiu não dizer a marca"),
 )
-PERGUNTA_CONCORRENTE_TEXTO = "Pode escrever o nome, por favor?"
+_PERGUNTA_A_MARCA = frozenset({"conc_torrefacao", "conc_distribuidor", "conc_outra"})
+PERGUNTA_CONCORRENTE_TEXTO = "Qual é a marca? Pode escrever o nome, por favor."
 
 PERGUNTA_PRECO = "Entendi. Você comparou com o quê?"
 BOTOES_PRECO: tuple[Opcao, ...] = (
@@ -88,29 +124,40 @@ BOTOES_PRECO: tuple[Opcao, ...] = (
     Opcao("preco_margem", "Não dava a margem", "preco_margem", observacao="não dava a margem dele"),
 )
 
-PERGUNTA_AVISAR = "Obrigado! Isso ajuda muito. Se a gente mudar essa condição, posso te avisar?"
+PERGUNTA_AVISAR = "Obrigado! Isso ajuda muito. Quer que eu te chame de novo daqui a 15 dias?"
 BOTOES_AVISAR: tuple[Opcao, ...] = (
-    Opcao("avisar_sim", "Pode avisar", observacao="pode avisar se a condição mudar"),
+    Opcao("avisar_sim", "Pode chamar", observacao="pediu novo contato em 15 dias (condição)"),
     Opcao("avisar_nao", "Não precisa"),
 )
 
-PERGUNTA_RECONTATO = "Sem pressa! Quer que eu te mande as condições de novo daqui a 15 dias?"
+PERGUNTA_RECONTATO = "Sem pressa! Quer que eu te chame de novo daqui a 15 dias?"
 BOTOES_RECONTATO: tuple[Opcao, ...] = (
-    Opcao("recontato_sim", "Pode mandar", observacao="pediu as condições de novo em 15 dias"),
+    Opcao("recontato_sim", "Pode chamar", observacao="pediu que o João chame em 15 dias"),
     Opcao("recontato_nao", "Não precisa"),
 )
 RECONTATO_DIAS = 15
+TEMPLATE_RECONTATO = "joao_recontato"
 
-MSG_USO_PROPRIO = "Ah, que bom saber! Nosso café para casa está na loja: loja.cafecanastra.com 🙂"
+PERGUNTA_SEM_RESPOSTA = (
+    "Poxa, {nome}, desculpa por isso. A falha foi nossa. Quer que eu te chame para a gente retomar?"
+)
+BOTOES_SEM_RESPOSTA: tuple[Opcao, ...] = (
+    Opcao("chamar_sim", "Pode chamar", observacao="não teve resposta nossa e pediu que o João chame"),
+    Opcao("chamar_nao", "Não precisa"),
+)
+
+MSG_USO_PROPRIO = "Ah, que bom saber! Nosso café para casa está na loja: cafecanastra.com"
 MSG_FECHAMENTO = "Muito obrigado pela sinceridade, {nome}. Qualquer coisa, é só chamar."
 
 # Nó → (opções aceitas). O REGISTRO é o que um runner usaria; hoje ninguém o lê.
 REGISTRO: dict[str, tuple[Opcao, ...]] = {
+    NO_INICIO: BOTOES_INICIO,
     NO_MOTIVO: BOTOES_MOTIVO,
     NO_CONCORRENTE: BOTOES_CONCORRENTE,
     NO_PRECO: BOTOES_PRECO,
     NO_AVISAR: BOTOES_AVISAR,
     NO_RECONTATO: BOTOES_RECONTATO,
+    NO_SEM_RESPOSTA: BOTOES_SEM_RESPOSTA,
 }
 
 # Depois do 1º clique, qual pergunta vem.
@@ -121,6 +168,7 @@ _SEGUINTE: dict[str, tuple[str, str]] = {
     "pedido_minimo": (NO_AVISAR, PERGUNTA_AVISAR),
     "condicao": (NO_AVISAR, PERGUNTA_AVISAR),
     "ainda_vendo": (NO_RECONTATO, PERGUNTA_RECONTATO),
+    "sem_resposta": (NO_SEM_RESPOSTA, PERGUNTA_SEM_RESPOSTA),
 }
 
 _PAYLOAD_SEP = "|"
@@ -136,8 +184,15 @@ class Decisao:
     concorrente: str | None = None
     observacao: str | None = None
     recontato_dias: int | None = None
-    avisar_se_mudar: bool = False
     marcar_consumidor_final: bool = False
+    # Volta ao João, no topo da fila ("Ainda quero comprar" ou "Pode chamar" depois de
+    # "Não tive resposta").
+    quer_voltar: bool = False
+    # "Parar mensagens": a saída em si é do caminho de opt-out que já existe (E18,
+    # `campaigns/worker.py`); aqui só se marca, para a gravação fechar a pesquisa.
+    saiu: bool = False
+    # A 2ª pergunta vai como LISTA (mais de 3 opções).
+    lista: bool = False
     # True = evento não casou com nada do nó: o runner entrega ao humano (João).
     ao_humano: bool = False
 
@@ -163,16 +218,32 @@ def casar(no: str, payload: str | None, titulo: str | None = None) -> Opcao | No
     return por_titulo.get(normalizar(payload)) or por_titulo.get(normalizar(titulo))
 
 
-def _fechamento(nome: str) -> str:
+def variaveis_recontato(nome: str | None, chamar_em) -> tuple[str, str]:
+    """{{1}} e {{2}} do `joao_recontato`: primeiro nome e a data combinada ("22/12")."""
+    primeiro = ((nome or "").split() or [""])[0]
+    return primeiro, f"{chamar_em:%d/%m}"
+
+
+def _com_nome(modelo: str, nome: str) -> str:
     nome = (nome or "").strip()
     if not nome:
-        return MSG_FECHAMENTO.replace(", {nome}", "")
-    return MSG_FECHAMENTO.format(nome=nome)
+        return modelo.replace(", {nome}", "")
+    return modelo.format(nome=nome)
+
+
+def _fechamento(nome: str) -> str:
+    return _com_nome(MSG_FECHAMENTO, nome)
 
 
 def decidir(no: str, *, payload: str | None = None, titulo: str | None = None,
-            texto: str | None = None, nome: str = "") -> Decisao:
-    """Função pura: estado + evento → Decisao. Nunca levanta."""
+            texto: str | None = None, nome: str = "", no_horario: bool = True,
+            quando: str = "") -> Decisao:
+    """Função pura: estado + evento → Decisao. Nunca levanta.
+
+    `no_horario`: o clique em "Ainda quero comprar" chegou dentro do horário do João?
+    `quando`: fora do horário, quando ele chama ("amanhã a partir das ..."), de
+    `quando_do_joao(valeria_politica.quando_o_vendedor_chama())`. Quem chama decide os dois.
+    """
     if no == NO_CONCORRENTE_TEXTO:
         marca = mp.normalizar_concorrente(texto)
         if not marca:
@@ -184,17 +255,32 @@ def decidir(no: str, *, payload: str | None = None, titulo: str | None = None,
     if opcao is None:
         return Decisao(proximo_no=no, ao_humano=True)
 
+    if no == NO_INICIO:
+        if opcao.id == "quero_comprar":
+            if no_horario:
+                modelo = MSG_QUERO_COMPRAR
+            else:
+                modelo = MSG_QUERO_COMPRAR_FORA.replace(
+                    "{quando}", (quando or "").strip() or QUANDO_SEM_HORARIO)
+            return Decisao(proximo_no=NO_ENCERRADO, mensagens=(_com_nome(modelo, nome),),
+                           quer_voltar=True)
+        if opcao.id == "parar":
+            return Decisao(proximo_no=NO_ENCERRADO, saiu=True)
+        return Decisao(proximo_no=NO_MOTIVO, mensagens=(PERGUNTA_MOTIVO,), botoes=BOTOES_MOTIVO,
+                       lista=True)
+
     if no == NO_MOTIVO:
         if opcao.id == "uso_proprio":
             return Decisao(proximo_no=NO_ENCERRADO, mensagens=(MSG_USO_PROPRIO, _fechamento(nome)),
                            codigo=opcao.codigo, marcar_consumidor_final=True)
         seguinte, pergunta = _SEGUINTE[opcao.id]
-        return Decisao(proximo_no=seguinte, mensagens=(pergunta,), botoes=REGISTRO[seguinte],
-                       codigo=opcao.codigo)
+        opcoes = REGISTRO[seguinte]
+        return Decisao(proximo_no=seguinte, mensagens=(_com_nome(pergunta, nome),), botoes=opcoes,
+                       codigo=opcao.codigo, lista=len(opcoes) > 3)
 
-    if opcao.id == "conc_outra":
+    if opcao.id in _PERGUNTA_A_MARCA:
         return Decisao(proximo_no=NO_CONCORRENTE_TEXTO, mensagens=(PERGUNTA_CONCORRENTE_TEXTO,),
-                       codigo=opcao.codigo)
+                       codigo=opcao.codigo, observacao=opcao.observacao)
 
     return Decisao(
         proximo_no=NO_ENCERRADO,
@@ -202,15 +288,15 @@ def decidir(no: str, *, payload: str | None = None, titulo: str | None = None,
         codigo=opcao.codigo,
         concorrente=opcao.concorrente,
         observacao=opcao.observacao,
-        recontato_dias=RECONTATO_DIAS if opcao.id == "recontato_sim" else None,
-        avisar_se_mudar=opcao.id == "avisar_sim",
+        recontato_dias=RECONTATO_DIAS if opcao.id in ("recontato_sim", "avisar_sim") else None,
+        quer_voltar=opcao.id == "chamar_sim",
     )
 
 
 def aplicar(lead_id: str, decisao: Decisao, *, deal_id: str | None = None, sb=None) -> str | None:
     """Grava a resposta no card. Devolve o deal_id gravado (None = nada gravado). Fail-soft.
 
-    Card = `deal_id` (o da lista `scripts/pesquisa_perda/atacados_sem_compra_60d.sql`) ou o
+    Card = `deal_id` (o da linha em `pesquisa_respostas`, vindo de `pesquisa_perda_publico`) ou o
     mais recente do lead. NÃO move o card de etapa: quem decide se o lead está perdido é o
     João. Grava só o motivo estruturado e a observação, e deixa nota no lead.
     """

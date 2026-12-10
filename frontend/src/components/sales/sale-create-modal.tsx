@@ -19,6 +19,7 @@ import {
 } from "@/components/sales/bling-contact-resolver";
 import {
   linesFromSaleItems,
+  type BlingProduct,
   type OrderPayloadResult,
 } from "@/lib/bling-order-state";
 import { useBlingStatus } from "@/hooks/use-bling-status";
@@ -36,6 +37,8 @@ import {
 } from "@/components/sales/lead-cliente";
 import { PainelLateral, comNome } from "@/components/sales/painel-lateral";
 import { LeadPicker, type LeadEscolhido } from "@/components/sales/lead-picker";
+import { ProdutoCatalogoPicker } from "@/components/sales/produto-catalogo-picker";
+import { rotuloTipoVenda, tipoDoProduto, type TipoVenda } from "@/lib/sales/tipo-venda";
 
 /**
  * `bling_account` ainda nao esta no tipo `Sale` compartilhado — adiciona-lo
@@ -187,6 +190,14 @@ export function SaleCreateModal({
     editingSale?.lead_id ?? leadId ?? ""
   );
   const [product, setProduct] = useState(editingSale?.product ?? "");
+  // S3a (K4, K5): na venda manual o produto vem do catálogo (o id vai junto) e o tipo, kit ou
+  // pedido, sai dele. `tipoEscolhido` é só a correção explícita do vendedor; sem ela vale o
+  // tipo do produto e, na edição, o que a venda já tem.
+  const [produtoEscolhido, setProdutoEscolhido] = useState<BlingProduct | null>(null);
+  const [tipoEscolhido, setTipoEscolhido] = useState<TipoVenda | null>(null);
+  const tipoGravado: TipoVenda | null = editingSale?.tipo ?? null;
+  const tipoDaVenda: TipoVenda | null =
+    tipoEscolhido ?? tipoDoProduto(produtoEscolhido?.id) ?? tipoGravado;
   const [value, setValue] = useState(
     editingSale ? String(editingSale.value) : ""
   );
@@ -542,6 +553,10 @@ export function SaleCreateModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (resolution || sucesso || pendingBlingUpdate) return;
+    if (!blingMode && !isEditing && !produtoEscolhido) {
+      setError("Escolha o produto no catálogo");
+      return;
+    }
     if (!blingMode && (!product.trim() || !value)) {
       setError("Produto e valor são obrigatórios");
       return;
@@ -572,6 +587,8 @@ export function SaleCreateModal({
           sold_at: new Date(soldAt + "T12:00:00").toISOString(),
           sold_by: soldBy && soldBy !== "__none__" ? soldBy : null,
           notes: notes.trim() || null,
+          // Só vai quando o vendedor mexeu: a rota grava como correção dele (K5).
+          ...(tipoEscolhido && tipoEscolhido !== tipoGravado ? { tipo: tipoEscolhido } : {}),
         }),
       });
       if (!res.ok) {
@@ -667,6 +684,8 @@ export function SaleCreateModal({
       sold_at: new Date(soldAt + "T12:00:00").toISOString(),
       sold_by: soldBy && soldBy !== "__none__" ? soldBy : null,
       notes: notes.trim() || null,
+      bling_product_id: produtoEscolhido?.id ?? null,
+      tipo: tipoDaVenda,
     };
 
     if (lockedDealId) {
@@ -825,17 +844,63 @@ export function SaleCreateModal({
             ) : (
               <>
                 {/* Product */}
-                <div>
-                  <label className={fieldLabel}>Produto / Serviço *</label>
-                  <Input
-                    type="text"
-                    value={product}
-                    onChange={(e) => setProduct(e.target.value)}
-                    placeholder="Ex: Café especial 5kg"
-                    className={fieldInput}
-                    required
-                  />
-                </div>
+                {isEditing ? (
+                  <div>
+                    <label className={fieldLabel}>Produto / Serviço *</label>
+                    <Input
+                      type="text"
+                      value={product}
+                      onChange={(e) => setProduct(e.target.value)}
+                      className={fieldInput}
+                      required
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className={fieldLabel}>Produto do catálogo *</label>
+                    <ProdutoCatalogoPicker
+                      selecionado={produtoEscolhido}
+                      contas={blingStatus.accounts.map((c) => c.account)}
+                      onEscolher={(p) => {
+                        setProdutoEscolhido(p);
+                        setProduct(p.nome);
+                        setTipoEscolhido(null);
+                        if (!value && p.preco != null) setValue(String(p.preco));
+                        setError(null);
+                      }}
+                    />
+                  </div>
+                )}
+
+                {/* Tipo da venda (K5): sai do produto; o vendedor pode corrigir. */}
+                <fieldset>
+                  <legend className={fieldLabel}>Tipo da venda</legend>
+                  <div className="flex gap-4">
+                    {(["kit", "pedido"] as const).map((t) => (
+                      <label key={t} className="flex items-center gap-1.5 text-[14px] text-[#111111] cursor-pointer">
+                        <input
+                          type="radio"
+                          name="tipo-da-venda"
+                          checked={tipoDaVenda === t}
+                          onChange={() => setTipoEscolhido(t)}
+                          className="h-[14px] w-[14px] accent-[#111111]"
+                        />
+                        {rotuloTipoVenda(t)}
+                      </label>
+                    ))}
+                  </div>
+                  {tipoDaVenda === "kit" && !isEditing && (
+                    <p className="text-[11px] text-[#7b7b78] mt-1">
+                      Venda de kit não fecha o card como Ganho: o lead vai para o funil de
+                      Degustação.
+                    </p>
+                  )}
+                  {tipoDaVenda === null && isEditing && (
+                    <p className="text-[11px] text-[#7b7b78] mt-1">
+                      Venda ainda não classificada. Marque se foi kit degustação ou pedido.
+                    </p>
+                  )}
+                </fieldset>
 
                 {/* Value */}
                 <div>

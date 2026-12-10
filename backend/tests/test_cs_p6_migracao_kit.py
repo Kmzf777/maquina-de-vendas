@@ -1,11 +1,13 @@
-"""P6 — a migração 20261006c espelha o código: pares, toques e a chave do ajuste."""
+"""P6 — a migração 20261006c (o kit entra no banco): reexecutável, não semeia nem apaga.
+
+Os três CHECKs que ela criou (pares funil × cadência, teto de toques, chaves de ajuste)
+foram REDEFINIDOS pela `20261205_s3b_cadencia.sql` (régua de 05/12/2026). O cruzamento
+código × migração deles mora agora em `test_s3b_migracao_2026_12_05.py`.
+"""
 import re
 from pathlib import Path
 
 import pytest
-
-from app.follow_up import cadence_joao as C
-from app.follow_up import service as S
 
 SQL = (Path(__file__).resolve().parents[2] / "supabase" / "migrations"
        / "20261006c_followup_kit.sql")
@@ -16,36 +18,9 @@ def sql():
     return SQL.read_text(encoding="utf-8")
 
 
-def test_cada_funil_aceita_exatamente_as_cadencias_do_codigo(sql):
-    for f in C.FUNIS:
-        esperado = sorted(c.codigo for c in C.cadencias_do_funil(f.codigo))
-        m = re.search(rf"funil\s*=\s*'{f.codigo}'\s+AND\s+cadencia\s+IN\s*\(([^)]*)\)",
-                      sql, re.I)
-        if not esperado:
-            assert m is None, f.codigo
-            continue
-        assert m, f.codigo
-        assert sorted(t.strip().strip("'") for t in m.group(1).split(",")) == esperado
-
-
-def test_o_check_de_toques_bate_com_o_codigo(sql):
-    maior: dict[str, int] = {}
-    for f in C.FUNIS:
-        for c in C.cadencias_do_funil(f.codigo):
-            maior[c.codigo] = max(maior.get(c.codigo, 0), len(c.touches))
-    for codigo, n in maior.items():
-        if n == 1:
-            assert re.search(rf"cadencia = '{codigo}'\s+AND\s+toque = 1", sql), codigo
-        else:
-            assert re.search(
-                rf"cadencia = '{codigo}'\s+AND\s+toque BETWEEN 1 AND {n}\b", sql), codigo
-
-
-def test_a_chave_do_ajuste_novo_e_as_antigas(sql):
-    m = re.search(r"chave\s+IN\s*\(([^)]*)\)", sql, re.I)
-    assert m
-    chaves = {t.strip().strip("'") for t in m.group(1).split(",")}
-    assert chaves == set(S.AJUSTES_PADRAO) | {S.AJUSTE_DIAS_SEM_PROSPECCAO}
+# test_cada_funil_aceita_exatamente_as_cadencias_do_codigo -> test_s3b_migracao_2026_12_05.py (K1: o kit mudou de funil; a 20261205 redefiniu o CHECK)
+# test_o_check_de_toques_bate_com_o_codigo -> test_s3b_migracao_2026_12_05.py::test_o_teto_de_toques_bate_com_o_codigo (A3/A4/N43: tetos novos)
+# test_a_chave_do_ajuste_novo_e_as_antigas -> test_s3b_migracao_2026_12_05.py::test_as_chaves_de_ajuste_sao_as_do_codigo (9 chaves novas)
 
 
 def _comandos(sql: str) -> str:

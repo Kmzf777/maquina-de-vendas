@@ -184,3 +184,34 @@ def test_valor_do_orcamento_nao_reescreve_card_fechado(db):
     db["card"] = {"id": "D1", "closed_at": "2026-11-01"}
     assert cc.gravar_valor_do_orcamento("D1", 10) is False
     assert db["updates"] == []
+
+
+# H37 (07/12/2026): orçamento só de kit não cria card; se o lead já tem um, vincula sem mover.
+def test_h37_orcamento_sem_criar_e_sem_card_devolve_none(db):
+    assert cc.card_para_orcamento("L1", criar=False) is None
+    assert db["criados"] == []
+
+
+def test_h37_orcamento_sem_criar_ainda_acha_o_card_aberto(db):
+    db["cards"] = [card("D1", JA)]
+    assert cc.card_para_orcamento("L1", criar=False) == "D1"
+    assert db["criados"] == []
+
+
+
+# H95 (Rafael, 09/12/2026, "25 A"): o orçamento não enxergava "João - Recuperação" e abria um
+# card novo em "Proposta Enviada" para quem só tinha card lá (2 casos em 07/12/2026).
+def test_h95_orcamento_usa_o_card_aberto_da_recuperacao(db):
+    db["cards"] = [card("REC", cc.PIPELINE_JOAO_RECUPERACAO, etapa="novo")]
+    assert cc.card_para_orcamento("L1") == "REC"
+    assert db["criados"] == []
+
+
+def test_h95_recuperacao_perde_para_o_card_de_prospeccao(db):
+    db["cards"] = [card("REC", cc.PIPELINE_JOAO_RECUPERACAO, criado="2026-12-01"), card("D1", JA)]
+    assert cc.card_para_orcamento("L1") == "D1"
+
+
+def test_h95_id_do_funil_de_recuperacao():
+    assert cc.PIPELINE_JOAO_RECUPERACAO == "fa94029b-d524-4550-919e-67233dfe3a94"
+    assert cc.PIPELINE_JOAO_RECUPERACAO in cc.FUNIS_ORCAMENTO

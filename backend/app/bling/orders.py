@@ -296,7 +296,7 @@ def _map_bling_items(pedido: dict) -> list[dict]:
 
 
 def pedido_tem_kit(pedido: dict) -> bool:
-    """O pedido do Bling tem ALGUM item de kit degustação (os quatro ids de `follow_up/kit.py`)?
+    """O pedido do Bling tem ALGUM item de kit degustação (os ids de `follow_up/kit.py`)?
 
     Decisões G1 (04/12) e E2 (05/12/2026) do Rafael: "qualquer venda que tenha um kit degustação"
     não fecha o card como Ganho e não abre a Reposição, mesmo com outro produto junto. A venda é
@@ -568,12 +568,17 @@ async def create_order(client, *, lead_id: str, deal_id: str | None, contact_id:
     # venda que chega pelo Bling. O pedido e a venda ja estao gravados acima.
     from app.follow_up.kit import venda_e_kit
     tem_kit = venda_e_kit(itens)
+    # S3a (K1): com kit, o card do lead vai para "Joao - Degustacao / Kit enviado"; sem kit, o
+    # primeiro pedido de quem esta na Degustacao fecha aquele card e abre a Reposicao do segmento.
+    from app.leads import degustacao
+    funil_kit = await asyncio.to_thread(degustacao.apos_venda, sale_id)
+    saiu_da_degustacao = funil_kit.get("acao") == "saiu"
     if tem_kit:
-        logger.info("[BLING] pedido %s tem kit degustacao: card %s e Reposicao nao mexidos",
-                    order_id, deal_id)
+        logger.info("[BLING] pedido %s tem kit degustacao: card %s nao fecha; Degustacao = %s",
+                    order_id, deal_id, funil_kit.get("acao"))
 
     movido = False
-    if deal_id and not tem_kit:
+    if deal_id and not tem_kit and deal_id != funil_kit.get("deal_id"):
         try:
             movido = bool(await asyncio.to_thread(_move_deal_to_won, deal_id))
         except Exception:
@@ -587,7 +592,7 @@ async def create_order(client, *, lead_id: str, deal_id: str | None, contact_id:
     # Reposicao (spec P1.4): o POST /api/sales cria o card via `sale_created`; este
     # caminho nao emite o evento, entao chama direto. Deal informado so conta se foi
     # MOVIDO para ganho; sem deal, vale o deal de origem do lead. Nunca levanta.
-    if not tem_kit and (movido or not deal_id):
+    if not tem_kit and not saiu_da_degustacao and (movido or not deal_id):
         await asyncio.to_thread(garantir_reposicao_apos_venda, lead_id,
                                 deal_id if movido else None)
 

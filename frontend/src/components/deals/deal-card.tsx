@@ -1,6 +1,8 @@
 import type { Deal } from "@/lib/types";
-import { DEAL_CATEGORIES } from "@/lib/constants";
+import { PIPELINE_DEGUSTACAO, ROTULO_SEGMENTO_A_DEFINIR } from "@/lib/degustacao";
+import { motivoDoCard, nomeDoCard, resumoDoRepasse, segmentoDoCard } from "@/lib/card-do-funil";
 import { nomeDoVendedor, useVendedores } from "@/components/vendedor-select";
+import { SeloCiclo } from "@/components/alerta-ciclo/selo-ciclo";
 
 function formatCurrency(value: number): string {
   if (value === 0) return "";
@@ -20,10 +22,20 @@ interface DealCardProps {
 }
 
 export function DealCard({ deal, onClick, selectable = false, selected = false }: DealCardProps) {
-  const lead = deal.leads;
-  const displayName = lead?.name || lead?.company || lead?.nome_fantasia || lead?.phone || "—";
+  // S13 (H11): a frente do card diz quem é o lead, por que chegou, o ramo e uma linha do que
+  // ele respondeu. O título gravado pelo repasse é texto de auditoria e fica só na dica.
+  const displayName = nomeDoCard(deal);
   const initial = displayName[0]?.toUpperCase() || "?";
-  const categoryInfo = DEAL_CATEGORIES.find((c) => c.key === deal.category);
+  const motivo = motivoDoCard(deal.title, displayName);
+  const resumo = resumoDoRepasse(deal.leads?.notes);
+  // S3a (K8, E17): na Degustação o segmento do card é quem diz para qual Reposição ele vai;
+  // sem segmento, o card avisa que falta definir (o João escolhe em /conversas). Nos outros
+  // funis vale também o segmento do lead, e a falta dele aparece como "Ramo a definir".
+  const segmento = segmentoDoCard(deal);
+  const categoryInfo = segmento === "a_definir" ? null : segmento;
+  const rotuloADefinir =
+    segmento !== "a_definir" ? null
+      : deal.pipeline_id === PIPELINE_DEGUSTACAO ? ROTULO_SEGMENTO_A_DEFINIR : "Ramo a definir";
   const days = daysInStage(deal.updated_at);
   // assigned_to é o id de `vendedores` (b67f1c6b): a inicial vem do nome cadastrado.
   const assignedName = nomeDoVendedor(useVendedores(), deal.assigned_to);
@@ -33,6 +45,7 @@ export function DealCard({ deal, onClick, selectable = false, selected = false }
     <button
       onClick={() => onClick(deal)}
       aria-pressed={selectable ? selected : undefined}
+      title={deal.title}
       className={`bg-white border rounded-[8px] p-3 mx-2 mb-2 cursor-pointer transition-colors w-[calc(100%-16px)] text-left ${
         selectable && selected ? "border-[#111111]" : "border-[#dedbd6] hover:border-[#111111]"
       }`}
@@ -53,19 +66,22 @@ export function DealCard({ deal, onClick, selectable = false, selected = false }
             )}
           </span>
         )}
-        <p className="text-[13px] font-normal text-[#111111] truncate flex-1">{deal.title}</p>
+        <div className="w-6 h-6 rounded-full bg-[#dedbd6] flex items-center justify-center text-[10px] font-normal text-[#111111] flex-shrink-0 mr-2">
+          {initial}
+        </div>
+        <p className="text-[13px] font-medium text-[#111111] truncate flex-1 leading-6">{displayName}</p>
         {deal.value > 0 && (
           <span className="text-[12px] text-[#7b7b78] ml-2 flex-shrink-0">
             {formatCurrency(deal.value)}
           </span>
         )}
       </div>
-      <div className="flex items-center gap-2 mb-2">
-        <div className="w-6 h-6 rounded-full bg-[#dedbd6] flex items-center justify-center text-[10px] font-normal text-[#111111] flex-shrink-0">
-          {initial}
-        </div>
-        <span className="text-[12px] text-[#7b7b78] truncate">{displayName}</span>
-      </div>
+      {motivo && <p className="text-[12px] text-[#313130] truncate mb-1">{motivo}</p>}
+      {resumo && (
+        <p data-testid="card-resumo" className="text-[11px] leading-snug text-[#7b7b78] line-clamp-2 mb-2">
+          {resumo}
+        </p>
+      )}
       <div className="flex items-center gap-1.5 flex-wrap">
         {categoryInfo && (
           <span
@@ -75,6 +91,12 @@ export function DealCard({ deal, onClick, selectable = false, selected = false }
             {categoryInfo.label}
           </span>
         )}
+        {rotuloADefinir && (
+          <span className="text-[9px] px-2 py-0.5 rounded-[4px] uppercase tracking-[0.4px] bg-[#faf9f6] text-[#7b7b78] border border-dashed border-[#7b7b78]">
+            {rotuloADefinir}
+          </span>
+        )}
+        <SeloCiclo leadId={deal.lead_id} />
         {days > 0 && (
           <span className={`text-[9px] px-2 py-0.5 rounded-[4px] ${days > 7 ? "bg-[#fee2e2] text-[#991b1b]" : "bg-[#faf9f6] text-[#7b7b78] border border-[#dedbd6]"}`}>
             {days}d

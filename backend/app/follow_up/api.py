@@ -121,7 +121,10 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.follow_up import cadence_joao as cj
 from app.follow_up.cadence import CADENCE, MIN_GAP, OUTBOUND_NUDGE, Touch
-from app.follow_up.service import AJUSTES_PADRAO, carregar_ajustes_joao
+from app.follow_up.service import (
+    AJUSTES_BOOLEANOS, AJUSTES_MAXIMO, AJUSTES_MINIMO, AJUSTES_PADRAO, carregar_ajustes_joao,
+    carregar_midias_joao,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -381,13 +384,19 @@ def _cadencia_payload(funil_codigo: str, cadencia: cj.Cadencia, por_cadencia: di
         # O botão "ainda tenho estoque" continua deslizando 60 dias
         # (`ADIAMENTO_ESTOQUE`) e NÃO entra aqui: a tela não mostra o adiamento do
         # botão, e um segundo número no mesmo lugar só confundiria quem lê a frase.
-        "adiamento_resposta_dias": cj.ADIAMENTO_RESPOSTA.days,
+        # RÉGUA DE 05/12/2026: a resposta comum do lead ENCERRA a sequência (não adia
+        # mais 3 dias). O campo antigo vai zerado para a tela não escrever "esperam 3
+        # dias", e `resposta_encerra` diz o que acontece de verdade.
+        "adiamento_resposta_dias": 0,
+        "resposta_encerra": True,
+        # Texto da decisão que impede esta cadência de ser ligada (A4), ou None.
+        "bloqueio": cadencia.bloqueio,
         "ativa": cadencia.ativa if ativa is None else bool(ativa),
         "repete_ultimo": cadencia.repete_ultimo,
         # Só a metade que NÃO depende da Meta: "todo toque tem NOME de template". O
         # status APPROVED é conferido na hora de LIGAR, que é quando há uma ação
         # humana esperando a resposta.
-        "pode_ligar": not faltando,
+        "pode_ligar": not faltando and not cadencia.bloqueio,
         "toques": [
             {
                 "sequence": efetivo.sequence,
@@ -433,11 +442,63 @@ def _ajustes_payload() -> dict:
     "250" e ninguém descobre que o padrão era 100, nem como voltar.
     """
     efetivos = carregar_ajustes_joao()
-    payload: dict[str, int] = {}
+    payload: dict[str, Any] = {}
     for chave, padrao in AJUSTES_PADRAO.items():
         payload[chave] = efetivos[chave]
         payload[f"{chave}_codigo"] = padrao
+    # 05/12/2026: a tela desenha interruptor ou número a partir daqui, em vez de
+    # carregar uma segunda lista de chaves. Prefixo `_` = metadado, não ajuste.
+    payload["_tipos"] = {
+        chave: ("booleano" if chave in AJUSTES_BOOLEANOS else "inteiro")
+        for chave in AJUSTES_PADRAO
+    }
+    payload["_limites"] = {
+        chave: {
+            "minimo": AJUSTES_MINIMO.get(chave, 1),
+            "maximo": 1 if chave in AJUSTES_BOOLEANOS else AJUSTES_MAXIMO.get(chave),
+        }
+        for chave in AJUSTES_PADRAO
+    }
     return payload
+
+
+# ── Medição de cobrança (P4, 05/12/2026) ──────────────────────────────────────────
+COBRANCA_DIAS_MAXIMO = 90
+
+
+def _jobs_enviados_do_joao(*, dias: int) -> list[dict]:
+    """Toques e aberturas enviados nos últimos `dias` (só leitura, paginado)."""
+    from datetime import datetime, timedelta, timezone
+    from app.follow_up.service import JOAO_JOB_TYPES, _ler_todas_as_paginas
+    desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat()
+    sb = _supabase()
+    return _ler_todas_as_paginas(lambda: sb.table("follow_up_jobs").select(
+        "id, job_type, sent_at, metadata"
+    ).eq("status", "sent").in_(
+        "job_type", sorted(JOAO_JOB_TYPES | {"handoff_rescue"})
+    ).gte("sent_at", desde).order("id"))
+
+
+@router.get("/joao/cobranca")
+async def get_joao_cobranca(dias: int = 30) -> dict:
+    """Por template: quantos saíram, quantos a Meta cobrou e em qual categoria.
+
+    É o número que decide o 3º toque (P4): se os toques de Novo aparecem como
+    `free_entry_point`, o número do João pega a janela gratuita do anúncio.
+    """
+    from app.follow_up.service import registrar_cobrancas, resumo_de_cobranca
+    dias = max(1, min(int(dias), COBRANCA_DIAS_MAXIMO))
+    try:
+        # Traz o que a Meta já devolveu antes de somar: o relatório não depende do tick.
+        registrar_cobrancas()
+    except Exception as exc:
+        logger.warning("[COBRANCA] não atualizei as cobranças antes do relatório: %s", exc)
+    por_template = resumo_de_cobranca(_jobs_enviados_do_joao(dias=dias))
+    total = {
+        campo: sum(linha[campo] for linha in por_template.values())
+        for campo in ("enviados", "com_retorno", "cobrados", "gratis")
+    }
+    return {"dias": dias, "por_template": por_template, "total": total}
 
 
 def build_joao_definition(por_cadencia: dict | None = None,
@@ -562,6 +623,15 @@ def _problemas_de_ativacao(funil_codigo: str, codigo: str, por_cadencia: dict,
     problemas: list[Problema] = []
     onde: dict[str, list[int]] = {}
 
+    declarada = cj.cadencia_do_funil(funil_codigo, codigo)
+    if declarada is not None and declarada.bloqueio:
+        # Decisão, não pendência: não há template que destrave (A4, 04/12/2026).
+        return [Problema(
+            "cadencia_bloqueada",
+            f"Esta cadência não pode ser ligada. {declarada.bloqueio}",
+            cadencia=codigo, funil=funil_codigo,
+        )]
+
     ov = _overrides(funil_codigo, codigo, por_cadencia, por_toque)
     for sequence in cj.toques_sem_template(funil_codigo, codigo, ov):
         problemas.append(Problema(
@@ -571,9 +641,28 @@ def _problemas_de_ativacao(funil_codigo: str, codigo: str, por_cadencia: dict,
             f"cadência.",
             cadencia=codigo, funil=funil_codigo, sequence=sequence,
         ))
-    for toque in cj.resolver_cadencia(funil_codigo, codigo, ov):
+    # Só os toques LIGADOS precisam de template aprovado (05/12/2026, P4): o 3º toque
+    # da prospecção fica atrás da chave `terceiro_toque`, e exigir a despedida aprovada
+    # para ligar os dois primeiros travaria a cadência por um toque que não sai.
+    from app.follow_up.templates_joao import CABECALHO_IMAGEM, CATALOGO
+    midias = carregar_midias_joao()
+    for toque in cj.toques_ligados(
+            cj.resolver_cadencia(funil_codigo, codigo, ov), carregar_ajustes_joao()):
         if toque.template_name:
             onde.setdefault(toque.template_name, []).append(toque.sequence)
+            do_catalogo = CATALOGO.get(toque.template_name)
+            if (do_catalogo and do_catalogo.cabecalho == CABECALHO_IMAGEM
+                    and not str(midias.get(toque.template_name) or "").lower().startswith("https://")):
+                # R2: template com foto precisa da URL pública em cada envio. Sem ela a
+                # Meta recusa, então a cadência não liga.
+                problemas.append(Problema(
+                    "toque_sem_imagem",
+                    f"O toque {toque.sequence} usa o template `{toque.template_name}`, que "
+                    f"tem foto no cabeçalho, e a foto ainda não foi configurada "
+                    f"(tabela followup_joao_template_midia). Sem ela o envio é recusado "
+                    f"pela Meta.",
+                    cadencia=codigo, funil=funil_codigo, sequence=toque.sequence,
+                ))
 
     if not onde:
         return problemas
@@ -629,14 +718,19 @@ def _ajustes_do_corpo(bruto: Any) -> tuple[dict[str, int | None], list[Problema]
             # default de código volta a valer. Ausente continua sendo "não mexe".
             pedidos[chave] = None
             continue
-        if isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
+        minimo = AJUSTES_MINIMO.get(chave, 1)
+        if (isinstance(valor, bool) or not isinstance(valor, int) or valor < minimo
+                or (chave in AJUSTES_BOOLEANOS and valor > 1)
+                or valor > AJUSTES_MAXIMO.get(chave, valor)):
             # Espelha o CHECK `followup_joao_ajustes_valor_positivo`. Zero tem
             # significado perigoso e DIFERENTE em cada chave: teto 0 para o motor em
             # silêncio, e adiamento 0 faz o toque seguinte sair por cima de quem
             # acabou de dizer que não precisa.
             problemas.append(Problema(
                 "ajuste_invalido",
-                f"`{chave}` precisa ser um inteiro de 1 para cima (veio {valor!r}). "
+                f"`{chave}` precisa ser um inteiro de {minimo} para cima"
+                f"{' (0 = desligado, 1 = ligado)' if chave in AJUSTES_BOOLEANOS else ''} "
+                f"(veio {valor!r}). "
                 f"Para voltar ao padrão de código ({AJUSTES_PADRAO[chave]}), mande "
                 f"`null`.",
             ))

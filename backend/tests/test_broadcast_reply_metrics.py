@@ -136,7 +136,8 @@ def _reconcile_sb(bl_rows, msg_rows):
         .gt.return_value
         .lte.return_value
         .order.return_value
-        .limit.return_value
+        .order.return_value
+        .range.return_value
         .execute.return_value
         .data
     ) = msg_rows

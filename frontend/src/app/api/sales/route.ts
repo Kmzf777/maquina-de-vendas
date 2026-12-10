@@ -2,6 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getServiceSupabase } from "@/lib/supabase/api";
 import { resolverEscopoDeVendas } from "@/lib/sales/sales-scope-route";
 import { limitesDoDiaBRT, padraoVendedor } from "@/lib/sales/receita";
+import { resolverTipoDaVendaManual } from "@/lib/sales/tipo-venda";
+
+/** Banco sem a migração 20261205_s3a: a coluna `tipo` (ou `tipo_fonte`) ainda não existe. */
+function faltaColunaDoTipo(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const msg = String(error.message ?? "");
+  return (error.code === "PGRST204" || error.code === "42703") && /\btipo(_fonte)?\b/.test(msg);
+}
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -68,6 +76,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "value é obrigatório" }, { status: 400 });
   }
 
+  // S3a (K4, K5): a venda manual exige o produto do catálogo. O id vai gravado no item, e é
+  // por ele que o kit degustação é reconhecido; o tipo sai do produto, salvo correção do vendedor.
+  const tipagem = resolverTipoDaVendaManual(body);
+  if (!tipagem.ok) return NextResponse.json({ error: tipagem.error }, { status: 400 });
+
   // Vínculo de deal é obrigatório: deal_id existente OU new_deal para criar inline.
   const hasExistingDeal = !!body.deal_id;
   const hasNewDeal = !!body.new_deal?.title?.trim() && !!body.new_deal?.pipeline_id;
@@ -113,24 +126,32 @@ export async function POST(request: NextRequest) {
     createdDealInline = true;
   }
 
-  const { data, error } = await supabase
-    .from("sales")
-    .insert({
-      lead_id: body.lead_id,
-      sold_at: body.sold_at || new Date().toISOString(),
-      value: Number(body.value),
-      product: body.product.trim(),
-      sold_by: body.sold_by || null,
-      deal_id: dealId,
-      conversation_id: body.conversation_id || null,
-      notes: body.notes?.trim() || null,
-      // Explicito de proposito: o DEFAULT da coluna e 'crm', que significa
-      // "criada no CRM E virou pedido no Bling". Esta rota e o caminho SEM
-      // pedido no ERP, entao 'manual' e o valor correto.
-      origin: "manual",
-    })
-    .select("*, leads(id, name, phone, company), deals(id, title)")
-    .single();
+  const linha = {
+    lead_id: body.lead_id,
+    sold_at: body.sold_at || new Date().toISOString(),
+    value: Number(body.value),
+    product: body.product.trim(),
+    sold_by: body.sold_by || null,
+    deal_id: dealId,
+    conversation_id: body.conversation_id || null,
+    notes: body.notes?.trim() || null,
+    // Explicito de proposito: o DEFAULT da coluna e 'crm', que significa
+    // "criada no CRM E virou pedido no Bling". Esta rota e o caminho SEM
+    // pedido no ERP, entao 'manual' e o valor correto.
+    origin: "manual",
+  };
+  const gravar = (campos: Record<string, unknown>) =>
+    supabase
+      .from("sales")
+      .insert(campos)
+      .select("*, leads(id, name, phone, company), deals(id, title)")
+      .single();
+
+  let { data, error } = await gravar({ ...linha, tipo: tipagem.tipo, tipo_fonte: tipagem.tipo_fonte });
+  if (faltaColunaDoTipo(error)) {
+    // O código sobe antes da migração: sem as colunas, a venda entra como entrava.
+    ({ data, error } = await gravar(linha));
+  }
 
   if (error) {
     // Compensação: se criamos o deal inline e a venda falhou, remove o deal órfão.
@@ -140,6 +161,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  // Item da venda com o id do produto (K4). Vem ANTES do gatilho: quem decide o card depois da
+  // venda (funil de Degustação) lê os itens. Falha aqui não desfaz a venda; fica no log.
+  const { error: itemError } = await supabase.from("sale_items").insert({
+    sale_id: data.id,
+    bling_product_id: tipagem.bling_product_id,
+    descricao: linha.product,
+    quantidade: 1,
+    valor_unitario: linha.value,
+    total: linha.value,
+    ordem: 0,
+  });
+  if (itemError) console.error("[sales] item da venda manual não gravado:", itemError.message);
+
   // Fire-and-forget: notify automation engine of the new sale
   const backendUrl = (process.env.NEXT_PUBLIC_FASTAPI_URL || "http://localhost:8000").replace(/\/+$/, "");
   void fetch(`${backendUrl}/api/automation/trigger`, {
@@ -148,9 +182,16 @@ export async function POST(request: NextRequest) {
     body: JSON.stringify({
       event_type: "sale_created",
       lead_id: data.lead_id,
-      data: { sale_id: data.id, value: data.value, product: data.product, deal_id: data.deal_id },
+      data: {
+        sale_id: data.id, value: data.value, product: data.product, deal_id: data.deal_id,
+        tipo: tipagem.tipo,
+      },
     }),
   }).catch(() => {});
+
+  // G1 e E4 (05/12/2026): venda de kit degustação NÃO fecha o card como Ganho. O card vai para
+  // o funil de Degustação, decidido no backend (app/leads/degustacao.py) a partir do gatilho acima.
+  if (tipagem.tipo === "kit") return NextResponse.json(data, { status: 201 });
 
   // Move o deal vinculado para Fechado Ganho — escopado ao pipeline do próprio deal
   // (a key 'fechado_ganho' é única por pipeline; sem o filtro pegaríamos o stage de outro funil).

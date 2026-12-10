@@ -29,6 +29,7 @@ from app.bling.orders import (
 )
 from app.bling.sync import map_contact
 from app.db.supabase import get_supabase
+from app.leads import degustacao
 from app.leads.card_comercial import fechar_card_por_venda
 
 logger = logging.getLogger(__name__)
@@ -152,10 +153,17 @@ async def importar_pedido(client, account: str, order_id: int,
 
     if nova_e_recente and pedido_tem_kit(pedido):
         # G1 e E2 (05/12/2026): qualquer venda com kit degustacao nao fecha o card nem abre a
-        # Reposicao. A venda ja esta gravada acima e segue para as plataformas por `sales`.
-        logger.info("[BLING] pedido %s tem kit degustacao: card e Reposicao nao mexidos",
-                    pedido.get("id"))
+        # Reposicao. S3a (K1): o card do lead vai para "Joao - Degustacao / Kit enviado".
+        # A venda ja esta gravada acima e segue para as plataformas por `sales`.
+        entrada = await asyncio.to_thread(degustacao.apos_venda, sale_id)
+        logger.info("[BLING] pedido %s tem kit degustacao: Degustacao = %s",
+                    pedido.get("id"), entrada.get("acao"))
     elif nova_e_recente:
+        # S3a (K1): primeiro pedido sem kit de quem esta na Degustacao fecha AQUELE card como
+        # Ganho e abre a Reposicao do segmento. Qualquer outra resposta: fluxo de sempre.
+        saida = await asyncio.to_thread(degustacao.apos_venda, sale_id)
+        if saida.get("acao") == "saiu":
+            return pedido
         # F8 (decisao 44): a venda fecha o card de prospeccao como Ganho. Fail-soft.
         ganho = await asyncio.to_thread(fechar_card_por_venda, sale_id)
         try:
