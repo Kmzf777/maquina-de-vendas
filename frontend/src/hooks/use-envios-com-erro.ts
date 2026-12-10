@@ -8,6 +8,7 @@ import {
   lerDispensados,
   lerFalhasLocais,
 } from "@/lib/erro-envio-local";
+import { agendarConsulta, ATRASOS } from "@/lib/consulta-espalhada";
 
 /** Pior caso de atraso entre o webhook gravar `failed` e o pop-up aparecer. */
 export const INTERVALO_MS = 20_000;
@@ -28,7 +29,7 @@ export interface EnviosNaTela {
 
 /**
  * Envios com erro para o pop-up (H83): o que a Meta recusou depois (rota
- * `/api/me/envios-com-erro`, a cada 20 s e quando a aba volta ao foco) junto com o que a rota do
+ * `/api/me/envios-com-erro`, a cada 20 s com a aba à vista e uma vez na volta à aba) junto com o que a rota do
  * CRM recusou na hora neste navegador (`erro-envio-local`, na hora, por evento).
  */
 export function useEnviosComErro(): EnviosNaTela {
@@ -59,13 +60,15 @@ export function useEnviosComErro(): EnviosNaTela {
         // sem rede: tenta de novo no próximo ciclo
       }
     }
-    consultar();
-    const timer = setInterval(consultar, INTERVALO_MS);
-    window.addEventListener("focus", consultar);
+    // Fatia 3: espera alguns segundos ao abrir a tela, pula com a aba escondida, uma consulta
+    // na volta à aba (rajada de renovação do login, 409).
+    const parar = agendarConsulta(() => void consultar(), {
+      atrasoMs: ATRASOS.enviosComErro,
+      intervaloMs: INTERVALO_MS,
+    });
     return () => {
       vivo = false;
-      clearInterval(timer);
-      window.removeEventListener("focus", consultar);
+      parar();
     };
   }, []);
 

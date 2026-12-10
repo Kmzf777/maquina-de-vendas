@@ -5,7 +5,7 @@
  * que a tela abre (rajada de renovação do login), nem com a aba escondida.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { ATRASOS } from "@/lib/consulta-espalhada";
 import { useAvisoJoao } from "./use-aviso-joao";
 
@@ -27,6 +27,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   localStorage.clear();

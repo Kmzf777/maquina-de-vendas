@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { lerDispensados, registrarFalhaLocal } from "@/lib/erro-envio-local";
 import { useEnviosComErro } from "./use-envios-com-erro";
 import { ATRASOS } from "@/lib/consulta-espalhada";
@@ -25,6 +25,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
   localStorage.clear();

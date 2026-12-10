@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { modoDoAviso, novaLicenca, opcoesDe, type ModoAviso } from "@/lib/aviso-joao";
 import type { ItemTela } from "@/lib/aviso-joao-servidor";
+import { agendarConsulta, ATRASOS } from "@/lib/consulta-espalhada";
 
 /**
  * Estado do aviso "João, leia" no navegador (S12): a fila vinda de `/api/me/pendencias`,
@@ -69,15 +70,14 @@ export function useAvisoJoao() {
 
   useEffect(() => {
     vivo.current = true;
-    void carregar();
-    const relogio = setInterval(() => {
-      setAgora(new Date());
-      void carregar();
-    }, INTERVALO_MS);
-    const aoVoltar = () => {
-      setAgora(new Date());
-      void carregar();
-    };
+    // Fatia 3 da S18: a consulta espera alguns segundos ao abrir a tela, não roda com a aba
+    // escondida e, na volta à aba, sai uma vez só (rajada de renovação do login, 409).
+    const pararConsulta = agendarConsulta(() => void carregar(), {
+      atrasoMs: ATRASOS.avisoJoao,
+      intervaloMs: INTERVALO_MS,
+    });
+    const relogio = setInterval(() => setAgora(new Date()), INTERVALO_MS);
+    const aoVoltar = () => setAgora(new Date());
     const aoGravar = (e: StorageEvent) => {
       if (e.key === CHAVE_LICENCA) setLicenca(e.newValue);
     };
@@ -85,6 +85,7 @@ export function useAvisoJoao() {
     window.addEventListener("storage", aoGravar);
     return () => {
       vivo.current = false;
+      pararConsulta();
       clearInterval(relogio);
       window.removeEventListener("focus", aoVoltar);
       window.removeEventListener("storage", aoGravar);
