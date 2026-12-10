@@ -88,7 +88,12 @@ describe("FilaDoDiaLista", () => {
     expect(within(linhas[0]).getByText("Cliente esperando")).toBeTruthy();
     expect(within(linhas[0]).getByRole("link", { name: /Responder/ }).getAttribute("href")).toBe("/conversas?lead_id=l1");
     expect(within(linhas[1]).getByText("Proposta aberta")).toBeTruthy();
-    expect(within(linhas[1]).getByRole("link", { name: /Ligar/ }).getAttribute("href")).toBe("tel:+5534999990000");
+    // Pergunta 6, "2 A" (Rafael, 09/12): o link mostra "Telefone: (34) …" em vez de "Ligar" (o CRM não liga;
+    // no celular o link continua abrindo o discador).
+    const telefone = within(linhas[1]).getByRole("link", { name: /Telefone/ });
+    expect(telefone.getAttribute("href")).toBe("tel:+5534999990000");
+    expect(telefone.textContent).toBe("Telefone: (34) 99999-0000");
+    expect(within(linhas[1]).queryByText(/Ligar/)).toBeNull();
     expect(within(linhas[1]).getByRole("link", { name: /Abrir conversa/ }).getAttribute("href")).toBe("/conversas?lead_id=l2");
   });
 
