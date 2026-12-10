@@ -30,7 +30,7 @@ def video(id_, **kw) -> Video:
     base = dict(id=f"instagram:{id_}", rede="instagram", id_rede=id_, url=f"https://www.instagram.com/reel/{id_}/",
                 legenda=f"legenda {id_}", publicado_em=(AGORA - timedelta(days=1)).isoformat(), views=1000, curtidas=50,
                 comentarios=5, saves=10, shares=5, tema="torra", tipo_conteudo="educativo", valor_blog=8,
-                assunto=f"tema {id_}", leitura=f"o que aparece em {id_}")
+                assunto=f"assunto{id_}", leitura=f"o que aparece em {id_}")
     base.update(kw)
     return Video(**base)
 

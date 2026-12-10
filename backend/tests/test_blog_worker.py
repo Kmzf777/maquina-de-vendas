@@ -58,8 +58,9 @@ async def test_selecao_diaria_manda_proposta_uma_vez_e_so_depois_das_7h(monkeypa
     await janela.registrar_entrada(redis, AGORA - timedelta(hours=1))
     await robo.selecao_diaria()
     await robo.selecao_diaria()
-    assert len(await repo.guias()) == 1
-    assert [e[0] for e in p.enviados] == ["botoes"] and "Proposta de guia" in p.enviados[0][2]
+    # Desde 10/12/2026: o vídeo de curiosidade mais forte do acervo vira post só dele, e o tema com 3+ vira guia.
+    assert sorted(g.tipo for g in await repo.guias()) == ["novo", "video"]
+    assert [e[0] for e in p.enviados] == ["botoes", "botoes"] and any("Proposta de guia" in e[2] for e in p.enviados)
 
 
 async def test_botao_fazer_e_avanco_ate_o_esboco():

@@ -105,7 +105,7 @@ def test_receita_quando_o_blog_passa_3_dias_sem_post():
     assert precisa_receita([pub(4)], AGORA)
     assert precisa_receita([], AGORA)  # blog vazio também
     # Algo já a caminho (esboço, revisão, agendado) segura a receita.
-    assert not precisa_receita([pub(5), guia(id="g2", estado="revisao", publicado_em=None)], AGORA)
+    assert not precisa_receita([pub(5), guia(id="g2", estado="revisao", publicado_em=None, atualizado_em=(AGORA - timedelta(days=1)).isoformat())], AGORA)
     assert not precisa_receita([pub(5), guia(id="g3", estado="agendado", publicado_em=None)], AGORA)
     # Uma receita proposta há menos de 3 dias (mesmo descartada) não repete.
     r = guia(id="r1", tema="receitas", tipo="receita", estado="descartado", publicado_em=None, criado_em=(AGORA - timedelta(days=1)).isoformat())
