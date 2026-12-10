@@ -12,8 +12,9 @@ Meta responde bem. Com o alerta aberto:
   · o toque que vence é ADIADO 1 h (dentro da janela do João), nunca cancelado, e não
     gasta o teto do dia; o job de mover o card não manda mensagem e segue normal.
 
-Sem conseguir ler o alerta, trata como bloqueado nesta passagem (o mesmo lado do teto:
-não saber não é razão para mandar).
+Sem conseguir ler o alerta, a passagem SEGUE (o mesmo lado do guard dos broadcasts): template
+recusado por 131042 não é cobrado, então mandar sem saber custa uma falha grátis, e travar
+por erro de leitura pararia a venda sem motivo.
 """
 import asyncio
 from datetime import datetime, timedelta, timezone
@@ -51,8 +52,8 @@ def test_sem_alerta_aberto_nao_bloqueia():
     assert svc.pagamento_meta_bloqueado(_sb_alertas([])) is False
 
 
-def test_erro_de_leitura_bloqueia_nesta_passagem():
-    assert svc.pagamento_meta_bloqueado(_sb_alertas(erro=RuntimeError("db fora"))) is True
+def test_erro_de_leitura_nao_bloqueia():
+    assert svc.pagamento_meta_bloqueado(_sb_alertas(erro=RuntimeError("db fora"))) is False
 
 
 # ── o adiamento ──────────────────────────────────────────────────────────────────
