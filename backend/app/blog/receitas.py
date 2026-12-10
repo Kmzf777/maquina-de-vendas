@@ -2,7 +2,7 @@
 
 Prioridade: uma receita que a Canastra já gravou em vídeo (vídeo avaliado como `receita` e ainda não usado). Sem
 vídeo, uma receita clássica da lista, ainda não feita. Nada de receita enquanto outro post está a caminho
-(esboço, revisão ou agendado), e no máximo uma proposta de receita a cada 3 dias, mesmo se a anterior foi recusada.
+(esboço, revisão ou agendado; o que está parado esperando o Rafael há mais de 3 dias não segura), e no máximo uma proposta de receita a cada 3 dias, mesmo se a anterior foi recusada.
 """
 from __future__ import annotations
 
@@ -13,6 +13,9 @@ from app.blog.tipos import Guia, Proposta, Video
 
 DIAS_SEM_POST = 3
 A_CAMINHO = ("proposto", "transcrevendo", "pesquisando", "esbocando", "esboco", "redigindo", "revisao", "agendado")
+# Parado esperando o Rafael há mais de 3 dias não conta como "a caminho" (10/12/2026: um esboço de em alta parado desde
+# 06/12 segurou a receita e o blog ficou 4 dias sem post).
+ESPERANDO_RAFAEL = ("proposto", "esboco", "revisao")
 
 RECEITAS_CLASSICAS = (
     "Cold brew em casa",
@@ -34,7 +37,7 @@ def _dt(s: str | None) -> datetime | None:
 
 def precisa_receita(guias: list[Guia], agora: datetime, dias: int = DIAS_SEM_POST) -> bool:
     limite = timedelta(days=dias)
-    if any(g.estado in A_CAMINHO for g in guias):
+    if any(g.estado in A_CAMINHO and not (g.estado in ESPERANDO_RAFAEL and agora - _dt(g.atualizado_em) >= limite) for g in guias):
         return False
     if any(g.tipo == "receita" and agora - _dt(g.criado_em) < limite for g in guias):
         return False

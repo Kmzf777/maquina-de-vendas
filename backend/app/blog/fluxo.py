@@ -16,7 +16,7 @@ from typing import Callable, Protocol
 
 from app.blog.coleta import reclassificar
 from app.blog.grupos import grupos, representante
-from app.blog.regras import contar_verificar, descrever, montar_corpo, problemas_do_texto, validar_rascunho
+from app.blog.regras import contar_verificar, descrever, montar_corpo, problemas_do_texto, trechos_copiados, validar_rascunho
 from app.blog.shopify import ErroShopify, entrada_artigo, url_admin_artigo, url_publica_artigo
 from app.blog.temas import tema_por_id
 from app.blog.tipos import AUTOMATICOS, ESTADOS_FINAIS, Briefing, Guia, Proposta, Rascunho, Resultado, Video
@@ -153,13 +153,19 @@ class FluxoBlog:
         await self._salvar(g, estado="redigindo")
         return Resultado(True, "Esboço aprovado: escrevendo o guia.")
 
+    def _bloqueios(self, g: Guia, r: Rascunho) -> list[str]:
+        """As regras do texto e, se o pesquisador guardou as páginas que leu, nenhuma frase copiada delas."""
+        bloq, _ = validar_rascunho(r)
+        lidas = getattr(self.pesquisador, "textos_lidos", None)
+        return bloq + (trechos_copiados(r.corpo_html, lidas(g.id) or []) if lidas else [])
+
     async def _redigir(self, g: Guia) -> Guia:
         vs = await self._videos_do(g)
         r = await self.redator.rascunho(g, vs, g.ajustes)
-        bloq, _ = validar_rascunho(r)
+        bloq = self._bloqueios(g, r)
         if bloq:
             r = await self.redator.rascunho(g, vs, [*g.ajustes, f"Corrija, sem exceção: {'; '.join(bloq)}"])
-            bloq, _ = validar_rascunho(r)
+            bloq = self._bloqueios(g, r)
             if bloq:
                 return await self._salvar(g, estado="erro", rascunho=r, erro=f"redigindo: o texto insistiu em {'; '.join(bloq)}")
         pilar = tema_por_id(g.tema).pilar if tema_por_id(g.tema) else None

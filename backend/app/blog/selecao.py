@@ -111,3 +111,57 @@ def propor_guias(videos: list[Video], guias: list[Guia], agora: datetime, *, min
         novos_no_mes += 1
         r.append(p)
     return r
+
+
+# ── post de um vídeo só (Rafael, 10/12/2026) ──
+# Vídeo de curiosidade vira um post só dele, que explica o assunto e mostra o vídeo. Vídeo novo (até DIAS_NOVO dias)
+# vira proposta na hora; o acervo sai um por dia, e só quando nenhuma proposta de post de vídeo está parada esperando o
+# Rafael. Outro vídeo do MESMO assunto de um post de vídeo publicado vira proposta de atualizar aquele post.
+DIAS_NOVO = 3
+TIPOS_DE_VIDEO = ("video", "receita")
+
+
+def _assunto(v: Video) -> str:
+    return (v.assunto or v.titulo or (v.legenda or "").strip().split("\n")[0])[:80].strip() or "Vídeo da Canastra"
+
+
+def propor_posts_de_video(videos: list[Video], guias: list[Guia], agora: datetime, *, dias_novo: int = DIAS_NOVO) -> list[Proposta]:
+    from app.blog.em_alta import _parecido
+
+    de_video = [g for g in guias if g.tipo in TIPOS_DE_VIDEO or (g.tipo == "atualizacao" and g.assunto)]
+    usados = {v for g in de_video for v in g.videos}
+    com_assunto = [g for g in de_video if g.assunto and g.tipo != "atualizacao"]
+    acervo_parado = any(g.estado == "proposto" for g in de_video)
+    limite = agora - timedelta(days=dias_novo)
+
+    novos: list[Proposta] = []
+    acervo: list[tuple[float, Proposta]] = []
+    assuntos_da_volta: list[str] = []
+    for gr in grupos(videos):
+        if not any(serve_para_blog(v) for v in gr) or any(v.id in usados for v in gr):
+            continue
+        rep = representante(gr)
+        assunto = _assunto(rep)
+        if any(_parecido(assunto, a) for a in assuntos_da_volta):
+            continue
+        parecidos = [g for g in com_assunto if _parecido(assunto, g.assunto)]
+        if parecidos:
+            pub = next((g for g in parecidos if g.estado == "publicado"), None)
+            if pub and not any(g.estado not in ("publicado", "descartado") for g in parecidos):
+                novos.append(Proposta(pub.tema, "atualizacao", [rep.id], pub.id, assunto=pub.assunto))
+                assuntos_da_volta.append(assunto)
+            continue
+        if rep.tipo_conteudo == "receita":
+            p = Proposta("receitas", "receita", [rep.id], assunto=assunto)
+        else:
+            p = Proposta(rep.tema or next((v.tema for v in gr if v.tema), None) or "video", "video", [rep.id], assunto=assunto)
+        quando = _dt(max((v.publicado_em for v in gr if v.publicado_em), default=None))
+        if quando and quando >= limite:
+            novos.append(p)
+            assuntos_da_volta.append(assunto)
+        else:
+            acervo.append((_pontos_grupo(gr), p))
+    acervo = [x for x in acervo if not any(_parecido(x[1].assunto, a) for a in assuntos_da_volta)]
+    if acervo and not acervo_parado:
+        novos.append(max(acervo, key=lambda x: x[0])[1])
+    return novos

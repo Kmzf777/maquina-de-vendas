@@ -10,9 +10,12 @@ entra com a fonte e marcado [VERIFICAR]; o resto também [VERIFICAR]. Quem confe
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 from google.genai import types
@@ -47,6 +50,7 @@ REGRAS = """Regras duras (o código confere e devolve o texto se uma falhar):
 - A fazenda fica em Pratinha/MG. Nunca escreva "Medeiros" (nem o nome da estrada). "Serra da Canastra" só como descrição da região. Pode falar de Indicação Geográfica ou Denominação de Origem de OUTRAS regiões (com fonte), mas nunca no mesmo parágrafo que Canastra, Pratinha ou a nossa fazenda: a marca não tem selo.
 - Proibido: alegação de saúde (emagrecer, antioxidante, prevenir ou curar doença, "faz bem para a saúde", "saudável"); preço, desconto ou valor em reais; custo ou qualquer dado interno; dizer que o texto foi feito, organizado ou revisado por IA, robô ou automação (nunca mencione IA, ChatGPT ou Gemini).
 - Concorrente: nunca cite nem linke marca, loja, fazenda ou cafeteria de café concorrente (Orfeu, Rei do Café, Unique, Rua do Café, Moka Clube, 3 Corações, Café Pilão…), nem como fonte. Fontes válidas: imprensa, universidade, órgão do setor (Conab, Embrapa, BSCA, SCA, ABIC), site de receita que não vende café.
+- Direito autoral: nunca copie frase das páginas da pesquisa. Escreva com palavras próprias; se precisar citar, cite curto, entre aspas, com o link da fonte.
 - Português do Brasil, frases curtas, voz da marca ("nós", com a experiência da fazenda e da torra). Nada de encher linguiça para bater contagem de palavras."""
 
 TOM = """Tom (vale para todo post; o Rafael quer texto com cara de gente, não de revista nem de IA):
@@ -101,8 +105,24 @@ Canastra que combina com o assunto, com o link <a href="/products/<handle>">nome
 sem preço, sem "compre já", sem urgência falsa. Ex.: Para o seu cold brew, use o <a href="/products/…">Canastra Clássico em grãos</a>, moído grosso."""
 
 
+MODELO_VIDEO = """Estrutura do post de UM vídeo nosso (o vídeo aparece na página pelo tema da loja; o corpo explica o assunto e referencia o vídeo):
+1. Caixa "Em resumo" no topo: <div class="em-resumo"><p><strong>Em resumo:</strong> …</p></div>, 2 a 4 linhas com a resposta direta.
+2. Abertura curta que conta o que o vídeo mostra (use "O que aparece no vídeo" e a fala) e põe o link dele: <a href="URL do vídeo">no nosso vídeo</a>.
+3. <h2> que explica o porquê, a fundo: vá além do vídeo com os fatos da pesquisa, cada um com o link da fonte.
+4. <h2> do que isso muda na prática para quem toma café em casa, quando couber (passos, números, uma <table> se ajudar).
+5. 1 a 3 <h2> em forma de pergunta (as perguntas reais do briefing).
+6. <h2>Perguntas frequentes</h2> com 3 a 5 perguntas (<h3> + 2 a 4 linhas).
+7. <h2>Fontes</h2>: o nosso vídeo (link) e os links da pesquisa que você usou.
+Tamanho: 600 a 1.200 palavras. Um post por vídeo: não puxe outros assuntos. HTML simples: h2, h3, p, ul, ol, li, table, thead, tbody, tr, th, td, strong, em, a, div class="em-resumo".
+Fechamento OBRIGATÓRIO: o último bloco do corpo é <p class="cta">…</p>, 1 a 2 frases que convidam o leitor a provar o café da
+Canastra que combina com o assunto, com o link <a href="/products/<handle>">nome</a> (só handles da lista). Tom de convite,
+sem preço, sem "compre já", sem urgência falsa."""
+
+
 def _modelo(g: Guia) -> str:
-    return {"em_alta": MODELO_EM_ALTA, "receita": MODELO_RECEITA}.get(g.tipo, MODELO_GUIA)
+    if g.tipo == "atualizacao" and g.assunto:  # atualização de um post de vídeo
+        return MODELO_VIDEO
+    return {"em_alta": MODELO_EM_ALTA, "receita": MODELO_RECEITA, "video": MODELO_VIDEO}.get(g.tipo, MODELO_GUIA)
 
 
 def _mmss(s: float) -> str:
@@ -113,8 +133,9 @@ def fontes_dos_videos(videos: list[Video]) -> str:
     blocos = []
     for i, v in enumerate(videos, 1):
         fala = "\n".join(f"[{_mmss(s.get('ini', 0))}] {s.get('texto', '')}" for s in (v.segmentos or [])) or (v.transcricao or "(sem fala)")
+        visto = f"\nO que aparece no vídeo:\n{v.leitura}" if v.leitura else ""
         blocos.append(f"## Vídeo {i} · {v.rede} · {v.url}\n{v.views if v.views is not None else '?'} views · "
-                      f"{v.saves if v.saves is not None else '?'} salvamentos\nLegenda:\n{(v.legenda or '').strip() or '(sem legenda)'}\nFala:\n{fala}")
+                      f"{v.saves if v.saves is not None else '?'} salvamentos\nLegenda:\n{(v.legenda or '').strip() or '(sem legenda)'}{visto}\nFala:\n{fala}")
     return "\n\n".join(blocos)
 
 
@@ -125,6 +146,10 @@ def _cabecalho(g: Guia) -> str:
     if g.tipo == "receita":
         return (f"Receita do blog do Café Canastra (cafecanastra.com/blogs/blog, pilar receitas): \"{g.assunto}\". "
                 + ("Ela vem do nosso vídeo abaixo." if g.videos else "Não há vídeo nosso: é uma receita clássica."))
+    if g.tipo == "video" or (g.tipo == "atualizacao" and g.assunto):
+        acao = ("É a ATUALIZAÇÃO de um post publicado: mantenha o que está bom e encaixe o que o vídeo novo acrescenta."
+                if g.tipo == "atualizacao" else "O post explica a fundo o assunto do vídeo, mostra o vídeo como referência (link) e vai além dele com a pesquisa.")
+        return f"Post do blog do Café Canastra (cafecanastra.com/blogs/blog) a partir de UM vídeo nosso: \"{g.assunto}\". {acao}"
     t = tema_por_id(g.tema)
     tipo = ("É a ATUALIZAÇÃO de um guia publicado: mantenha o que está bom e encaixe o que os vídeos novos acrescentam."
             if g.tipo == "atualizacao" else "É um guia novo que consolida estes vídeos num texto só (nunca um post por vídeo).")
@@ -165,11 +190,39 @@ FERRAMENTAS = [
 ]
 
 
+LIMITE_INLINE = 18 * 1024 * 1024  # acima disso o vídeo sobe pela Files API do Gemini
+PASTA_LIDAS = Path(tempfile.gettempdir()) / "blog-lidas"
+
+
 class Agente:
-    def __init__(self, navegador=None, medidor=None):
+    def __init__(self, navegador=None, medidor=None, baixar=None):
         self.navegador = navegador
         self.medidor = medidor  # custos.Medidor: cada chamada ao Gemini e cada busca viram custo (do guia em curso)
+        self.baixar = baixar    # async (Video, pasta) -> Path do arquivo de vídeo (transcricao.baixar_video)
         self._guia: str | None = None
+
+    # ── páginas lidas na pesquisa (para conferir que o texto não copia nenhuma; Lei 9.610/98) ──
+
+    def _arquivo_lidas(self, guia_id: str) -> Path:
+        return PASTA_LIDAS / f"{''.join(c for c in guia_id if c.isalnum() or c in '-_')}.json"
+
+    def _guardar_lida(self, url: str, texto: str) -> None:
+        if not self._guia:
+            return
+        try:
+            PASTA_LIDAS.mkdir(parents=True, exist_ok=True)
+            arq = self._arquivo_lidas(self._guia)
+            lidas = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else []
+            lidas.append([url, texto[:60000]])
+            arq.write_text(json.dumps(lidas, ensure_ascii=False), encoding="utf-8")
+        except (OSError, ValueError):
+            logger.exception("[BLOG] não guardei a página lida")
+
+    def textos_lidos(self, guia_id: str) -> list[tuple[str, str]]:
+        try:
+            return [(u, t) for u, t in json.loads(self._arquivo_lidas(guia_id).read_text(encoding="utf-8"))]
+        except (OSError, ValueError):
+            return []
 
     async def _medir(self, modelo: str, uso, buscas: int = 0) -> None:
         if not self.medidor:
@@ -212,7 +265,10 @@ class Agente:
             if nome == "abrir_pagina":
                 if not self.navegador:
                     return "navegador indisponível"
-                return await self.navegador.ler(str(args.get("url", "")))
+                url = str(args.get("url", ""))
+                texto = await self.navegador.ler(url)
+                self._guardar_lida(url, texto or "")
+                return texto
             return f"ferramenta desconhecida: {nome}"
         except Exception as e:  # noqa: BLE001 — o agente lê o erro e segue
             return f"falhou: {e}"
@@ -223,6 +279,7 @@ class Agente:
         foco = {
             "em_alta": "Leia as fontes da notícia (abra os links com abrir_pagina), confirme os fatos em mais uma fonte e veja como outros sites trataram o assunto. ",
             "receita": "Ache as medidas e o passo a passo de referência da receita em 2 ou 3 fontes confiáveis e as dúvidas que as pessoas têm. ",
+            "video": "Aprofunde o assunto do vídeo: o porquê, os números e as dúvidas que as pessoas têm, em 2 ou 3 fontes confiáveis. ",
         }.get(g.tipo, "")
         sistema = (foco + 
             "Você é o pesquisador de SEO e GEO do blog do Café Canastra (café especial; fazenda em Pratinha/MG; torra em Uberlândia). "
@@ -303,6 +360,44 @@ class Agente:
         from app.blog.avaliacao import montar_prompt
         self._guia = None
         return await self._json(montar_prompt(videos))
+
+    async def assistir(self, v: Video) -> dict:
+        """O Gemini assiste o vídeo (imagem e som) e devolve tipo, nota, motivo, assunto, leitura e fala (avaliacao.py)."""
+        from app.blog.avaliacao import PROMPT_ASSISTIR
+        if not self.baixar:
+            raise RuntimeError("sem baixador de vídeo")
+        self._guia = None
+        pasta = Path(tempfile.mkdtemp(prefix="blog-assistir-"))
+        cliente = gc.get_genai_client()
+        enviado = None
+        try:
+            arq = await self.baixar(v, pasta)
+            mime = "video/webm" if arq.suffix.lower() == ".webm" else "video/mp4"
+            if arq.stat().st_size <= LIMITE_INLINE:
+                parte = types.Part.from_bytes(data=arq.read_bytes(), mime_type=mime)
+            else:
+                enviado = await cliente.aio.files.upload(file=str(arq), config={"mime_type": mime})
+                for _ in range(60):
+                    if str(getattr(enviado.state, "name", enviado.state)) != "PROCESSING":
+                        break
+                    await asyncio.sleep(5)
+                    enviado = await cliente.aio.files.get(name=enviado.name)
+                parte = types.Part.from_uri(file_uri=enviado.uri, mime_type=mime)
+            resp = await cliente.aio.models.generate_content(
+                model=modelo_redacao(), contents=[parte, PROMPT_ASSISTIR + ((v.legenda or "").strip()[:1500] or "(sem legenda)")],
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2))
+            await self._medir(modelo_redacao(), getattr(resp, "usage_metadata", None))
+            try:
+                return json.loads((resp.text or "").strip())
+            except json.JSONDecodeError as e:
+                raise ValueError(f"o Gemini não devolveu JSON válido ao assistir {v.url} ({e})") from e
+        finally:
+            shutil.rmtree(pasta, ignore_errors=True)
+            if enviado is not None:
+                try:
+                    await cliente.aio.files.delete(name=enviado.name)
+                except Exception:  # noqa: BLE001 — o arquivo expira sozinho em 48 h
+                    logger.warning("[BLOG] não apaguei o vídeo enviado ao Gemini")
 
     async def buscar_em_alta(self) -> list:
         """Notícias e tendências da semana no mundo do café: busca do Google, depois JSON com categoria e fontes."""

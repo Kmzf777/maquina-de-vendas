@@ -4,7 +4,8 @@ A cada volta (20 s):
 1. consome a fila `blog:eventos` (cliques e textos do Rafael desviados pelo webhook);
 2. com a janela de 24 h aberta, despeja as mensagens guardadas e, perto de fechar, manda o pulso;
 3. uma vez por dia, a partir das 7h (Brasília): coleta das três redes, avaliação dos vídeos novos (afiliado,
-   produto e promoção não viram guia), seleção → uma proposta por tema; uma vez por semana, um "em alta" do mundo do
+   produto e promoção não viram guia; desde 10/12/2026 o Gemini assiste cada vídeo), seleção → um post por vídeo de
+   curiosidade (vídeo novo na hora, acervo um por dia) e uma proposta de guia por tema com 3+ vídeos; uma vez por semana, um "em alta" do mundo do
    café; e, se o blog está há 3 dias sem post, uma receita (decisões do Rafael, 06/12/2026; sem programação fixa);
 4. avança UM guia em etapa automática (transcrição, pesquisa, esboço, redação) e manda o resultado no WhatsApp;
 5. agendados cuja hora chegou viram publicados.
@@ -22,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 import redis.asyncio as aioredis
 
 from app.blog import janela, roteador
-from app.blog.avaliacao import LOTE as LOTE_AVALIACAO, aplicar_avaliacoes, herdar_avaliacao, para_avaliar
+from app.blog.avaliacao import LOTE as LOTE_AVALIACAO, aplicar_avaliacoes, aplicar_leitura, herdar_avaliacao, para_assistir, para_avaliar
 from app.blog.coleta import coletar_videos
 from app.blog.custos import Medidor, texto_custo_guia, texto_resumo_mes
 from app.blog.em_alta import filtrar_em_alta, precisa_em_alta
@@ -30,7 +31,7 @@ from app.blog.receitas import escolher_receita, precisa_receita
 from app.blog.fluxo import FluxoBlog
 from app.blog.previa import html_previa
 from app.blog.regras import montar_corpo
-from app.blog.selecao import propor_guias
+from app.blog.selecao import propor_guias, propor_posts_de_video
 from app.blog.temas import tema_por_id
 from app.blog.tipos import AUTOMATICOS, Guia, Proposta
 from app.blog.whatsapp import msg_aceito, msg_erro, msg_esboco, msg_proposta, msg_revisao, nome_do_post
@@ -39,6 +40,7 @@ logger = logging.getLogger(__name__)
 BRT = timezone(timedelta(hours=-3))
 VOLTA_S = 20
 CHAVE_SELECAO = "blog:selecao:ultima"
+ASSISTIR_POR_DIA = 60  # o acervo inteiro (43 vídeos em 10/12/2026) cabe num dia; o resto fica para o seguinte
 ACKS = {"ok", "sim", "blz", "beleza", "👍", "👌", "✅", "certo", "s"}
 
 
@@ -186,6 +188,9 @@ class Robo:
         logger.info("[BLOG] coleta: %s", r)
         await self.avaliar_novos()
         videos = await self.repo.videos()
+        # Curiosidade vira post de um vídeo só (Rafael, 10/12/2026); os guias de 3+ vídeos continuam.
+        for p in propor_posts_de_video(videos, await self.repo.guias(), self._agora()):
+            await self._propor(p, videos)
         for p in propor_guias(videos, await self.repo.guias(), self._agora()):
             await self._propor(p, videos)
         await self.em_alta_da_semana()
@@ -202,6 +207,16 @@ class Robo:
         if not self.agente:
             return 0
         n = await self._herdar_avaliacoes()
+        # O Gemini assiste o vídeo (Rafael, 10/12/2026); a legenda sozinha só para o que não deu para baixar.
+        if hasattr(self.agente, "assistir"):
+            for v in para_assistir(await self.repo.videos())[:ASSISTIR_POR_DIA]:
+                try:
+                    lido = aplicar_leitura(v, await self.agente.assistir(v))
+                except Exception:  # noqa: BLE001 — sem o vídeo, fica a avaliação pela legenda
+                    logger.exception("[BLOG] não consegui assistir %s", v.url)
+                    continue
+                await self.repo.gravar_videos([lido])
+                n += 1 + await self._herdar_avaliacoes()
         pendentes = para_avaliar(await self.repo.videos())
         for i in range(0, len(pendentes), LOTE_AVALIACAO):
             lote = pendentes[i:i + LOTE_AVALIACAO]
@@ -269,7 +284,7 @@ def montar(redis) -> Robo:
     from app.blog.navegador import Navegador
     from app.blog.repo import RepoSupabase
     from app.blog.shopify import ClienteShopify
-    from app.blog.transcricao import TranscritorWhisper
+    from app.blog.transcricao import TranscritorWhisper, baixar
     from app.channels.service import get_channel, get_active_channel
     from app.db.supabase import get_supabase
     from app.whatsapp.registry import get_provider
@@ -295,7 +310,7 @@ def montar(redis) -> Robo:
         if e("SHOPIFY_LOJA") and e("SHOPIFY_CLIENT_ID") and e("SHOPIFY_CLIENT_SECRET") else None
     navegador = Navegador()
     transcritor = TranscritorWhisper(ig.media_url if ig else None)
-    agente = Agente(navegador, medidor=Medidor(repo))
+    agente = Agente(navegador, medidor=Medidor(repo), baixar=lambda v, pasta: baixar(v, pasta, ig.media_url if ig else None))
     autor = e("BLOG_AUTOR") or "Rafael"
     fluxo = FluxoBlog(repo=repo, shopify=shopify, youtube=yt if yt.pode_editar else None, redator=agente, transcritor=transcritor,
                       pesquisador=agente, loja=e("SHOPIFY_LOJA") or "", dominio=e("BLOG_DOMINIO") or "cafecanastra.com", autor=autor)

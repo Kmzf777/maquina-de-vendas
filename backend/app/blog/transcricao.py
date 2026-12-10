@@ -36,27 +36,7 @@ class TranscritorWhisper:
         gc.collect()
 
     async def _baixar(self, v: Video, pasta: Path) -> Path:
-        if v.rede == "instagram":
-            url = (await self.media_url_instagram(v.id_rede)) if self.media_url_instagram else None
-            url = url or v.media_url
-            if not url:
-                raise RuntimeError(f"o Instagram não devolveu o arquivo do vídeo {v.url} (Reel com música licenciada vem sem media_url)")
-            arq = pasta / f"{v.id_rede}.mp4"
-            async with httpx.AsyncClient(timeout=180, follow_redirects=True) as c:
-                r = await c.get(url)
-                r.raise_for_status()
-                arq.write_bytes(r.content)
-            return arq
-        proc = await asyncio.create_subprocess_exec(
-            "yt-dlp", "-f", "ba/b", "--no-playlist", "--no-warnings", "-o", str(pasta / "audio.%(ext)s"), v.url,
-            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-        _, err = await asyncio.wait_for(proc.communicate(), timeout=600)
-        if proc.returncode != 0:
-            raise RuntimeError(f"yt-dlp falhou em {v.url}: {err.decode(errors='replace').strip().splitlines()[-1:]}")
-        arquivos = sorted(pasta.glob("audio.*"))
-        if not arquivos:
-            raise RuntimeError(f"yt-dlp não gravou o áudio de {v.url}")
-        return arquivos[0]
+        return await baixar(v, pasta, self.media_url_instagram, so_audio=True)
 
     def _transcrever_arquivo(self, arq: Path) -> tuple[str, list]:
         segmentos, _ = self._carregar().transcribe(str(arq), language="pt", vad_filter=True)
@@ -70,3 +50,31 @@ class TranscritorWhisper:
             return await asyncio.to_thread(self._transcrever_arquivo, arq)
         finally:
             shutil.rmtree(pasta, ignore_errors=True)
+
+
+async def baixar(v: Video, pasta: Path, media_url_instagram: Callable[[str], Awaitable[str | None]] | None = None,
+                 *, so_audio: bool = False) -> Path:
+    """O arquivo do vídeo: do Instagram pelo `media_url` (pedido de novo, porque expira); do YouTube e do TikTok pelo
+    yt-dlp (só o áudio para o Whisper; o vídeo até 720p para o Gemini assistir)."""
+    if v.rede == "instagram":
+        url = (await media_url_instagram(v.id_rede)) if media_url_instagram else None
+        url = url or v.media_url
+        if not url:
+            raise RuntimeError(f"o Instagram não devolveu o arquivo do vídeo {v.url} (Reel com música licenciada vem sem media_url)")
+        arq = pasta / f"{v.id_rede}.mp4"
+        async with httpx.AsyncClient(timeout=180, follow_redirects=True) as c:
+            r = await c.get(url)
+            r.raise_for_status()
+            arq.write_bytes(r.content)
+        return arq
+    formato = "ba/b" if so_audio else "b[height<=720][ext=mp4]/b[height<=720]/b"
+    proc = await asyncio.create_subprocess_exec(
+        "yt-dlp", "-f", formato, "--no-playlist", "--no-warnings", "-o", str(pasta / "midia.%(ext)s"), v.url,
+        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+    _, err = await asyncio.wait_for(proc.communicate(), timeout=600)
+    if proc.returncode != 0:
+        raise RuntimeError(f"yt-dlp falhou em {v.url}: {err.decode(errors='replace').strip().splitlines()[-1:]}")
+    arquivos = sorted(pasta.glob("midia.*"))
+    if not arquivos:
+        raise RuntimeError(f"yt-dlp não gravou o arquivo de {v.url}")
+    return arquivos[0]

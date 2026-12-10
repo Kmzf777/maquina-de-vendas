@@ -55,6 +55,9 @@ class Video(_Base):
     tipo_conteudo: str | None = None
     valor_blog: int | None = None
     avaliacao: str | None = None
+    # O vídeo assistido pelo Gemini (Rafael, 10/12/2026): de que assunto ele trata e o que aparece na imagem.
+    assunto: str | None = None
+    leitura: str | None = None
 
 
 @dataclass
@@ -83,7 +86,7 @@ class Rascunho(_Base):
 class Guia(_Base):
     id: str
     tema: str
-    tipo: str                      # novo | atualizacao | em_alta | receita
+    tipo: str                      # novo | atualizacao | em_alta | receita | video (post de um vídeo só)
     estado: str
     videos: list[str]
     criado_em: str

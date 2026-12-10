@@ -14,7 +14,7 @@ Testes: `backend/tests/test_blog_*.py`.
 | # | Etapa | O que faz |
 |---|---|---|
 | 1 | Coleta (todo dia, 7h) | Reels do IG (`media_url`, capa, views, salvamentos, compartilhamentos), vídeos do YouTube e do TikTok → `blog_videos`. Cada vídeo ganha um tema pela legenda (`temas.py`, os pilares da pesquisa de concorrência). |
-| 1b | Avaliação | O Gemini lê a legenda (e a fala) de cada vídeo novo e dá um tipo e uma nota de 0 a 10. Só entra em guia o que ensina (educativo, dica, preparo, fazenda, processo, receita, bastidor) com nota ≥ 6. Afiliado, produto na mão, promoção e humor ficam de fora (decisão do Rafael, 06/12/2026). |
+| 1b | Avaliação | **Desde 10/12/2026 o Gemini assiste cada vídeo** (baixa o arquivo, vê a imagem e ouve a fala) e devolve tipo, nota de 0 a 10, o **assunto** (o que o vídeo ensina), a **leitura** (o que aparece) e a fala com o tempo, que vira a transcrição. Curiosidade = tipo com valor; venda = produto, afiliado, promoção. Sem o arquivo, avalia pela legenda. Antes: Só entra em guia o que ensina (educativo, dica, preparo, fazenda, processo, receita, bastidor) com nota ≥ 6. Afiliado, produto na mão, promoção e humor ficam de fora (decisão do Rafael, 06/12/2026). |
 | 2 | Seleção | Tema com **3+ vídeos bons** e sem guia → mensagem "Proposta de guia" com **Fazer guia / Agora não**. Vídeo novo de tema que já tem guia → proposta de **atualizar** o guia (nunca post novo). Teto: 4 guias novos/mês. |
 | 3 | Transcrição | Whisper `small` no serviço `blog`, um vídeo por vez (IG pelo `media_url`; YouTube/TikTok pelo yt-dlp). |
 | 4 | Pesquisa | Agente Gemini com duas ferramentas: busca do Google e o Chromium (`abrir_pagina`). Sai com palavra-chave, perguntas reais, o que os concorrentes fazem, a lacuna e fatos com fonte. |
@@ -23,6 +23,23 @@ Testes: `backend/tests/test_blog_*.py`.
 | 7 | Shopify | `articleCreate` **oculto**, template `article.video`, SEO, `custom.videos`, `custom.produtos_relacionados`, `custom.autor`, capa do vídeo. **Nada no texto diz que foi feito por IA** (proibido pelo Rafael em 05/12/2026; o código bloqueia). |
 | 8 | Prévia | Foto do guia (Chromium, com `[VERIFICAR]` em amarelo) + link do admin + **Publicar / Agendar / Descartar**. Escrever = ajuste. |
 | 9 | Publicação | Confere o texto **que está na loja** (sem `[VERIFICAR]` nem palavra proibida), publica ou agenda, e põe "Guia completo: <link>" na descrição do vídeo do YouTube. |
+
+### Post de um vídeo só (decisão do Rafael, 10/12/2026)
+Vídeo de curiosidade (nota ≥ 6) vira um post **só dele**, que explica o assunto a fundo e mostra o vídeo como referência
+(ex.: o Reel da válvula desgaseificadora). Os guias de 3+ vídeos continuam. Regras (`selecao.propor_posts_de_video`):
+- vídeo novo (até 3 dias) vira proposta na coleta do dia, todos; o acervo sai **um por dia**, o de mais pontos, e só
+  quando nenhuma proposta de post de vídeo está parada esperando o Rafael;
+- vídeo já proposto (mesmo recusado) não volta, nem o irmão dele em outra rede;
+- outro vídeo do **mesmo assunto** de um post de vídeo publicado vira proposta de atualizar aquele post; se o post do
+  mesmo assunto ainda está a caminho, espera;
+- vídeo de receita vira post de receita (trilha das receitas), na hora.
+Post: modelo `MODELO_VIDEO` (em resumo, o que o vídeo mostra com o link, o porquê com a pesquisa, na prática, perguntas,
+fontes, chamada para ação), 600 a 1.200 palavras, template `article.video` com o vídeo.
+
+### Direito autoral (10/12/2026)
+O texto não pode ter 12+ palavras seguidas iguais a uma página que o robô abriu na pesquisa (Lei 9.610/98); citação
+curta entre aspas, com fonte, pode. As páginas lidas ficam na pasta temporária do serviço; o código refaz uma vez e,
+se insistir, para com erro.
 
 ### O mesmo vídeo em várias redes (`grupos.py`)
 O mesmo Reel postado no TikTok e no YouTube é **um conteúdo só** (caso real de 06/12/2026: "Fruta verde não é café
@@ -60,6 +77,8 @@ memória quando o guia sai da transcrição.
 - **Receita:** quando o blog passa 3 dias sem post publicado e nada está a caminho. Primeiro uma receita que a Canastra
   gravou em vídeo; sem vídeo, uma clássica da lista (`receitas.py`).
 - Migração: `supabase/migrations/20261206_blog_trilhas.sql`.
+- Receita: o que está parado esperando o Rafael (proposto, esboço, revisão) há mais de 3 dias não segura a receita.
+- Migração do post por vídeo: `supabase/migrations/20261210_blog_post_por_video.sql` (antes de subir o serviço).
 
 ## Variáveis do `.env` do backend (valores quem põe é o Rafael)
 | Variável | O que é |

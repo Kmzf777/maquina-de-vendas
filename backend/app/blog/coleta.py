@@ -1,5 +1,5 @@
 """Etapa 1: junta os vídeos das três redes em `blog_videos`. Cada fonte que falha é registrada e não derruba as
-outras. Métricas são sobrescritas a cada coleta; tema e transcrição já decididos ficam."""
+outras. Métricas são sobrescritas a cada coleta; tema, transcrição, avaliação e leitura já decididos ficam."""
 from __future__ import annotations
 
 import logging
@@ -22,6 +22,9 @@ def mesclar_videos(existentes: list[Video], novos: list[Video]) -> list[Video]:
             segmentos=(velho.segmentos if velho else None) or n.segmentos,
             transcrito_em=(velho.transcrito_em if velho else None) or n.transcrito_em,
             duracao_s=n.duracao_s if n.duracao_s is not None else (velho.duracao_s if velho else None),
+            # A avaliação e a leitura do vídeo ficam (antes a coleta as apagava e o robô reavaliava tudo todo dia).
+            **{k: getattr(velho, k) if velho and getattr(velho, k) is not None else getattr(n, k)
+               for k in ("tipo_conteudo", "valor_blog", "avaliacao", "assunto", "leitura")},
         ))
     return r
 

@@ -43,14 +43,22 @@ def nome_do_post(g: Guia) -> str:
         return f"o post em alta “{g.assunto}”"
     if g.tipo == "receita":
         return f"a receita “{g.assunto}”"
+    if g.tipo == "video":
+        return f"o post do vídeo “{g.assunto}”"
+    if g.tipo == "atualizacao" and g.assunto:
+        return f"a atualização do post “{g.assunto}”"
     t = tema_por_id(g.tema)
     nome = t.nome if t else g.tema
     return f"a atualização do guia “{nome}”" if g.tipo == "atualizacao" else f"o guia “{nome}”"
 
 
 def msg_aceito(g: Guia) -> str:
-    passo = (f"vou transcrever os {len(g.videos)} vídeos, pesquisar o tema e te mando o esboço."
-             if g.videos else "vou pesquisar o assunto e te mando o esboço.")
+    if len(g.videos) == 1:
+        passo = "vou usar o que o vídeo mostra e diz, pesquisar o assunto e te mando o esboço."
+    elif g.videos:
+        passo = f"vou transcrever os {len(g.videos)} vídeos, pesquisar o tema e te mando o esboço."
+    else:
+        passo = "vou pesquisar o assunto e te mando o esboço."
     return f"✅ Fechado: {nome_do_post(g)}. {passo[0].upper() + passo[1:]}"
 
 
@@ -61,10 +69,16 @@ def msg_proposta(g: Guia, videos: list[tuple[str, str, int | None]]) -> tuple[st
         return _corta(corpo), [(botao_id("fazer", g.id), "Fazer post"), (botao_id("nao", g.id), "Agora não")]
     if g.tipo == "receita":
         origem = f"do nosso vídeo: {videos[0][0]}" if videos else "receita clássica, sem vídeo nosso"
-        corpo = f"🍰 Receita para o blog: *{g.assunto}* ({origem})\nO blog está há 3 dias sem post novo."
+        corpo = f"🍰 Receita para o blog: *{g.assunto}* ({origem})" + ("" if videos else "\nO blog está há 3 dias sem post novo.")
         return _corta(corpo), [(botao_id("fazer", g.id), "Fazer receita"), (botao_id("nao", g.id), "Agora não")]
     linhas = "\n".join(f"• {_REDE.get(rede, rede)} · {views if views is not None else '—'} views · {url}" for url, rede, views in videos)
-    if g.tipo == "atualizacao":
+    if g.tipo == "video":
+        corpo = f"🎬 Post de um vídeo só: *{g.assunto}*\n{linhas}\nUm post que explica o assunto a fundo e mostra o vídeo como referência."
+        return _corta(corpo), [(botao_id("fazer", g.id), "Fazer post"), (botao_id("nao", g.id), "Agora não")]
+    if g.tipo == "atualizacao" and g.assunto:
+        corpo = f"🔄 Atualizar o post publicado *{g.assunto}*: saiu outro vídeo sobre o mesmo assunto.\n{linhas}"
+        primeiro = "Atualizar post"
+    elif g.tipo == "atualizacao":
         corpo = f"🔄 Atualizar guia publicado: {_nome(g)}\nVídeos novos do tema:\n{linhas}"
         primeiro = "Atualizar guia"
     else:

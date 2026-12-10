@@ -104,6 +104,34 @@ def tem_chamada(corpo_html: str) -> bool:
     return bool(_CTA.search(corpo_html or ""))
 
 
+# Direito autoral (Lei 9.610/98, 10/12/2026): o texto não copia frase das páginas que o robô leu na pesquisa. Citação
+# curta entre aspas, com a fonte, pode (art. 46, III); o que se confere é o texto fora das aspas.
+MIN_PALAVRAS_COPIA = 12
+_ASPAS = re.compile(r'"[^"]{0,300}"|“[^”]{0,300}”|«[^»]{0,300}»')
+
+
+def _palavras(t: str) -> list[str]:
+    import unicodedata
+    t = unicodedata.normalize("NFD", t).encode("ascii", "ignore").decode().lower()
+    return re.findall(r"[a-z0-9]+", t)
+
+
+def trechos_copiados(corpo_html: str, fontes: list[tuple[str, str]], n: int = MIN_PALAVRAS_COPIA) -> list[str]:
+    """Os trechos de n+ palavras seguidas iguais a uma página lida (url, texto), um por página."""
+    texto = _palavras(_ASPAS.sub(" ", _sem_tags(corpo_html or "")))
+    if len(texto) < n:
+        return []
+    achados = []
+    for url, fonte in fontes:
+        p = _palavras(fonte or "")
+        janelas = {tuple(p[i:i + n]) for i in range(len(p) - n + 1)}
+        for i in range(len(texto) - n + 1):
+            if tuple(texto[i:i + n]) in janelas:
+                achados.append(f'copia de {url} o trecho "{" ".join(texto[i:i + n])}…" (reescreva com palavras próprias ou cite curto entre aspas)')
+                break
+    return achados
+
+
 def contar_verificar(texto: str) -> int:
     return len(re.findall(r"\[\s*verificar\b[^\]]*\]", texto or "", _I))
 
