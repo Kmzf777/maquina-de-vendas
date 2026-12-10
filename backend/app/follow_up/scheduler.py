@@ -22,6 +22,8 @@ from app.follow_up.service import (
     marcar_cobranca_pendente,
     tick_cobrancas_se_pendente,
     esperar_pelo_vendedor,
+    pagamento_meta_bloqueado,
+    adiar_por_pagamento,
     ultima_mensagem_do_vendedor,
     vendedor_escreveu_desde,
     templates_do_joao_hoje,
@@ -689,6 +691,9 @@ async def process_due_followups(now: datetime | None = None) -> None:
     # polling roda a cada 30s, e uma contagem por job seria N idas ao banco a cada meio
     # minuto para responder sempre a mesma pergunta.
     orcamento_joao: int | None = None
+    # A trava do pagamento da Meta (131042, H112): o alerta é lido no máximo UMA vez por
+    # tick, pelo mesmo motivo. `None` = ainda não lido.
+    pagamento_bloqueado: bool | None = None
 
     for job in jobs:
         # Reivindicação atômica (anti-duplicidade multi-worker): só ESTE processo segue
@@ -771,6 +776,15 @@ async def process_due_followups(now: datetime | None = None) -> None:
             # consulta"); este limita VOLUME DO DIA, que o outro nunca limitou — o
             # polling de 30s deixava passar até 2.400 matrículas/hora por esteira.
             if _joao_gasta_orcamento(job):
+                # Meta recusando por pagamento (131042): o toque não sai, é adiado 1 h e
+                # não gasta o teto. Antes do teto, para o adiado não descontar saldo.
+                if pagamento_bloqueado is None:
+                    pagamento_bloqueado = await asyncio.to_thread(
+                        pagamento_meta_bloqueado, get_supabase())
+                if pagamento_bloqueado:
+                    await asyncio.to_thread(adiar_por_pagamento, job, now, get_supabase())
+                    _devolver_job_a_pending(job["id"])
+                    continue
                 if orcamento_joao is None:
                     orcamento_joao = _orcamento_joao_do_tick(now)
                 if orcamento_joao <= 0:

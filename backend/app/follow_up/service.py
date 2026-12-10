@@ -2076,6 +2076,58 @@ def esperar_pelo_vendedor(job: Mapping[str, Any], now: datetime) -> bool:
     return True
 
 
+# ── Trava do pagamento da Meta (131042) — H112, 10/12/2026 ───────────────────────
+#
+# "Ligar já; a S3b escreve em paralelo a trava que pausa as cadências quando a Meta
+# recusar por pagamento (131042)." O sinal é o MESMO dos broadcasts: alerta
+# `billing_payment_issue` aberto. O webhook da Meta (e o health check de hora em hora)
+# abre quando chega um 131042; o health check fecha depois de 1 h sem 131042, e o
+# pré-voo do broadcast fecha quando a Meta responde bem. Com ele aberto, a varredura
+# não matricula e o toque vencido é adiado 1 h — nunca cancelado (mesmo raciocínio de
+# `adiar_job_para_amanha`) e sem gastar o teto do dia. Quando o alerta fecha, a fila
+# volta a andar sozinha; se o pagamento ainda falhar, o primeiro 131042 reabre o alerta.
+ALERTA_PAGAMENTO_META = "billing_payment_issue"
+ADIAMENTO_POR_PAGAMENTO = timedelta(hours=1)
+
+
+def pagamento_meta_bloqueado(sb) -> bool:
+    """True = há alerta de pagamento da Meta (131042) aberto. Erro de leitura = False.
+
+    Sem conseguir ler, a passagem SEGUE (o mesmo lado do guard dos broadcasts,
+    `_has_open_billing_alert`): template recusado por 131042 não é cobrado pela Meta, então
+    o custo de mandar sem saber é uma falha grátis; travar as cadências por um erro de
+    leitura de uma tabela auxiliar pararia a venda sem motivo.
+    """
+    try:
+        res = (
+            sb.table("system_alerts").select("id")
+            .eq("type", ALERTA_PAGAMENTO_META).eq("resolved", False)
+            .limit(1).execute()
+        )
+    except Exception as exc:
+        logger.warning(
+            "[JOAO_PAGAMENTO] não li o alerta de pagamento da Meta (%s) — cadências "
+            "seguem nesta passagem", exc)
+        return False
+    return isinstance(res.data, list) and len(res.data) > 0
+
+
+def adiar_por_pagamento(job: Mapping[str, Any], now: datetime, sb) -> None:
+    """Empurra o toque 1 h (dentro da janela do João). NUNCA cancela; falha é engolida."""
+    alvo = _clamp_janela_joao(now + ADIAMENTO_POR_PAGAMENTO)
+    try:
+        sb.table("follow_up_jobs").update({"fire_at": alvo.isoformat()}).eq(
+            "id", job["id"]).execute()
+    except Exception as exc:
+        logger.error(
+            "[JOAO_PAGAMENTO] falha ao adiar o job %s (%s) — volta no próximo tick",
+            job.get("id"), exc)
+        return
+    logger.info(
+        "[JOAO_PAGAMENTO] Meta recusando por pagamento (131042) — job %s adiado para %s",
+        job.get("id"), alvo.isoformat())
+
+
 # ── Quem respondeu não é rematriculado em seguida (05/12/2026) ───────────────────
 #
 # A matrícula encerrada por resposta é "interrompida" e não segura o cooldown de 90 dias
@@ -2895,6 +2947,9 @@ def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None)
     esgotou_o_dia = False
     # Os ajustes globais, lidos UMA vez por passagem e só quando há cadência ativa.
     ajustes: dict[str, int] | None = None
+    # Trava do pagamento da Meta (131042, H112): lida UMA vez por passagem, só quando
+    # a primeira cadência elegível aparece.
+    pagamento_verificado = False
 
     # Cada FUNIL pergunta só as SUAS PRÓPRIAS cadências — `funil.cadencias` é `()` para
     # "recuperacao", então o laço interno não roda nenhuma vez para ela: zero iteração,
@@ -2946,6 +3001,13 @@ def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None)
                 return criados
             if sb is None:
                 sb = get_supabase()
+            if not pagamento_verificado:
+                pagamento_verificado = True
+                if pagamento_meta_bloqueado(sb):
+                    logger.warning(
+                        "[JOAO_PAGAMENTO] alerta de pagamento da Meta (131042) aberto — "
+                        "nenhuma matrícula nova nesta passagem")
+                    return criados
             if saldo is None:
                 teto_diario = ajustes["teto_diario_disparos"]
                 # COMPROMETIDOS, não ENVIADOS — ver a docstring de
