@@ -146,6 +146,9 @@ CAMPOS_JA_ERA_CLIENTE = ("ja_era_cliente_fonte", "ja_era_cliente_em", "ja_era_cl
 # Atribuicao manual de campanha: o conjunto inteiro vem junto (do duplicado mais antigo que
 # tem campanha_manual_id), so se o sobrevivente nao tem.
 CAMPOS_CAMPANHA_MANUAL = tuple(f"campanha_manual_{c}" for c in ("canal", "id", "nome", "por", "em"))
+# H86 (10/12/2026): segmento e quem o gravou vêm juntos do duplicado mais antigo que tem, só se o
+# sobrevivente não tem segmento. Antes ele ficava só no evento (35 cadastros nas faixas 1 a 3).
+CAMPOS_SEGMENTO = ("segmento", "segmento_fonte", "segmento_por", "segmento_em")
 # Pausas: basta um membro ter (conservador — humano no controle, lead pausado).
 CAMPOS_OR = ("human_control", "on_hold")
 
@@ -406,6 +409,9 @@ def sql_mesclar_grupo(grupo, tabelas, chaves=None, colunas=None):
     sets += [f"{k} = case when coalesce(btrim(s.campanha_manual_id), '') = ''"
              f" and d.campanha_manual_id is not null then d.{k} else s.{k} end"
              for k in CAMPOS_CAMPANHA_MANUAL]
+    sets += [f"{k} = case when coalesce(btrim(s.segmento), '') = ''"
+             f" and coalesce(btrim(d.segmento), '') <> '' then d.{k} else s.{k} end"
+             for k in CAMPOS_SEGMENTO]
     # notas: a do sobrevivente e depois as dos duplicados (por created_at), cada uma com o
     # telefone de origem; `d.notes` ja vem com o separador na frente de cada uma
     sets.append("notes = case when coalesce(btrim(s.notes), '') = ''"
@@ -432,6 +438,8 @@ def sql_mesclar_grupo(grupo, tabelas, chaves=None, colunas=None):
                      + " as rolling_summary_updated_at")
     agregados += [_primeiro(f"x.{k}", "coalesce(btrim(x.campanha_manual_id), '') <> ''")
                   + f" as {k}" for k in CAMPOS_CAMPANHA_MANUAL]
+    agregados += [_primeiro(f"x.{k}", "coalesce(btrim(x.segmento), '') <> ''")
+                  + f" as {k}" for k in CAMPOS_SEGMENTO]
     agregados.append(
         "string_agg(E'\\n\\n--- mesclado de ' || coalesce(x.phone, '') || E' ---\\n'"
         " || x.notes, '' order by x.created_at, x.id)"
