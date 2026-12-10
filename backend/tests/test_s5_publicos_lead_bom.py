@@ -157,7 +157,7 @@ async def test_desmarcado_sai_do_publico(ids):
     store = Store5([], leads=[], ativos={"meta_lead_bom_atacado": {diff.ident_hash(ident): ident}})
     m = FakeMeta()
     await _run(store, m=m)
-    assert m.removes == [(ID_AT, [meta.identidade(row)])]
+    assert (ID_AT, [meta.identidade(row)]) in m.removes
     assert store.removidos and store.removidos[0][0] == "meta_lead_bom_atacado"
 
 
@@ -167,7 +167,7 @@ async def test_reenvio_do_mesmo_lead_nao_remove(ids):
     store = Store5([], leads=[lead("a")], ativos={"meta_lead_bom_atacado": {diff.ident_hash(ident): ident}})
     m = FakeMeta()
     await _run(store, m=m)
-    assert not m.removes
+    assert all(ids == [[lb._hash_teste(t)] for t in lb.TELEFONES_DE_TESTE] for _, ids in m.removes)
 
 
 async def test_dry_run_so_confere_o_publico(ids):
@@ -284,3 +284,64 @@ async def test_so_google_configurado_nao_chama_a_meta_do_lead_bom(gids):
     m = FakeMeta()
     await _run_g(store, m=m)
     assert not m.adds and not m.checks
+
+
+
+# ── Telefone de teste que a Tati subiu ao criar as listas (10/12/2026) ──────
+class MetaComSchema(FakeMeta):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.schemas = []
+
+    def remove_users(self, audience_id, idents, **kw):
+        self.schemas.append((audience_id, kw.get("schema")))
+        return super().remove_users(audience_id, idents, **kw)
+
+
+def test_o_telefone_de_teste_e_o_que_a_tati_subiu():
+    assert lb.TELEFONES_DE_TESTE == ("5534900000000",)
+    from app.conversions.hashing import meta_phone_hash
+    assert lb._hash_teste("5534900000000") == meta_phone_hash("5534900000000")
+
+
+async def test_cada_rodada_tira_o_telefone_de_teste_das_listas_da_meta(ids):
+    """A Meta não deixa criar lista vazia: a Tati subiu 1 telefone inventado. O job não substitui a
+    lista (só acrescenta e tira o que ele mesmo mandou), então tira esse número explicitamente, só
+    pela coluna PHONE (a lista dela tem só essa coluna). Tirar um número que já saiu não faz nada."""
+    store = Store5([], leads=[lead("a")])
+    m = MetaComSchema()
+    await _run(store, m=m)
+    alvo = [lb._hash_teste("5534900000000")]
+    assert (ID_AT, [alvo]) in m.removes and (ID_PL, [alvo]) in m.removes
+    assert (ID_AT, ["PHONE"]) in m.schemas and (ID_PL, ["PHONE"]) in m.schemas
+
+
+async def test_dry_run_nao_tira_o_telefone_de_teste(ids):
+    store = Store5([], leads=[lead("a")])
+    m = FakeMeta()
+    await _run(store, dry_run=True, m=m)
+    assert not m.removes
+
+
+async def test_falha_ao_tirar_o_teste_nao_derruba_o_publico(ids):
+    class Falha(FakeMeta):
+        def remove_users(self, audience_id, idents, **kw):
+            if kw.get("schema") == ["PHONE"]:
+                raise RuntimeError("Meta caiu no teste")
+            return super().remove_users(audience_id, idents, **kw)
+    store = Store5([], leads=[lead("a")])
+    res = await _run(store, m=Falha())
+    assert res["por_publico"]["meta_lead_bom_atacado"]["erro"] is None
+
+
+def test_remove_users_aceita_schema(monkeypatch):
+    monkeypatch.setenv("META_AUDIENCES_ACCESS_TOKEN", "tok")
+    seen = []
+
+    def handler(req):
+        seen.append(req)
+        return httpx.Response(200, json={"num_received": 1, "num_invalid_entries": 0})
+
+    meta.remove_users("AUD1", [["h"]], schema=["PHONE"], transport=httpx.MockTransport(handler))
+    from urllib.parse import parse_qs
+    assert json.loads(parse_qs(seen[0].content.decode())["payload"][0]) == {"schema": ["PHONE"], "data": [["h"]]}
