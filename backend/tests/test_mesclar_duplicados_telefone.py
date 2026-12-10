@@ -833,3 +833,17 @@ def test_backup_e_gravado_atomicamente(tmp_path, monkeypatch):
     # antes de aplicar e depois, com os movidos
     assert trocas == [("backup-20261014-120000.json.tmp", "backup-20261014-120000.json")] * 2
     assert not list((tmp_path / "s").glob("*.tmp"))
+
+
+def test_h86_segmento_vem_inteiro_do_duplicado_quando_o_que_fica_nao_tem():
+    """H86 (achado de 10/12/2026): a fusão não copiava o segmento. Na faixa 3, 19 cadastros que
+    ficaram não tinham segmento e o duplicado tinha (35 nas três faixas). O conjunto (segmento,
+    fonte, quem e quando) vem junto, do duplicado mais antigo que tem; o do que fica sempre vence."""
+    m = _script()
+    copia = _copia(m.sql_mesclar_grupo(_trio(), TABELAS, CHAVES, COLUNAS))
+    for k in ("segmento", "segmento_fonte", "segmento_por", "segmento_em"):
+        assert (f"{k} = case when coalesce(btrim(s.segmento), '') = ''"
+                f" and coalesce(btrim(d.segmento), '') <> '' then d.{k} else s.{k} end") in copia
+        assert (f"(array_agg(x.{k} order by x.created_at, x.id)"
+                " filter (where coalesce(btrim(x.segmento), '') <> ''))[1]"
+                f" as {k}") in copia
