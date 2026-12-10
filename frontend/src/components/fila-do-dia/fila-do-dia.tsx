@@ -25,7 +25,7 @@ const COR_GRUPO: Record<Grupo, string> = {
   proposta: "#0a8f3c",
 };
 
-const ROTULO_ACAO = { responder: "Responder", abrir_conversa: "Abrir conversa", ligar: "Ligar" } as const;
+const ROTULO_ACAO = { responder: "Responder", abrir_conversa: "Abrir conversa", ligar: "Telefone" } as const;
 
 const botaoCheio =
   "inline-flex items-center justify-center bg-[#111111] text-white px-[14px] py-2 rounded-[4px] text-[14px] min-h-[40px] hover:opacity-85 transition-opacity";
@@ -72,8 +72,9 @@ function Item({
         {item.acao === "ligar" ? (
           <>
             {discar ? (
-              <a href={discar} className={botaoCheio} aria-label={`Ligar para ${nome}`}>
-                Ligar&nbsp;<span className="tabular-nums">{telefoneLegivel(item.telefone)}</span>
+              // Pergunta 6, "2 A" (09/12): mostra o telefone, não "Ligar" (o CRM não liga; no celular o link disca).
+              <a href={discar} className={botaoCheio} aria-label={`Telefone de ${nome}: ${telefoneLegivel(item.telefone)}`}>
+                Telefone: <span className="tabular-nums">{telefoneLegivel(item.telefone)}</span>
               </a>
             ) : (
               <span className="text-[13px] text-[#c41c1c]">sem telefone</span>
