@@ -72,10 +72,25 @@ def gravados(monkeypatch):
     return linhas
 
 
+@pytest.fixture(autouse=True)
+def _estado_do_app_intacto():
+    """Guarda e devolve o estado do app em cada teste.
+
+    Era `monkeypatch.setattr(app.state, "redis", ..., raising=False)`: na volta o pytest apaga o
+    atributo e, no CI (FastAPI 0.165/Starlette 1.10 instalados do zero), ele já não existia:
+    `KeyError: 'redis'` no teardown barrou o deploy do backend em 08 e 09/12. Vários testes antigos
+    gravam `app.state.redis` sem limpar, então o estado inicial muda com a ordem da suíte.
+    """
+    antes = dict(app.state._state)
+    yield
+    app.state._state.clear()
+    app.state._state.update(antes)
+
+
 @pytest.fixture
-def redis(monkeypatch):
+def redis():
     fake = FakeRedis()
-    monkeypatch.setattr(app.state, "redis", fake, raising=False)
+    app.state.redis = fake
     return fake
 
 
@@ -282,7 +297,7 @@ def test_ip_e_o_ultimo_do_x_forwarded_for(cliente, gravados):
 
 
 def test_redis_fora_do_ar_nao_derruba_o_cadastro(cliente, gravados, monkeypatch):
-    monkeypatch.setattr(app.state, "redis", RedisQuebrado(), raising=False)
+    app.state.redis = RedisQuebrado()
     r = _post(cliente)
     assert r.status_code == 200
     assert len(gravados) == 1
