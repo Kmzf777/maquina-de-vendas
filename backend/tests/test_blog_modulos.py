@@ -31,4 +31,6 @@ def test_imagem_do_blog_fixa_pyav_compativel_com_o_faster_whisper():
     # keyword argument 'metadata_errors'"); a transcrição do 1º guia real quebrou por isso.
     from pathlib import Path
     reqs = (Path(__file__).parent.parent / "requirements-blog.txt").read_text(encoding="utf-8")
-    assert "av>=11,<15" in reqs
+    # 10/12/2026: av 14.3 e 14.4 não têm pacote pronto para Linux (só o código-fonte) e o build da imagem quebrou no
+    # deploy; a 14.2 tem o pacote cp312 manylinux x86_64.
+    assert "av>=14.1,<14.3" in reqs
