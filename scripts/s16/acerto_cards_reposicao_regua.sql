@@ -1,7 +1,8 @@
 -- scripts/s16/acerto_cards_reposicao_regua.sql
 --
--- S16b — acerto da resposta 14 A do Rafael (09/12/2026): criar o card de Reposição de cada cliente
--- da régua automática que não tem card (atacado com 1 ou 2 pedidos, sem kit, B2B, fora de private
+-- S16b — acerto das respostas 14 A e 5 A do Rafael (09/12/2026): criar o card de Reposição de cada
+-- cliente da régua automática que não tem card e COMPROU NOS ÚLTIMOS 180 DIAS ("5 A": só esses; quem
+-- passou de 180 dias já passou do corte e a régua não o chama) (atacado com 1 ou 2 pedidos, sem kit, B2B, fora de private
 -- label, Praça da Moça, consumo, exportação e Blacklist). Sem card a régua não matricula o cliente.
 -- O card nasce em "João - Reposição Atacado" / "Cliente Ativo", título "Reposição", como o card que
 -- nasce de uma venda. NENHUMA MENSAGEM É ENVIADA: a régua está desligada (e só a S3b liga).
@@ -41,6 +42,7 @@ abertos as (
 select pl.lead_id, pl.n_pedidos, pl.ultimo, l.segmento
 from pl join leads l on l.id = pl.lead_id
 where pl.n_pedidos <= 2
+  and current_date - pl.ultimo <= 180                       -- "5 A": comprou nos últimos 180 dias
   and pl.lead_id not in (select lead_id from pdm)
   and coalesce(l.segmento, '') not in ('private_label', 'consumo', 'exportacao')
   and fn_lead_b2b(pl.lead_id)
