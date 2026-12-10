@@ -103,9 +103,9 @@ def add_users(audience_id: str, rows: list[list], *, schema: list[str] | None = 
     return _enviar("POST", audience_id, schema or SCHEMA, rows, transport=transport)
 
 
-def remove_users(audience_id: str, identidades: list[list], *,
+def remove_users(audience_id: str, identidades: list[list], *, schema: list[str] | None = None,
                  transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
-    return _enviar("DELETE", audience_id, SCHEMA_ID, identidades, transport=transport)
+    return _enviar("DELETE", audience_id, schema or SCHEMA_ID, identidades, transport=transport)
 
 
 def check_audience(audience_id: str, *, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:

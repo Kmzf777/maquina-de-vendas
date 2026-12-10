@@ -36,6 +36,16 @@ PUBLICOS = (
     ("google_lead_bom_pl", "google", "pl", "GOOGLE_AUDIENCE_LEAD_BOM_PL_ID"),
 )
 _SEGMENTO = {"atacado": "atacado", "private_label": "pl"}
+
+# A Meta não deixa criar lista vazia: ao criar "Lead bom – Atacado/PL" (10/12/2026) a Tati subiu um
+# telefone inventado, só na coluna PHONE. O job não substitui a lista (acrescenta e tira só o que ele
+# mesmo mandou), então tira esse número a cada rodada; tirar um número que já saiu não faz nada.
+TELEFONES_DE_TESTE = ("5534900000000",)
+
+
+def _hash_teste(telefone: str) -> str:
+    from app.conversions.hashing import meta_phone_hash
+    return meta_phone_hash(telefone) or ""
 _ERRO_MAX = 1000
 
 
@@ -138,8 +148,15 @@ async def _um_publico(aud: Audience, pessoas: list[Pessoa], dry_run: bool, store
         resp_rem = await asyncio.to_thread(meta_mod.remove_users, aud.audience_id,
                                            [ativos[h]["row"] for h in sorted(saem)])
     await _gravar(store, aud.key, {h: v[:2] for h, v in atuais.items()}, saem)
+    resp_teste: Any = None
+    try:
+        resp_teste = await asyncio.to_thread(meta_mod.remove_users, aud.audience_id,
+                                             [[_hash_teste(t)] for t in TELEFONES_DE_TESTE], schema=["PHONE"])
+    except Exception as exc:  # noqa: BLE001 — não derruba o público
+        logger.warning("audiences: %s: falha ao tirar o telefone de teste: %s", aud.key, exc)
+        resp_teste = {"erro": (str(exc) or type(exc).__name__)[:_ERRO_MAX]}
     return {"linhas_enviadas": len(atuais), "removidos": len(saem),
-            "api_response": {"add": resp_add, "remove": resp_rem}}
+            "api_response": {"add": resp_add, "remove": resp_rem, "remove_teste": resp_teste}}
 
 
 async def sincronizar(*, run_id: str, trigger: str, dry_run: bool, store, meta_mod,
