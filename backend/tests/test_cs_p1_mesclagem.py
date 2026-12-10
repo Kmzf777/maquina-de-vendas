@@ -471,7 +471,13 @@ def test_h86_copia_do_acerto_de_card_repetido_nao_barra_a_fusao():
 def test_h86_respostas_de_pesquisa_acompanham_o_lead_que_fica():
     """pesquisa_respostas (S17, 08/12/2026): FK para leads com ON DELETE CASCADE e sem unicidade
     com lead_id. Achada no ensaio de 09/12 (a ferramenta abortou, como deve). Move."""
-    assert "pesquisa_respostas" in m.SO_MOVER
+    # 10/12/2026: o índice único pesquisa_respostas_aberta_uniq (lead_id, tipo) where status =
+    # 'enviada' colidiria se os dois lados tivessem a mesma pesquisa aberta: vai para COLISAO
+    # (a do duplicado vai ao backup; o sobrevivente vence) e o resto é movido.
+    assert "pesquisa_respostas" not in m.SO_MOVER
+    assert m.COLISAO["pesquisa_respostas"] == ("s.tipo = d.tipo and s.status = 'enviada'"
+                                               " and d.status = 'enviada'")
     sql = m.sql_mesclar_par(DUP, HIAGO, {"pesquisa_respostas"}, "m", {"pesquisa_respostas": ["id"]})
-    assert re.search(r"update public\.pesquisa_respostas x set lead_id = '%s'\s+where x\.lead_id = '%s'" % (HIAGO, DUP), sql)
+    assert "delete from public.pesquisa_respostas" in sql
+    assert re.search(r"update public\.pesquisa_respostas x set lead_id = '%s'" % HIAGO, sql)
 
