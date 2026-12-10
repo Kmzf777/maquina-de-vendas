@@ -1,7 +1,8 @@
 # Só a imagem do serviço `blog` (Dockerfile.blog): o robô do blog. A API e o worker da ValerIA não carregam isto.
 -r requirements.txt
 faster-whisper>=1.0,<2.0
-# PyAV 15+ removeu `metadata_errors`, que o faster-whisper 1.2 usa (quebrou a 1ª transcrição real, 06/12/2026).
-av>=11,<15
+# PyAV 15+ removeu `metadata_errors`, que o faster-whisper 1.2 usa (06/12/2026); 14.3 e 14.4 não têm pacote pronto
+# para Linux e o build quebrou (10/12/2026): fica a 14.2.
+av>=14.1,<14.3
 playwright>=1.48,<2.0
 yt-dlp>=2025.1.1
