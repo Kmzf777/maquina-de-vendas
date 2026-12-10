@@ -225,9 +225,6 @@ SO_MOVER = (
     # mover antes, apagar o duplicado apagaria a resposta. Unicidade (tipo, alvo_id) sem lead_id.
     # `outro_lead_id` e `alvo_id` não têm FK e ficam como estão.
     "pendencias_vendedor",
-    # S17 (08/12/2026): respostas das pesquisas de perda e NPS. FK com ON DELETE CASCADE, sem
-    # unicidade com lead_id.
-    "pesquisa_respostas",
 )
 
 # Com unicidade: a linha do duplicado que colidiria com uma do sobrevivente e APAGADA (o
@@ -243,6 +240,10 @@ COLISAO = {
     "campaign_enrollments": ("s.campaign_id = d.campaign_id"
                              " and s.status in ('active', 'paused')"
                              " and d.status in ('active', 'paused')"),
+    # S17 (08/12/2026): respostas das pesquisas de perda e NPS. FK com ON DELETE CASCADE e índice
+    # único (lead_id, tipo) só para pesquisa "enviada": a aberta do duplicado que repete a do
+    # sobrevivente vai ao backup; o resto é movido.
+    "pesquisa_respostas": "s.tipo = d.tipo and s.status = 'enviada' and d.status = 'enviada'",
     "follow_up_jobs": ("s.job_type = d.job_type and s.sequence is not distinct from d.sequence"
                        " and coalesce(s.metadata->>'deal_id', '')"
                        " = coalesce(d.metadata->>'deal_id', '')"
