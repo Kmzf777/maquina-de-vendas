@@ -2,7 +2,7 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from app.blog import janela, roteador
+from app.blog import central as blog_central, janela
 from app.blog.fluxo import FluxoBlog
 from app.blog.repo import RepoMemoria
 from app.blog.tipos import Proposta, Video
@@ -68,22 +68,21 @@ async def test_botao_fazer_e_avanco_ate_o_esboco():
     await janela.registrar_entrada(redis, AGORA)
     await repo.gravar_videos([Video(id="instagram:a", rede="instagram", id_rede="a", url="https://www.instagram.com/reel/a/", tema="cafe-coado")])
     g = await fluxo.criar_guia(Proposta("cafe-coado", "novo", ["instagram:a"]))
-    await redis.rpush(roteador.FILA, json.dumps({"tipo": "botao", "op": "fazer", "guia": g.id, "texto": None}))
+    await redis.rpush(blog_central.FILA, json.dumps({"tipo": "botao", "op": "fazer", "guia": g.id, "texto": None}))
     await robo.volta()
     assert (await fluxo.guia(g.id)).estado == "esboco"
     assert p.enviados[-1][0] == "botoes" and "Esboço para aprovar" in p.enviados[-1][2]
-    assert await roteador.aguardando(redis) == {"tipo": "ajuste", "guia": g.id}
+    assert await blog_central.esperando_marcado(redis) == {"tipo": "ajuste", "guia": g.id}
 
 
-async def test_texto_de_ajuste_e_ok_do_pulso():
+async def test_texto_de_ajuste_limpa_o_esperando():
     robo, repo, fluxo, redis, p = montar()
     await janela.registrar_entrada(redis, AGORA)
     gid = await ate_revisao(repo, fluxo)
-    await robo.tratar({"tipo": "ajuste", "guia": gid, "texto": "👍"})
-    assert (await fluxo.guia(gid)).estado == "revisao"  # 👍 é resposta ao pulso
-    assert await roteador.aguardando(redis) == {"tipo": "ajuste", "guia": gid}
+    await blog_central.marcar_esperando(redis, "ajuste", gid)
     await robo.tratar({"tipo": "ajuste", "guia": gid, "texto": "troque o título"})
     assert (await fluxo.guia(gid)).estado == "redigindo"
+    assert await blog_central.esperando_marcado(redis) is None
 
 
 async def test_agendar_pede_data_e_agenda():
@@ -91,7 +90,7 @@ async def test_agendar_pede_data_e_agenda():
     await janela.registrar_entrada(redis, AGORA)
     gid = await ate_revisao(repo, fluxo)
     await robo.tratar({"tipo": "botao", "op": "agendar", "guia": gid})
-    assert await roteador.aguardando(redis) == {"tipo": "data", "guia": gid}
+    assert await blog_central.esperando_marcado(redis) == {"tipo": "data", "guia": gid}
     await robo.tratar({"tipo": "data", "guia": gid, "texto": "amanhã cedo"})
     assert "Não entendi a data" in p.enviados[-1][2]
     await robo.tratar({"tipo": "data", "guia": gid, "texto": "10/12 09:00"})
@@ -105,4 +104,28 @@ async def test_publicar_recusado_explica_e_continua_esperando_ajuste():
     fluxo.shopify.corpo_loja = "<p>[VERIFICAR]</p>"
     await robo.tratar({"tipo": "botao", "op": "publicar", "guia": gid})
     assert "⚠️" in p.enviados[-1][2] and "VERIFICAR" in p.enviados[-1][2]
-    assert await roteador.aguardando(redis) == {"tipo": "ajuste", "guia": gid}
+    assert await blog_central.esperando_marcado(redis) == {"tipo": "ajuste", "guia": gid}
+
+
+async def test_pausado_nao_coleta_nem_avanca_mas_trata_cliques():
+    robo, repo, fluxo, redis, p = montar()
+    await janela.registrar_entrada(redis, AGORA)
+    await repo.gravar_videos([Video(id="instagram:a", rede="instagram", id_rede="a", url="https://www.instagram.com/reel/a/", tema="cafe-coado")])
+    g = await fluxo.criar_guia(Proposta("cafe-coado", "novo", ["instagram:a"]))
+    await redis.set(blog_central.CHAVE_PAUSADO, "1")
+    await redis.rpush(blog_central.FILA, json.dumps({"tipo": "botao", "op": "fazer", "guia": g.id, "texto": None}))
+    await robo.volta()
+    assert (await fluxo.guia(g.id)).estado == "transcrevendo"  # aceitou o clique, mas não avançou
+    assert await redis.get(robo_selecao_chave()) is None  # não fez a coleta do dia
+
+
+def robo_selecao_chave():
+    from app.blog.worker import CHAVE_SELECAO
+    return CHAVE_SELECAO
+
+
+async def test_volta_do_blog_nao_manda_pulso():
+    robo, repo, fluxo, redis, p = montar()
+    await janela.registrar_entrada(redis, AGORA - timedelta(hours=21))
+    await robo.volta()
+    assert all(janela.TEXTO_PULSO not in str(e) for e in p.enviados)
