@@ -2866,8 +2866,10 @@ def _varrer_cadencia_joao(
 #
 # Todo disparo automático do João passa por aqui:
 #
-#   1. ABERTURA (resposta ao repasse): conta no consumo do dia, mas NUNCA é segurada —
-#      é ela que sustenta o "o João te chama em alguns minutos" da Valéria (E23).
+#   1. ABERTURA (resposta ao repasse): NÃO conta no consumo do dia e NUNCA é segurada —
+#      é ela que sustenta o "o João te chama em alguns minutos" da Valéria (E23). Até
+#      11/12/2026 ela contava; H113, palavras do Rafael: "abertura de repasse nao conta
+#      como follow-up". O teto é só das cadências.
 #   2. MATRÍCULA das cadências: só entra o que cabe no saldo do dia, nesta ordem —
 #      pós-kit, proposta, em conversa, novo, reposição (`ORDEM_DA_FILA`). O card que
 #      não coube continua parado na etapa e é varrido de novo amanhã.
@@ -2891,14 +2893,17 @@ def saldo_do_dia(ajustes: Mapping[str, Any], consumidos: int) -> int:
 def job_consome_o_teto(job: Mapping[str, Any]) -> bool:
     """Este job é um DISPARO (template) que conta no consumo do dia? PURA.
 
-    Conta: todo toque `joao_*` e a abertura nova. Não conta: o job de mover (não manda
-    mensagem) e o resgate antigo do repasse (nunca contou; é o comportamento de hoje).
+    Conta: todo toque `joao_*`. Não conta: o job de mover (não manda mensagem) e
+    nenhum `handoff_rescue` — nem o resgate antigo (nunca contou) nem a abertura nova
+    (saiu do teto em 11/12/2026, H113: "abertura de repasse nao conta como follow-up").
+    Como `disparos_de_hoje` e `disparos_comprometidos` filtram por aqui, a abertura sai
+    das duas contagens.
     """
     metadata = _job_metadata(job)
     if metadata.get("acao") == "mover_etapa":
         return False
     if job.get("job_type") == "handoff_rescue":
-        return metadata.get("abertura") == ABERTURA_NOVA
+        return False
     return True
 
 
