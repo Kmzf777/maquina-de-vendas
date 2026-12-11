@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.blog import janela, roteador
+from app.blog import janela
 from app.blog.tipos import Briefing, Guia, Rascunho
 from app.blog.whatsapp import botao_id, ler_botao, msg_esboco, msg_proposta, msg_revisao
 from app.webhook.parser import IncomingMessage
@@ -57,53 +57,10 @@ def test_proposta_esboco_e_revisao():
 
 # ── desvio (2A): do número do Rafael, só o que é do blog ──
 
-def msg(texto=None, tipo="text", payload=None, de=ADMIN):
-    return IncomingMessage(from_number=de, remote_jid=de, message_id="wamid.x", timestamp="1", type=tipo, text=texto,
-                           metadata={"payload": payload, "title": "x"} if payload else None)
-
-
 @pytest.fixture
 def ligado(monkeypatch):
     monkeypatch.setenv("BLOG_ATIVO", "true")
     monkeypatch.setenv("BLOG_ADMIN_PHONE", ADMIN)
-
-
-async def eventos(redis):
-    return [json.loads(x) for x in await redis.lrange(roteador.FILA, 0, -1)]
-
-
-async def test_botao_do_blog_vai_para_a_fila(fake_redis, ligado):
-    assert await roteador.capturar(fake_redis, msg("Publicar", "button", botao_id("publicar", G.id)))
-    assert await eventos(fake_redis) == [{"tipo": "botao", "op": "publicar", "guia": G.id, "texto": None}]
-
-
-async def test_texto_depois_da_previa_vira_ajuste_uma_vez(fake_redis, ligado):
-    await roteador.aguardar(fake_redis, "ajuste", G.id)
-    assert await roteador.capturar(fake_redis, msg("troque o título"))
-    assert await eventos(fake_redis) == [{"tipo": "ajuste", "op": None, "guia": G.id, "texto": "troque o título"}]
-    # O próximo texto, sem prévia pendente, segue para a ValerIA.
-    assert not await roteador.capturar(fake_redis, msg("quero comprar café"))
-
-
-async def test_resposta_ao_pulso_e_capturada(fake_redis, ligado):
-    await roteador.aguardar(fake_redis, "pulso", None)
-    assert await roteador.capturar(fake_redis, msg("👍"))
-    assert (await eventos(fake_redis))[0]["tipo"] == "pulso"
-
-
-async def test_outro_numero_e_desligado_nao_capturam(fake_redis, ligado, monkeypatch):
-    await roteador.aguardar(fake_redis, "ajuste", G.id)
-    assert not await roteador.capturar(fake_redis, msg("oi", de="5534999990000"))
-    assert not await roteador.capturar(fake_redis, msg("x", "button", botao_id("publicar", G.id), de="5534999990000"))
-    monkeypatch.setenv("BLOG_ATIVO", "false")
-    assert not await roteador.capturar(fake_redis, msg("x", "button", botao_id("publicar", G.id)))
-
-
-async def test_qualquer_mensagem_do_rafael_renova_a_janela(fake_redis, ligado):
-    assert not await janela.aberta(fake_redis, AGORA)
-    await roteador.capturar(fake_redis, msg("oi, Valéria"))  # vai para a ValerIA, mas abre a janela
-    assert await janela.aberta(fake_redis, datetime.now(timezone.utc) + timedelta(hours=23))
-    assert not await janela.aberta(fake_redis, datetime.now(timezone.utc) + timedelta(hours=24, minutes=1))
 
 
 # ── janela de 24 h ──
@@ -149,7 +106,7 @@ async def test_pulso_so_quando_a_janela_esta_perto_de_fechar(fake_redis):
     assert await m.pulso_se_preciso() is False
     await janela.registrar_entrada(fake_redis, AGORA - timedelta(hours=21))
     assert await m.pulso_se_preciso() is True
-    assert p.enviados[-1][0] == "texto" and await roteador.aguardando(fake_redis) == {"tipo": "pulso", "guia": None}
+    assert p.enviados[-1][0] == "texto" and await janela.pulso_pendente(fake_redis)
     assert await m.pulso_se_preciso() is False  # um pulso por janela
 
 
@@ -180,12 +137,14 @@ def test_webhook_desvia_o_botao_do_blog_antes_do_lead(fake_redis, ligado):
 
 # ── 1º teste real (06/12/2026): mensagens sem o nome do post confundiram, e a resposta ao modelo foi para a ValerIA ──
 
-async def test_resposta_ao_modelo_da_janela_vai_para_o_robo(fake_redis, ligado):
+async def test_resposta_ao_modelo_da_janela_so_renova(fake_redis, ligado, monkeypatch):
+    from app.central import roteador
+    monkeypatch.setenv("CENTRAL_ATIVO", "true")
     p = Provider()
     m = janela.Mensageiro(fake_redis, p, ADMIN, "modelo_util", agora=lambda: AGORA)
     await m.texto("prévia guardada")  # janela fechada: sai o modelo
-    assert await roteador.aguardando(fake_redis) == {"tipo": "pulso", "guia": None}
-    assert await roteador.capturar(fake_redis, msg("👍"))  # a resposta não vai para a ValerIA
+    assert await janela.pulso_pendente(fake_redis)
+    assert await roteador.capturar(fake_redis, IncomingMessage(from_number=ADMIN, remote_jid=ADMIN, message_id="w", timestamp="1", type="text", text="👍"))
 
 
 def test_toda_mensagem_diz_qual_post():

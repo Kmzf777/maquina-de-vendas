@@ -4,7 +4,7 @@ import importlib
 import pytest
 
 MODULOS = ["agente", "avaliacao", "coleta", "em_alta", "fluxo", "fontes", "janela", "navegador", "previa", "receitas",
-           "regras", "repo", "roteador", "selecao", "shopify", "temas", "tipos", "transcricao", "whatsapp", "worker"]
+           "regras", "repo", "central", "selecao", "shopify", "temas", "tipos", "transcricao", "whatsapp", "worker"]
 
 
 @pytest.mark.parametrize("nome", MODULOS)
