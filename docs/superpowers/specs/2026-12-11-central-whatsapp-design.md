@@ -133,6 +133,14 @@ Ferramentas da própria central: `agentes_ligados`, `custo_do_mes`.
 
 **Deploy:** cada passo de produção com o ok do Rafael (variáveis, push para `master`, subir `canastra_central`).
 
+## Ajustes feitos no plano (11/12/2026)
+- Custo por agente pelo prefixo do `item` em `blog_custos` (`central_gemini`, `central_audio`), sem coluna nova.
+- Histórico da central: últimas 40 mensagens, sem prazo de validade.
+- Sem `agentes_ligados`: a lista vai no contexto de toda chamada. `refazer_esboco` virou `blog_ajustar`.
+- A central é um agente do registro (`app/central/agente.py`), com `central_custo_do_mes` e os botões `central:`.
+- Com `CENTRAL_ATIVO` desligada, os botões dos agentes continuam funcionando e o texto vai para a ValerIA.
+- Sem "aviso não urgente" na v1 (nenhum aviso do blog pode esperar); entra quando um agente precisar.
+
 ## Fora deste desenho: agente de repost de stories (próximo)
 
 Requisitos já combinados, para o desenho dele:

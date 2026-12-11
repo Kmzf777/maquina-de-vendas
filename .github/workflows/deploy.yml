@@ -178,5 +178,6 @@ jobs:
             sg docker -c "docker stack deploy -c backend/docker-compose.yml canastra"
             sg docker -c "docker service update --force canastra_api"
             sg docker -c "docker service update --force canastra_worker"
+            sg docker -c "docker service update --force canastra_central"
             sg docker -c "docker service update --force canastra_blog"
             echo "Backend deployed successfully"

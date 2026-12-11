@@ -55,6 +55,10 @@ ser o começo da descrição do YouTube), a postagem fica a até 7 dias e a dura
   da rede com mais views. Guia antigo que listou os dois irmãos também passa a mostrar um só.
 
 ### WhatsApp
+**Desde 11/12/2026 o blog fala pela central** (`docs/central-whatsapp.md`): o desvio do número do Rafael, a janela de
+24 h, o pulso e as mensagens guardadas são dela. O texto livre do Rafael passa pela central, que usa as ferramentas do
+blog (`app/blog/central.py`); os botões `blog:` continuam indo direto para o robô.
+
 - **Desvio (2A)**, em `app/webhook/meta_router.py`, depois do Dev Router e antes de virar lead: do `BLOG_ADMIN_PHONE`,
   vão para o robô só o clique num botão `blog:*` e o texto que ele está esperando (ajuste depois de uma prévia, a data
   do agendamento, a resposta ao pulso). Uma vez só; o próximo texto segue para a ValerIA. O resto segue como sempre.
