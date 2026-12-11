@@ -15,7 +15,7 @@ from app.leads.service import get_or_create_lead, normalize_phone, reset_lead, p
 from app.channels.service import get_channel_by_provider_config
 from app.dev_router.service import get_dev_route, is_dev_number
 from app.dev_router.forwarder import forward_to_dev
-from app.blog.roteador import capturar as capturar_blog
+from app.central.roteador import capturar as capturar_central
 from app.db.supabase import get_supabase, run_with_retry
 from app.meta_audit import log_inbound
 from app.leads.google_message_asset import registrar_retorno, stamp_google_message_asset
@@ -669,10 +669,10 @@ async def receive_meta_webhook(request: Request, background_tasks: BackgroundTas
         logger.info(f"Meta message from {msg.from_number}: type={msg.type}")
         msg.channel_id = channel["id"]
 
-        # Robô do blog (app/blog/roteador.py): do número do Rafael, o clique num botão `blog:*` e o texto que o
-        # robô está esperando vão para a fila do blog e NÃO viram lead nem turno da ValerIA. Todo o resto segue.
-        if await capturar_blog(redis, msg):
-            logger.info("[BLOG] mensagem %s desviada para o robô do blog", msg.message_id)
+        # Central do Rafael (app/central/roteador.py): do número dele, o botão de um agente vai para a fila do agente e,
+        # com CENTRAL_ATIVO=true, todo o resto vai para a central. Nada disso vira lead nem turno da ValerIA.
+        if await capturar_central(redis, msg):
+            logger.info("[CENTRAL] mensagem %s desviada para a central", msg.message_id)
             continue
 
         # Register lead immediately — guarantees CRM entry before buffer flushes.
