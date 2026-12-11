@@ -6,7 +6,8 @@ posteriormente removemos o teto, configurável no CRM". O teto e a fila já exis
 
 - a chave `teto_diario_ligado` (remover o teto sem perder o número);
 - a ORDEM documentada de quem entra primeiro quando o teto aperta;
-- a abertura nova conta no consumo do dia, mas nunca é segurada;
+- a abertura nova nunca é segurada e, desde 11/12/2026 (H113, palavras do Rafael: "abertura
+  de repasse nao conta como follow-up"), também não conta no consumo do dia;
 - N9: card em "Em atenção" há 30 dias vira Perdido — só os que a régua NOVA moveu.
 """
 from datetime import datetime, timedelta, timezone
@@ -54,8 +55,9 @@ def test_ordem_da_fila_quando_o_teto_aperta():
     assert sorted((f.codigo, c.codigo) for f, c in pares) == sorted(todos)
 
 
-def test_abertura_nova_conta_no_consumo_do_dia():
-    assert svc.job_consome_o_teto({"job_type": "handoff_rescue", "metadata": {"abertura": "nova"}})
+def test_abertura_nova_nao_conta_no_consumo_do_dia():
+    """H113 (11/12/2026): "abertura de repasse nao conta como follow-up"."""
+    assert not svc.job_consome_o_teto({"job_type": "handoff_rescue", "metadata": {"abertura": "nova"}})
     assert not svc.job_consome_o_teto({"job_type": "handoff_rescue", "metadata": {}})
     assert svc.job_consome_o_teto({"job_type": "joao_novo", "metadata": {"template_name": "x"}})
     assert not svc.job_consome_o_teto({"job_type": "joao_novo", "metadata": {"acao": "mover_etapa"}})

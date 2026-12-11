@@ -696,7 +696,7 @@ function AjustesDoMotor({ ajustes: iniciais }: { ajustes: JoaoAjustes }) {
             <>Todo disparo automático passa pela fila: o que não cabe no teto de hoje espera amanhã. </>
           )}
           Quando o teto aperta, entram nesta ordem: {ORDEM_DA_FILA}. A abertura do repasse
-          conta no teto, mas nunca é segurada.
+          não conta no teto e nunca é segurada.
         </p>
       )}
 

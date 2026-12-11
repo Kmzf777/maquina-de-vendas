@@ -1521,6 +1521,13 @@ describe("DefinitionStrip — fila com teto e chaves da cadência nova (S3b)", (
     expect(naTela()).toContain("pós-kit, proposta, em conversa, novo, reposição");
   });
 
+  it("a abertura do repasse não conta no teto e nunca é segurada (H113)", async () => {
+    // H113 (11/12/2026), palavras do Rafael: "abertura de repasse nao conta como follow-up".
+    await abrirComAjustesNovos();
+    expect(naTela()).toContain("A abertura do repasse não conta no teto e nunca é segurada.");
+    expect(naTela()).not.toContain("conta no teto, mas nunca é segurada");
+  });
+
   it("backend antigo (só as duas chaves): a caixa segue como era, sem interruptor", async () => {
     await abrirJoao();
     expect(screen.queryByLabelText(TETO_LIGADO)).toBeNull();
