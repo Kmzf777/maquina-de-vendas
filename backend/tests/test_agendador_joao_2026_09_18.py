@@ -2259,8 +2259,9 @@ def test_a_contagem_pergunta_so_pelos_job_types_do_joao():
     abertura_nova["metadata"] = {"abertura": S.ABERTURA_NOVA}
     com_repasse = _FakeSupabase(rows={"follow_up_jobs": [
         _job_disparado(hora_utc=NOW, lead="toque"), resgate_antigo, abertura_nova]})
-    assert S.disparos_de_hoje(com_repasse, now=NOW) == 2, \
-        "conta o toque e a abertura nova; o resgate antigo NUNCA contou"
+    assert S.disparos_de_hoje(com_repasse, now=NOW) == 1, \
+        "conta só o toque: a abertura nova saiu do teto em 11/12/2026 (H113, 'abertura " \
+        "de repasse nao conta como follow-up'); o resgate antigo NUNCA contou"
 
 
 def test_a_contagem_e_UMA_consulta_so():
@@ -2552,6 +2553,16 @@ def test_o_move_nao_gasta_orcamento_de_matricula_tambem():
         _job_agendado(fire_at=NOW, lead="a"),
         _job_agendado(fire_at=NOW, lead="b", acao="mover_etapa"),
     ]})
+    assert S.disparos_comprometidos(fake, now=NOW) == 1
+
+
+def test_abertura_nova_agendada_para_hoje_nao_gasta_orcamento_de_matricula():
+    """H113 (11/12/2026): "abertura de repasse nao conta como follow-up". A abertura nova
+    já agendada para hoje não tira vaga das cadências; o toque agendado continua contando."""
+    abertura = _job_agendado("handoff_rescue", fire_at=NOW, lead="abertura")
+    abertura["metadata"] = {"abertura": S.ABERTURA_NOVA}
+    fake = _FakeSupabase(rows={"follow_up_jobs": [
+        _job_agendado(fire_at=NOW, lead="toque"), abertura]})
     assert S.disparos_comprometidos(fake, now=NOW) == 1
 
 
