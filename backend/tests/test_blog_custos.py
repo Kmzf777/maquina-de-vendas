@@ -59,3 +59,31 @@ def test_revisao_mostra_o_custo_do_post():
              admin_url="https://a", artigo_url="https://b")
     corpo, _ = msg_revisao(g, custo="Custo deste post: R$ 0,75")
     assert "Custo deste post: R$ 0,75" in corpo
+
+
+# ── central (11/12/2026): o custo da central fica na mesma tabela, com item central_* ──
+
+async def test_item_da_central_e_filtro_por_mes():
+    from datetime import datetime, timezone
+    from app.blog.custos import Medidor
+    from app.blog.repo import RepoMemoria
+    repo = RepoMemoria()
+    m = Medidor(repo, agora=lambda: datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc))
+    await m.tokens(None, "gemini-3.8-flash", 1_000_000, 0)
+    await m.tokens(None, "gemini-3.8-flash", 1_000_000, 0, item="central_gemini")
+    assert round((await m.resumo_mes("2026-12"))["usd"], 2) == 1.50
+    assert round((await m.resumo_mes("2026-12", central=True))["usd"], 2) == 0.75
+    assert round((await m.resumo_mes("2026-12", central=False))["usd"], 2) == 0.75
+
+
+def test_preco_do_modelo_de_transcricao():
+    from datetime import datetime, timezone
+    from app.blog.custos import custo_tokens
+    assert custo_tokens("gemini-2.5-flash-lite", 1_000_000, 0, datetime(2026, 12, 11, tzinfo=timezone.utc)) is not None
+
+
+async def test_cotacao_cai_na_referencia_sem_cambio(monkeypatch):
+    import app.blog.custos as custos
+    monkeypatch.setenv("BLOG_COTACAO_REFERENCIA", "5.5")
+    monkeypatch.setattr("app.fx.service.get_usd_brl", lambda: (_ for _ in ()).throw(RuntimeError("sem rede")))
+    assert await custos.cotacao() == 5.5
