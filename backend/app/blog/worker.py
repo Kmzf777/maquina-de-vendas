@@ -2,7 +2,7 @@
 
 A cada volta (20 s):
 1. consome a fila `blog:eventos` (cliques e textos do Rafael desviados pelo webhook);
-2. com a janela de 24 h aberta, despeja as mensagens guardadas e, perto de fechar, manda o pulso;
+2. (a janela de 24 h, o pulso e as mensagens guardadas agora são da central: app/central/worker.py);
 3. uma vez por dia, a partir das 7h (Brasília): coleta das três redes, avaliação dos vídeos novos (afiliado,
    produto e promoção não viram guia; desde 10/12/2026 o Gemini assiste cada vídeo), seleção → um post por vídeo de
    curiosidade (vídeo novo na hora, acervo um por dia) e uma proposta de guia por tema com 3+ vídeos; uma vez por semana, um "em alta" do mundo do
@@ -10,6 +10,7 @@ A cada volta (20 s):
 4. avança UM guia em etapa automática (transcrição, pesquisa, esboço, redação) e manda o resultado no WhatsApp;
 5. agendados cuja hora chegou viram publicados.
 Liga com BLOG_ATIVO=true. Nada é publicado sem o clique do Rafael.
+Pausado (app/blog/central.py): não coleta, não propõe e não avança; cliques e agendados continuam.
 """
 from __future__ import annotations
 
@@ -22,10 +23,11 @@ from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
 
-from app.blog import janela, roteador
+from app.blog import central as blog_central
+from app.central import config as central_config, janela
 from app.blog.avaliacao import LOTE as LOTE_AVALIACAO, aplicar_avaliacoes, aplicar_leitura, herdar_avaliacao, para_assistir, para_avaliar
 from app.blog.coleta import coletar_videos
-from app.blog.custos import Medidor, texto_custo_guia, texto_resumo_mes
+from app.blog.custos import Medidor, cotacao, texto_custo_guia, texto_resumo_mes
 from app.blog.em_alta import filtrar_em_alta, precisa_em_alta
 from app.blog.receitas import escolher_receita, precisa_receita
 from app.blog.fluxo import FluxoBlog
@@ -41,7 +43,6 @@ BRT = timezone(timedelta(hours=-3))
 VOLTA_S = 20
 CHAVE_SELECAO = "blog:selecao:ultima"
 ASSISTIR_POR_DIA = 60  # o acervo inteiro (43 vídeos em 10/12/2026) cabe num dia; o resto fica para o seguinte
-ACKS = {"ok", "sim", "blz", "beleza", "👍", "👌", "✅", "certo", "s"}
 
 
 def ler_data(texto: str, agora: datetime) -> datetime | None:
@@ -74,7 +75,7 @@ class Robo:
     async def _mostrar(self, g: Guia) -> None:
         if g.estado == "esboco" and g.briefing:
             await self.m.botoes(*msg_esboco(g))
-            await roteador.aguardar(self.redis, "ajuste", g.id)
+            await blog_central.marcar_esperando(self.redis, "ajuste", g.id)
         elif g.estado == "revisao" and g.rascunho:
             if self.navegador:
                 try:
@@ -86,16 +87,12 @@ class Robo:
                 except Exception:  # noqa: BLE001 — sem foto, o link do admin basta
                     logger.exception("[BLOG] foto da prévia falhou")
             await self.m.botoes(*msg_revisao(g, custo=await self._texto_custo(g.id)))
-            await roteador.aguardar(self.redis, "ajuste", g.id)
+            await blog_central.marcar_esperando(self.redis, "ajuste", g.id)
         elif g.estado == "erro":
             await self.m.botoes(*msg_erro(g))
 
     async def _cotacao(self) -> float:
-        try:
-            from app.fx.service import get_usd_brl
-            return (await get_usd_brl()).rate
-        except Exception:  # noqa: BLE001 — sem câmbio do dia, um valor de referência
-            return float(os.environ.get("BLOG_COTACAO_REFERENCIA") or 5.5)
+        return await cotacao()
 
     async def _texto_custo(self, guia_id: str) -> str | None:
         if not self.medidor:
@@ -115,7 +112,7 @@ class Robo:
             return
         await self.redis.set(chave, "1")
         publicados = sum(1 for g in await self.repo.guias() if g.estado == "publicado" and (g.publicado_em or "")[:7] == anterior)
-        await self.m.texto(texto_resumo_mes(anterior, await self.medidor.resumo_mes(anterior), publicados, await self._cotacao()))
+        await self.m.texto(texto_resumo_mes(anterior, await self.medidor.resumo_mes(anterior, central=False), publicados, await self._cotacao()))
 
     # ── eventos do Rafael ──
 
@@ -125,27 +122,27 @@ class Robo:
         if tipo == "pulso":
             return
         if tipo == "ajuste":
-            if (texto or "").strip().lower() in ACKS:  # era resposta ao pulso, não pedido de ajuste
-                await roteador.aguardar(self.redis, "ajuste", gid)
-                return
+            await blog_central.limpar_esperando(self.redis)
             r = await f.ajustar(gid, texto or "")
             await self.m.texto(("↪️ " if r.ok else "⚠️ ") + r.texto)
             return
         if tipo == "data":
             quando = ler_data(texto or "", self._agora())
             if not quando:
-                await roteador.aguardar(self.redis, "data", gid)
+                await blog_central.marcar_esperando(self.redis, "data", gid)
                 await self.m.texto("Não entendi a data. Escreva assim: 10/12 09:00 (horário de Brasília).")
                 return
             r = await f.agendar(gid, quando)
+            if r.ok:
+                await blog_central.limpar_esperando(self.redis)
             await self.m.texto(("📅 " if r.ok else "⚠️ ") + r.texto)
             if not r.ok:
-                await roteador.aguardar(self.redis, "ajuste", gid)
+                await blog_central.marcar_esperando(self.redis, "ajuste", gid)
             return
         if tipo != "botao":
             return
         if op == "agendar":
-            await roteador.aguardar(self.redis, "data", gid)
+            await blog_central.marcar_esperando(self.redis, "data", gid)
             await self.m.texto("Quando publico? Escreva o dia e a hora, por exemplo: 10/12 09:00 (horário de Brasília).")
             return
         acoes = {"fazer": f.aceitar, "esboco": f.aprovar_esboco, "publicar": f.publicar, "descartar": f.descartar, "denovo": f.tentar_de_novo}
@@ -161,12 +158,12 @@ class Robo:
             else:
                 await self.m.texto(("✅ " if r.ok else "⚠️ ") + r.texto + (f" ({nome_do_post(g)})" if g else ""))
             if not r.ok and op == "publicar":
-                await roteador.aguardar(self.redis, "ajuste", gid)
+                await blog_central.marcar_esperando(self.redis, "ajuste", gid)
 
     async def consumir_eventos(self) -> int:
         n = 0
         while True:
-            bruto = await self.redis.lpop(roteador.FILA)
+            bruto = await self.redis.lpop(blog_central.FILA)
             if not bruto:
                 return n
             n += 1
@@ -261,17 +258,16 @@ class Robo:
 
     async def volta(self) -> None:
         await self.consumir_eventos()
-        await self.m.despejar_pendentes()
-        await self.m.pulso_se_preciso()
-        await self.selecao_diaria()
         await self.resumo_de_custos()
-        andando = next((g for g in await self.repo.guias() if g.estado in AUTOMATICOS), None)
-        if andando:
-            g = await self.fluxo.avancar(andando.id)
-            if g.estado not in AUTOMATICOS:
-                if self.transcritor:
-                    self.transcritor.soltar()
-                await self._mostrar(g)
+        if not await blog_central.pausado(self.redis):
+            await self.selecao_diaria()
+            andando = next((g for g in await self.repo.guias() if g.estado in AUTOMATICOS), None)
+            if andando:
+                g = await self.fluxo.avancar(andando.id)
+                if g.estado not in AUTOMATICOS:
+                    if self.transcritor:
+                        self.transcritor.soltar()
+                    await self._mostrar(g)
         for gid in await self.fluxo.verificar_agendados():
             g = await self.fluxo.guia(gid)
             await self.m.texto(f"📣 Publicado como agendado: {g.artigo_url if g else gid}")
@@ -294,9 +290,9 @@ def montar(redis) -> Robo:
     if not canal:
         raise RuntimeError("nenhum canal ativo do WhatsApp para o robô do blog")
     provider = get_provider(canal)
-    admin = roteador.admin()
+    admin = central_config.admin()
     if not admin:
-        raise RuntimeError("defina BLOG_ATIVO=true e BLOG_ADMIN_PHONE")
+        raise RuntimeError("defina CENTRAL_ADMIN_PHONE (ou BLOG_ADMIN_PHONE)")
     repo = RepoSupabase(get_supabase())
     ig = Instagram(e("META_IG_TOKEN"), e("META_IG_USER_ID")) if e("META_IG_TOKEN") and e("META_IG_USER_ID") else None
     yt = YouTube(client_id=e("YOUTUBE_CLIENT_ID"), client_secret=e("YOUTUBE_CLIENT_SECRET"), refresh_token=e("YOUTUBE_REFRESH_TOKEN"),
@@ -314,9 +310,12 @@ def montar(redis) -> Robo:
     autor = e("BLOG_AUTOR") or "Rafael"
     fluxo = FluxoBlog(repo=repo, shopify=shopify, youtube=yt if yt.pode_editar else None, redator=agente, transcritor=transcritor,
                       pesquisador=agente, loja=e("SHOPIFY_LOJA") or "", dominio=e("BLOG_DOMINIO") or "cafecanastra.com", autor=autor)
-    m = janela.Mensageiro(redis, provider, admin, e("BLOG_TEMPLATE_JANELA"), medidor=agente.medidor,
-                          parametros=[x.strip() for x in (e("BLOG_TEMPLATE_PARAMETROS") or "").split(",") if x.strip()])
-    faltando = [n for n, ok in [("Shopify", shopify), ("Instagram", ig), ("YouTube com OAuth", yt.pode_editar), ("modelo de mensagem", e("BLOG_TEMPLATE_JANELA"))] if not ok]
+    template = e("CENTRAL_TEMPLATE_JANELA") or e("BLOG_TEMPLATE_JANELA")
+    parametros = e("CENTRAL_TEMPLATE_PARAMETROS") or e("BLOG_TEMPLATE_PARAMETROS") or ""
+    m = janela.Prefixado(janela.Mensageiro(redis, provider, admin, template, medidor=agente.medidor,
+                                           parametros=[x.strip() for x in parametros.split(",") if x.strip()]),
+                         blog_central.AGENTE.rotulo)
+    faltando = [n for n, ok in [("Shopify", shopify), ("Instagram", ig), ("YouTube com OAuth", yt.pode_editar), ("modelo de mensagem", template)] if not ok]
     if faltando:
         logger.warning("[BLOG] subiu sem: %s", ", ".join(faltando))
     return Robo(redis=redis, fluxo=fluxo, mensageiro=m, repo=repo, fontes=fontes, navegador=navegador, transcritor=transcritor,
