@@ -17,7 +17,7 @@ from typing import Callable
 # (modelo, vale a partir de) -> (US$ por 1M de entrada, US$ por 1M de saída)
 PRECOS: dict[str, list[tuple[date, float, float]]] = {
     "gemini-3.8-flash": [(date(2026, 1, 1), 0.75, 3.75), (date(2027, 1, 1), 1.50, 7.50)],
-    # Transcrição de áudio da central (settings.transcription_model). Preço de ENTRADA DE ÁUDIO, lido em 11/12/2026.
+    # Transcrição de áudio da central (settings.transcription_model). Preço de ENTRADA DE ÁUDIO (0,30) e saída (0,40), conferido em 11/12/2026 no blog do Google e em ai.google.dev/pricing.
     "gemini-2.5-flash-lite": [(date(2026, 1, 1), 0.30, 0.40)],
 }
 BUSCAS_GRATIS_MES = 5000
