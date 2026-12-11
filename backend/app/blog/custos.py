@@ -17,6 +17,8 @@ from typing import Callable
 # (modelo, vale a partir de) -> (US$ por 1M de entrada, US$ por 1M de saída)
 PRECOS: dict[str, list[tuple[date, float, float]]] = {
     "gemini-3.8-flash": [(date(2026, 1, 1), 0.75, 3.75), (date(2027, 1, 1), 1.50, 7.50)],
+    # Transcrição de áudio da central (settings.transcription_model). Preço de ENTRADA DE ÁUDIO, lido em 11/12/2026.
+    "gemini-2.5-flash-lite": [(date(2026, 1, 1), 0.30, 0.40)],
 }
 BUSCAS_GRATIS_MES = 5000
 BUSCA_USD_POR_1000 = 14.0
@@ -66,9 +68,9 @@ class Medidor:
             "usd": round(float(usd), 6), "brl": round(float(brl), 4),
         })
 
-    async def tokens(self, guia_id: str | None, modelo: str, entrada: int, saida: int) -> None:
+    async def tokens(self, guia_id: str | None, modelo: str, entrada: int, saida: int, item: str = "gemini") -> None:
         usd = custo_tokens(modelo, entrada, saida, self._agora())
-        await self._gravar(guia_id, "gemini", entrada=entrada, saida=saida, usd=usd or 0.0, modelo=modelo)
+        await self._gravar(guia_id, item, entrada=entrada, saida=saida, usd=usd or 0.0, modelo=modelo)
 
     async def buscas(self, guia_id: str | None, n: int) -> None:
         mes = self._agora().strftime("%Y-%m")
@@ -93,8 +95,12 @@ class Medidor:
     async def resumo_guia(self, guia_id: str) -> dict:
         return self._somar([c for c in await self.repo.custos() if c["guia_id"] == guia_id])
 
-    async def resumo_mes(self, ano_mes: str) -> dict:
-        return self._somar([c for c in await self.repo.custos() if c["quando"][:7] == ano_mes])
+    async def resumo_mes(self, ano_mes: str, *, central: bool | None = None) -> dict:
+        """central=None: tudo; True: só a central (item central_*); False: tudo menos a central."""
+        linhas = [c for c in await self.repo.custos() if c["quando"][:7] == ano_mes]
+        if central is not None:
+            linhas = [c for c in linhas if str(c["item"]).startswith("central_") == central]
+        return self._somar(linhas)
 
 
 def texto_custo_guia(r: dict, cotacao: float) -> str:
@@ -112,3 +118,12 @@ def texto_resumo_mes(ano_mes: str, r: dict, publicados: int, cotacao: float) -> 
             f"• WhatsApp: {r['mensagens']} mensagens na janela (grátis até 1.000/mês) e {r['templates']} modelos de utilidade ({_brl(r['brl_extra'])})\n"
             f"• {publicados} posts publicados{medio}\n"
             f"Câmbio usado: {_brl(cotacao)} por dólar. VPS e Shopify são custo fixo e ficam fora.")
+
+
+async def cotacao() -> float:
+    """Dólar do dia; sem câmbio, o valor de referência (BLOG_COTACAO_REFERENCIA, padrão 5,5)."""
+    try:
+        from app.fx.service import get_usd_brl
+        return (await get_usd_brl()).rate
+    except Exception:  # noqa: BLE001
+        return float(os.environ.get("BLOG_COTACAO_REFERENCIA") or 5.5)
