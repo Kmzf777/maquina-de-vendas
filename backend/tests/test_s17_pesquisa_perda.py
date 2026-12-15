@@ -138,8 +138,9 @@ def test_ninguem_importa_o_modulo_ainda():
         p.relative_to(app).as_posix() for p in app.rglob("*.py")
         if p.name != "pesquisa_perda.py" and "pesquisa_perda" in p.read_text(encoding="utf-8")
     )
-    # 15/12 (H116): o gatilho de envio também usa a árvore (nome do template).
-    assert quem == ["pesquisas/envio.py", "pesquisas/gravacao.py"]
+    # 15/12 (H116): o gatilho de envio usa a árvore (nome do template) e o agendador cita o
+    # tipo de job "pesquisa_perda" (despacho e isenção de ai_disabled).
+    assert quem == ["follow_up/scheduler.py", "pesquisas/envio.py", "pesquisas/gravacao.py"]
 
 
 @pytest.mark.parametrize("frase,quando", [
