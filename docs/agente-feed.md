@@ -1,10 +1,10 @@
-# Agente de feed do Instagram (fatias 1, 2 e 3)
+# Agente de feed do Instagram (fatias 1, 2 e 3, e o estúdio na VPS)
 
 Desenho: `central-claude/docs/agente-feed-especificacao.md` (seções 9, 10, 11 e 16.1).
 Contrato com o estúdio do PC: `central-claude/docs/agente-feed-contrato-api.md`.
 
 ## Como funciona
-- O estúdio (PC do Rafael) desenha o post e envia por `POST /api/agente-feed/posts` (multipart: `meta` em JSON +
+- O estúdio (na VPS desde 15/12/2026, seção "Estúdio na VPS"; antes no PC do Rafael) desenha o post e envia por `POST /api/agente-feed/posts` (multipart: `meta` em JSON +
   `prancha.png` e, por lâmina, `NN.png` para a prévia e `NN.jpg` para o Instagram). Sem o `.jpg` de uma lâmina o envio
   é recusado. As imagens vão para o bucket `feed` do Supabase; o post entra em `feed_posts`.
 - O robô (`app/feed/worker.py`, dentro do serviço `blog`) manda no WhatsApp a prancha, a capa e a legenda com
@@ -89,6 +89,106 @@ Fatia 3, com `FEED_PUBLICAR=true`:
 9. Em outro post, clicar Agendar e responder uma hora de hoje que já passou: recusa e pede a data de novo. Responder
    uma hora daqui a 10 minutos: confirma o agendamento; na hora marcada o post sai sozinho, com o PC desligado, e o link chega.
 10. "Como está o feed?": o publicado não aparece mais; o agendado aparece com a data.
+
+## Estúdio na VPS (serviço `estudio`)
+Decisão do Rafael (15/12/2026): o estúdio que desenha os posts roda 24 h na VPS, num contêiner próprio, e não mais no
+PC. Código em `backend/app/feed/estudio/`, imagem em `backend/Dockerfile.estudio`, serviço `estudio` no
+`backend/docker-compose.yml`. É o porte para Python do estúdio de `central-claude/src/agentes/feed/`.
+
+### Como funciona
+- O laço (`servico.py`) lê `feed_trabalhos` direto pelo repositório do feed, sem HTTP, e pega **um trabalho por vez,
+  do mais antigo**. Marca `em_andamento` (o Rafael recebe "o estúdio começou...") e abre uma sessão do Claude Code.
+- A sessão (`sessao.py`) é um `claude -p --output-format stream-json --verbose` com `cwd=/workspace` e o pedido
+  (`pedido.py`) pelo stdin. Ela lê `/workspace/instagram/feed/ESTUDIO.md`, escreve o HTML das lâminas em
+  `instagram/feed/posts/<id>/` e termina com `python instagram/feed/estudio.py enviar <pasta> --trabalho <id>`, que
+  renderiza no Chromium do contêiner e manda a prévia para `POST /api/agente-feed/posts` (a API, pela rede interna).
+  É esse envio que fecha o trabalho como `feito`; o laço só confere se ele aconteceu.
+- **Permissões da sessão:** `--permission-mode dontAsk --permission-prompts none` (nada pergunta; o que não está
+  liberado é negado). Liberado: `Read`, `Glob`, `Grep`, `TodoWrite`, `WebSearch`, `WebFetch`, `Edit` e `Write` só em
+  `instagram/feed/posts/**`, e `Bash` só para `python instagram/feed/estudio.py`. Sem
+  `--dangerously-skip-permissions`, sem navegador (`--no-chrome`) e sem MCP (`--strict-mcp-config`).
+- **Ambiente da sessão:** só `FEED_API_URL`, `FEED_API_TOKEN`, `CHROME_BIN`, `HOME`, `PATH`, `CLAUDE_CONFIG_DIR` e
+  locale. O contêiner sobe com o `.env` inteiro do backend, mas nenhum segredo dele (Supabase, Meta, Gemini, Redis)
+  chega ao processo do Claude.
+- **Tetos:** 20 minutos e 400 chamadas de ferramenta por trabalho. Estourou, a árvore de processos da sessão é morta.
+- **Quando dá errado:** sessão que falha, estoura um teto ou termina sem enviar vira trabalho `erro`, e o Rafael recebe
+  o motivo (a linha `ERRO:` que a sessão escreveu, quando há). Um post em ajuste volta para `revisao` com a prévia
+  anterior valendo. Uma falha não trava a fila. Trabalho `em_andamento` de um estúdio que caiu no meio (órfão) vira
+  `erro` quando ele volta. Todo deploy do backend reinicia o contêiner: o trabalho que estiver no meio vira `erro`
+  com "o estúdio foi desligado no meio deste pedido" e precisa ser pedido de novo.
+- **Login do Claude vencido ou ausente:** o estúdio **pausa a fila** em vez de queimar um trabalho por tentativa. O
+  trabalho volta para `pendente`, o Rafael recebe **uma vez** "o estúdio está sem login do Claude na VPS" e o laço
+  tenta de novo, calado, a cada 5 minutos. Quando uma sessão funciona, ele avisa "o estúdio voltou a funcionar" e a
+  fila anda. A pausa fica na chave Redis `feed:estudio:pausa` (um reinício não repete o aviso). O mesmo vale se o
+  `claude` não abrir no contêiner, se faltar o manual em `/workspace` ou se a cota de uso do Claude acabar, cada um
+  com o seu aviso.
+- O token do backend nunca vai para o log nem para mensagem.
+
+### Variáveis (no `.env` do backend)
+| Variável | O que é |
+|---|---|
+| `FEED_ESTUDIO_ATIVO=true` | liga o estúdio. Sem ela o contêiner fica parado (não reinicia em laço) |
+| `AGENTE_FEED_TOKEN` | o mesmo das rotas; o estúdio repassa à sessão como `FEED_API_TOKEN` |
+| `FEED_API_URL` | **não vai no `.env`**: o compose define `http://canastra_api:8000` (rede interna do stack) |
+| `FEED_ESTUDIO_MODELO` | opcional, o `--model` da sessão |
+| `FEED_ESTUDIO_TETO_MIN` | opcional, teto de tempo por trabalho (padrão 20) |
+| `FEED_ESTUDIO_TETO_VOLTAS` | opcional, teto de chamadas de ferramenta por trabalho (padrão 400) |
+| `FEED_ESTUDIO_INTERVALO_S` | opcional, espera entre consultas à fila vazia (padrão 30) |
+
+### O que precisa existir na VPS, em `/srv/estudio-feed/`
+- `workspace/` (montada em `/workspace`): cópia parcial do Canastra-Content-Creator, com
+  `instagram/feed/ESTUDIO.md`, `instagram/feed/estudio.py`, `instagram/feed/posts/`,
+  `instagram/carrossel/padroes-de-design/`, `saida-teste/catalogo-estudio/` e `produtos/FICHA-MESTRE.md`.
+  Os posts que o estúdio cria ficam só aqui, em `workspace/instagram/feed/posts/`.
+- `claude/` (montada em `/root/.claude`): o login do Claude Code (`.credentials.json`).
+
+O deploy cria as duas pastas vazias se não existirem. Sem o `ESTUDIO.md` ou o `estudio.py` na pasta do conteúdo, o
+estúdio pausa a fila e avisa (não queima trabalho); mesmo assim, copie o conteúdo **antes** de ligar.
+
+### Login do Claude dentro do contêiner (quem faz é o Rafael)
+Na VPS:
+```
+docker exec -it $(docker ps -q -f name=canastra_estudio) claude auth login
+```
+O comando mostra um link: abra no navegador, entre na conta do Claude, autorize e cole o código de volta no
+terminal. Para conferir: `docker exec $(docker ps -q -f name=canastra_estudio) claude auth status`. O login fica em
+`/srv/estudio-feed/claude/` e sobrevive aos deploys. Quando vencer, o estúdio avisa no WhatsApp e basta repetir o
+comando; a fila retoma sozinha em até 5 minutos.
+
+### Ver o log
+```
+docker service logs -f --since 1h canastra_estudio
+```
+Uma linha por evento, com o prefixo `[ESTUDIO]`: `subiu`, `trabalho-inicio`, `sessao-fim` (segundos, chamadas, custo),
+`trabalho-feito`, `trabalho-erro`, `orfao-erro`, `pausado`, `retomado`, `backend-erro`, `parando`, `parado`.
+
+### O que o estúdio na VPS NÃO faz
+- **Não tem Chrome logado.** Não gera imagem no ChatGPT e não abre post que exige login (um carrossel do Instagram
+  mandado como referência, por exemplo). Nesses casos a sessão para e o Rafael recebe a linha `ERRO:` com o motivo.
+- Pesquisa e referência só por `WebSearch` e `WebFetch`. Só usa as imagens que já estão em `/workspace`.
+- Não publica nada: só envia a prévia. Publicar continua sendo o clique do Rafael.
+- Não atualiza o `/workspace` sozinho: foto nova, mudança no `ESTUDIO.md` ou no `estudio.py` precisa ser copiada para a VPS.
+- O `ESTUDIO.md` ainda fala em Claude in Chrome (seções 7 e 10). O pedido que abre a sessão avisa que na VPS isso não
+  existe, mas vale ajustar o manual para os dois lugares dizerem a mesma coisa.
+
+### Deploy
+`.github/workflows/deploy.yml` constrói `canastra-estudio:latest` e atualiza `canastra_estudio` **depois** de a API, o
+worker, a central e o blog já estarem atualizados, com teto de 6 minutos no build. Build que falha ou demora só deixa
+o estúdio na imagem anterior; o resto do deploy não depende dele. Na primeira vez, antes de a imagem existir, o
+serviço sobe com a imagem da API como reserva (sem o `claude`: se estiver ligado, ele pausa e avisa).
+
+### Ordem para ligar (cada passo de produção com o ok do Rafael)
+1. Copiar o conteúdo para `/srv/estudio-feed/workspace/` (lista acima).
+2. Construir a imagem à mão na primeira vez, na VPS, para ver o build passar sem pressa:
+   `cd /srv/Maquinadevendascanastra && docker build -f backend/Dockerfile.estudio -t canastra-estudio:latest ./backend`.
+   Conferir: `docker run --rm canastra-estudio:latest sh -c 'claude --version && $CHROME_BIN --no-sandbox --version && python -c "import PIL"'`.
+3. Push para `master` com `FEED_ESTUDIO_ATIVO` ausente: o serviço `canastra_estudio` sobe parado.
+4. Rafael faz o login (comando acima).
+5. Desligar o estúdio do PC (`FEED_ESTUDIO_ATIVO` fora do `.env` da central-claude). **Dois estúdios ao mesmo tempo
+   brigam pela fila**: cada um trata o trabalho do outro como órfão.
+6. Pôr `FEED_ESTUDIO_ATIVO=true` no `.env` do backend e `docker service update --force canastra_estudio`. No log
+   aparece `[ESTUDIO] subiu`.
+7. Pedir um post pelo WhatsApp e acompanhar: "o estúdio começou...", depois a prévia.
 
 ## Limites conhecidos
 - O robô roda na mesma volta do blog. Enquanto o blog transcreve ou redige um guia, a prévia, os avisos do estúdio e
