@@ -175,9 +175,20 @@ jobs:
             sg docker -c "docker build -t canastra-api:latest ./backend"
             # Robô do blog: imagem própria (Chromium + Whisper). Construída antes do stack deploy, que só usa imagem pronta.
             sg docker -c "docker build -f backend/Dockerfile.blog -t canastra-blog:latest ./backend"
+            # Estúdio do feed: NADA dele pode parar este deploy (API, worker, central e blog são produção).
+            # Cada linha do estúdio é uma linha só e termina sempre com código 0: o `script_stop` confere o código
+            # linha a linha. Antes do stack deploy só o que é instantâneo: as pastas dos volumes (sem elas o Swarm
+            # rejeita a tarefa) e uma imagem com o nome certo (na primeira vez, a da API serve de reserva).
+            mkdir -p /srv/estudio-feed/workspace /srv/estudio-feed/claude || echo "AVISO: não criei /srv/estudio-feed (o estúdio não sobe sem as pastas)"
+            sg docker -c "docker image inspect canastra-estudio:latest" > /dev/null 2>&1 || sg docker -c "docker tag canastra-api:latest canastra-estudio:latest" || echo "AVISO: sem imagem do estúdio"
             sg docker -c "docker stack deploy -c backend/docker-compose.yml canastra"
             sg docker -c "docker service update --force canastra_api"
             sg docker -c "docker service update --force canastra_worker"
             sg docker -c "docker service update --force canastra_central"
             sg docker -c "docker service update --force canastra_blog"
             echo "Backend deployed successfully"
+            # Estúdio do feed, por último: a imagem dele (Node + Claude Code + Chromium) é construída DEPOIS de a API, o
+            # worker, a central e o blog já estarem atualizados, com teto de 6 minutos. Build que falha ou estoura o
+            # tempo só deixa o estúdio na imagem anterior. O update é `--detach`: não espera o serviço convergir.
+            if sg docker -c "timeout 360 docker build -f backend/Dockerfile.estudio -t canastra-estudio:latest ./backend"; then echo "Estudio: imagem construida"; else echo "AVISO: o build do estudio falhou ou passou de 6 min; o estudio segue na imagem anterior"; fi
+            sg docker -c "docker service update --force --detach canastra_estudio" || echo "AVISO: nao atualizei o servico canastra_estudio"

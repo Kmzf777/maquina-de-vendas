@@ -1,0 +1,56 @@
+# Imagem do serviço `estudio` (o estúdio do agente de feed: app/feed/estudio/worker.py). Separada das outras para a
+# API, o worker e o blog não carregarem Node nem o Claude Code. Limite de memória no docker-compose (1,5 GB).
+#
+# O que tem dentro: o backend (o laço lê a fila pelo repositório do feed), o Claude Code CLI (a sessão que desenha o
+# post), o Chromium do Playwright e o Pillow (o `estudio.py` do /workspace renderiza as lâminas com eles).
+# O que NÃO tem: ffmpeg, Whisper, yt-dlp (isso é do blog).
+#
+# Roda como root: o login do Claude fica em /root/.claude (volume) e o `estudio.py` abre o Chromium sem sandbox
+# quando CHROME_BIN está definido. A sessão não ganha poder com isso: ela roda em `dontAsk`, com as ferramentas
+# contadas em app/feed/estudio/sessao.py.
+FROM node:22-slim AS node
+
+FROM python:3.12-slim
+
+# tini: o laço é o PID 1 e mata sessões (claude, python, Chromium); sem um init de verdade os netos viram zumbis.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tini \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node LTS copiado da imagem oficial (o binário e o npm), sem repositório apt de terceiros.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && node --version \
+    && npm install -g @anthropic-ai/claude-code \
+    && npm cache clean --force \
+    && claude --version
+
+WORKDIR /app
+
+# As dependências do backend, mais o Playwright (só para instalar o Chromium e as bibliotecas dele) e o Pillow.
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt "playwright>=1.48,<2.0" "pillow>=10" \
+    && PLAYWRIGHT_BROWSERS_PATH=/ms-playwright python -m playwright install --with-deps chromium
+
+# CHROME_BIN: o caminho do Chromium muda a cada versão do Playwright (/ms-playwright/chromium-<n>/chrome-linux*/chrome).
+# Em vez de fixar, o build acha o binário e escreve um atalho de caminho fixo. Se não achar, ou se ele não abrir, o
+# build falha aqui (e o deploy segue sem o estúdio: ver .github/workflows/deploy.yml).
+RUN achado="$(find /ms-playwright -type f -name chrome | sort | head -n 1)" \
+    && test -n "$achado" \
+    && printf '#!/bin/sh\nexec "%s" "$@"\n' "$achado" > /usr/local/bin/chromium-estudio \
+    && chmod +x /usr/local/bin/chromium-estudio \
+    && /usr/local/bin/chromium-estudio --no-sandbox --version
+
+# CLAUDE_CONFIG_DIR: o CLI guarda o login e o estado dele dentro do volume /root/.claude, e não em /root/.claude.json,
+# que se perderia a cada deploy.
+ENV CHROME_BIN=/usr/local/bin/chromium-estudio \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    CLAUDE_CONFIG_DIR=/root/.claude \
+    DISABLE_AUTOUPDATER=1 \
+    LANG=C.UTF-8
+
+COPY . .
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["python", "-m", "app.feed.estudio.worker"]

@@ -78,6 +78,36 @@ services:
           memory: 1536M
           cpus: "1.5"
 
+  # Estúdio do agente de feed (app/feed/estudio/worker.py): Claude Code CLI + Chromium numa imagem própria, com teto
+  # de memória e de CPU. Fica parado enquanto FEED_ESTUDIO_ATIVO não for "true" no .env.
+  # /srv/estudio-feed/workspace: a cópia do Canastra-Content-Creator que a sessão lê e onde grava os posts.
+  # /srv/estudio-feed/claude: o login do Claude Code (feito uma vez, à mão; ver docs/agente-feed.md).
+  estudio:
+    build:
+      context: .
+      dockerfile: Dockerfile.estudio
+    image: canastra-estudio:latest
+    command: python -m app.feed.estudio.worker
+    env_file: .env
+    environment:
+      # O `estudio.py enviar` da sessão manda a prévia direto para a API, pela rede interna do stack `canastra`.
+      FEED_API_URL: http://canastra_api:8000
+    depends_on:
+      - redis
+    restart: unless-stopped
+    # Tempo para encerrar a sessão em curso e fechar o trabalho com aviso antes de o Swarm matar o contêiner.
+    stop_grace_period: 30s
+    volumes:
+      - /srv/estudio-feed/workspace:/workspace
+      - /srv/estudio-feed/claude:/root/.claude
+    networks:
+      - canastrainteligencia
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+          cpus: "1.0"
+
   redis:
     image: redis:7-alpine
     command: redis-server /etc/redis/redis.conf
