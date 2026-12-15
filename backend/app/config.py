@@ -66,6 +66,8 @@ if PYDANTIC_V2:
         # Token do agente de pedidos (bot do Discord, /api/agente-pedidos). Sem ele
         # as rotas do agente respondem 503. Env AGENTE_PEDIDOS_TOKEN.
         agente_pedidos_token: Optional[str] = None
+        # Token do estúdio de feed (PC do Rafael, /api/agente-feed). Sem ele as rotas respondem 503. Env AGENTE_FEED_TOKEN.
+        agente_feed_token: Optional[str] = None
 
         model_config = {
             "extra": "allow",
@@ -116,6 +118,8 @@ else:
         # Token do agente de pedidos (bot do Discord, /api/agente-pedidos). Sem ele
         # as rotas do agente respondem 503. Env AGENTE_PEDIDOS_TOKEN.
         agente_pedidos_token: Optional[str] = None
+        # Token do estúdio de feed (PC do Rafael, /api/agente-feed). Sem ele as rotas respondem 503. Env AGENTE_FEED_TOKEN.
+        agente_feed_token: Optional[str] = None
 
         class Config:
             env_file = ".env"

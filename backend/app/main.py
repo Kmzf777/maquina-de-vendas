@@ -188,6 +188,8 @@ app.include_router(fx_router)
 app.include_router(bling_webhook_router)
 app.include_router(bling_router)
 app.include_router(agente_pedidos_router)
+from app.feed.router import router as agente_feed_router  # noqa: E402
+app.include_router(agente_feed_router)
 app.include_router(quotes_router)
 app.include_router(valeria_flow_router)
 app.include_router(representantes_router)

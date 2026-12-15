@@ -327,11 +327,25 @@ async def principal() -> None:
     redis = aioredis.from_url(settings.redis_url, decode_responses=True)
     robo = montar(redis)
     logger.info("[BLOG] robô do blog no ar")
+    # O agente de feed mora neste serviço (a VPS não tem memória para mais um): app/feed/worker.py.
+    from app.feed import worker as feed_worker
+    feed = None
+    if feed_worker.ativo():
+        try:
+            feed = feed_worker.montar(redis)
+            logger.info("[FEED] agente de feed no ar")
+        except Exception:  # noqa: BLE001 — o feed nunca derruba o blog
+            logger.exception("[FEED] não subiu")
     while True:
         try:
             await robo.volta()
         except Exception:  # noqa: BLE001 — o relógio nunca morre
             logger.exception("[BLOG] volta falhou")
+        if feed:
+            try:
+                await feed.volta()
+            except Exception:  # noqa: BLE001
+                logger.exception("[FEED] volta falhou")
         await asyncio.sleep(VOLTA_S)
 
 

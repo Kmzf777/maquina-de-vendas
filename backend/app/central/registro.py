@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 TIPOS = ("consulta", "reversivel", "sem_volta")
-MODULOS = ["app.central.agente", "app.blog.central"]
+MODULOS = ["app.central.agente", "app.blog.central", "app.feed.central"]
 
 
 @dataclass
