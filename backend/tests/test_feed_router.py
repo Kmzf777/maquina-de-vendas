@@ -31,7 +31,7 @@ COMPLETO = ("prancha.png", "01.png", "01.jpg")
 
 
 def _eventos(c):
-    return [json.loads(x) for x in c.app.state.redis.get("feed:eventos", [])]
+    return [json.loads(x) for x in dict.get(c.app.state.redis, "feed:eventos", [])]
 
 
 def _enviar(c, meta=META, nomes=COMPLETO):
