@@ -5,7 +5,7 @@ Id do botão: `feed:<op>:<post>`; o roteador da central desvia esses cliques ant
 """
 from __future__ import annotations
 
-from app.feed.tipos import Post
+from app.feed.tipos import Post, Trabalho
 
 PREFIXO = "feed:"
 OPS = ("publicar", "agendar", "descartar")
@@ -29,6 +29,48 @@ def ler_botao(payload: str | None) -> tuple[str, str] | None:
 def nome_do_post(p: Post) -> str:
     """Toda mensagem diz de qual post fala (lição do blog, 06/12/2026)."""
     return f"o post “{p.titulo}”"
+
+
+def resumo(texto: str, limite: int = 140) -> str:
+    """O pedido numa linha só, cortado: cabe numa mensagem que cita o que o Rafael pediu."""
+    t = " ".join((texto or "").split())
+    return t if len(t) <= limite else t[: limite - 1] + "…"
+
+
+def msg_estudio_comecou(t: Trabalho, p: Post | None) -> str:
+    if t.tipo == "criar" or not p:
+        return f"🛠️ O estúdio começou a desenhar o post novo que você pediu: “{resumo(t.texto)}”. A prévia chega aqui quando ficar pronta."
+    return f"🛠️ O estúdio começou a ajustar {nome_do_post(p)}: “{resumo(t.texto)}”. A nova prévia chega aqui quando ficar pronta."
+
+
+def msg_estudio_erro(t: Trabalho, p: Post | None, motivo: str) -> str:
+    if t.tipo == "criar" or not p:
+        return f"❌ O estúdio não conseguiu desenhar o post novo que você pediu (“{resumo(t.texto)}”). Motivo: {resumo(motivo, 400)}"
+    return (f"❌ O estúdio não conseguiu ajustar {nome_do_post(p)} (“{resumo(t.texto)}”). Motivo: {resumo(motivo, 400)} "
+            "A prévia anterior continua valendo.")
+
+
+def bloqueio_de_publicacao(p: Post) -> list[str]:
+    """Os portões antes de publicar: por que este post NÃO pode ir ao Instagram agora (lista vazia = pode)."""
+    motivos = []
+    reprovadas = [str(x) for x in p.laudo.get("reprovadas") or []]
+    if reprovadas:
+        motivos.append(f"a conferência reprovou a lâmina {', '.join(reprovadas)}")
+    try:
+        verificar = int(p.laudo.get("verificar") or 0)
+    except (TypeError, ValueError):
+        verificar = 1
+    if verificar > 0:
+        motivos.append(f"o laudo aponta {verificar} {'trecho' if verificar == 1 else 'trechos'} [VERIFICAR] sem fonte")
+    if not p.legenda.strip():
+        motivos.append("a legenda está vazia")
+    elif "[verificar]" in p.legenda.lower():
+        motivos.append("a legenda ainda tem [VERIFICAR]")
+    if not p.laminas or len(p.laminas_jpg) != len(p.laminas):
+        motivos.append("faltam os arquivos JPEG das lâminas (reenvie o post pelo estúdio)")
+    elif len(p.laminas) > 10:
+        motivos.append(f"o Instagram aceita até 10 lâminas e este post tem {len(p.laminas)}")
+    return motivos
 
 
 def _laudo(p: Post) -> str:

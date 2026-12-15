@@ -4,9 +4,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields
 
 # recebido: o estúdio enviou e a prévia ainda não saiu; revisao: prévia no WhatsApp esperando o Rafael;
-# ajuste: ele pediu mudança e o estúdio ainda não devolveu; aprovado/agendado: decisão registrada (fatia 1 não publica).
-ESTADOS = ("recebido", "revisao", "ajuste", "aprovado", "agendado", "descartado", "erro")
-FINAIS = ("aprovado", "descartado")
+# ajuste: ele pediu mudança e o estúdio ainda não devolveu; aprovado: decisão registrada com a publicação desligada;
+# agendado: sai sozinho na hora marcada (com FEED_PUBLICAR=true); publicando: o pedido está na Meta, e quem está
+# aqui nunca é publicado de novo; publicado: no ar, com o link.
+ESTADOS = ("recebido", "revisao", "ajuste", "aprovado", "agendado", "publicando", "publicado", "descartado", "erro")
+FINAIS = ("aprovado", "descartado", "publicado")
 ACEITA_REENVIO = ("recebido", "revisao", "ajuste", "erro")
 
 
@@ -18,12 +20,16 @@ class Post:
     linha: str = "consumo"          # consumo | empresas
     estado: str = "recebido"
     legenda: str = ""
-    laminas: list[str] = field(default_factory=list)   # caminhos no armazenamento, na ordem
+    laminas: list[str] = field(default_factory=list)   # caminhos no armazenamento, na ordem (PNG, a prévia)
+    laminas_jpg: list[str] = field(default_factory=list)   # os JPEGs que vão para o Instagram, na mesma ordem
     prancha: str = ""
     capa: str = ""
     laudo: dict = field(default_factory=dict)
     versao: int = 1
     agendado_para: str | None = None
+    permalink: str | None = None    # link do post no Instagram, depois de publicado
+    publicado_em: str | None = None
+    midia_id: str | None = None     # id da mídia no Instagram
     erro: str | None = None
     criado_em: str = ""
     atualizado_em: str = ""
@@ -40,12 +46,13 @@ class Post:
 @dataclass
 class Trabalho:
     id: str
-    post: str
-    tipo: str                       # ajuste
-    texto: str
-    estado: str = "pendente"        # pendente | feito
+    post: str | None                # id do post no ajuste; None no pedido de post novo
+    tipo: str                       # ajuste | criar
+    texto: str                      # o ajuste pedido, ou o pedido inteiro do post novo (pode trazer link)
+    estado: str = "pendente"        # pendente -> em_andamento -> feito | erro
     criado_em: str = ""
     feito_em: str | None = None
+    erro: str | None = None         # o motivo, quando o estúdio não conseguiu
 
     def para_dict(self) -> dict:
         return asdict(self)

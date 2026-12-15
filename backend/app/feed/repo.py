@@ -1,5 +1,5 @@
 """Onde o agente de feed guarda posts, trabalhos e lâminas: tabelas `feed_posts` e `feed_trabalhos` e o bucket
-`feed` do Supabase da ValerIA (migração supabase/migrations/20261215_feed_agente.sql). `RepoMemoria` é só para teste."""
+`feed` do Supabase da ValerIA (migrações supabase/migrations/20261215_feed_agente.sql e 20261216_feed_agente_fatia2.sql). `RepoMemoria` é só para teste."""
 from __future__ import annotations
 
 import asyncio
@@ -8,6 +8,11 @@ import copy
 from app.feed.tipos import Post, Trabalho
 
 BUCKET = "feed"
+TIPOS = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
+
+
+def tipo_do_arquivo(caminho: str) -> str:
+    return TIPOS.get(caminho.rsplit(".", 1)[-1].lower(), "application/octet-stream")
 
 
 class RepoMemoria:
@@ -61,7 +66,7 @@ class RepoSupabase:
         await self._rodar(lambda: self.sb.table("feed_trabalhos").upsert(linha).execute())
 
     async def guardar_arquivo(self, caminho: str, dados: bytes) -> None:
-        opcoes = {"content-type": "image/png", "upsert": "true"}
+        opcoes = {"content-type": tipo_do_arquivo(caminho), "upsert": "true"}
         await self._rodar(lambda: self.sb.storage.from_(BUCKET).upload(caminho, dados, opcoes))
 
     async def baixar(self, caminho: str) -> bytes:

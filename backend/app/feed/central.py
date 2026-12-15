@@ -1,21 +1,27 @@
 """O agente de feed ligado à central do WhatsApp (15/12/2026): fila, o que ele espera do Rafael e ferramentas.
 
-Fatia 1: publicar e agendar só registram a decisão; nada vai ao Instagram.
+Publicar e agendar só vão ao Instagram com FEED_PUBLICAR=true (app/feed/worker.py e app/feed/instagram.py);
+desligado, só registram a decisão. Pedido de post novo (feed_criar) vira trabalho `criar` para o estúdio no PC.
 """
 from __future__ import annotations
 
 import json
 import os
+import uuid
+from datetime import datetime, timedelta, timezone
 
 from app.central.registro import Agente, Ferramenta
-from app.feed.tipos import FINAIS
-from app.feed.whatsapp import botao_id, ler_botao, nome_do_post
+from app.feed.tipos import FINAIS, Trabalho
+from app.feed.whatsapp import botao_id, ler_botao, nome_do_post, resumo
 
 FILA = "feed:eventos"
 CHAVE_ESPERANDO = "feed:esperando"
 TTL_ESPERANDO = 7 * 86400
+BRT = timezone(timedelta(hours=-3))
 ESTADO = {"recebido": "prévia saindo", "revisao": "prévia esperando seu ok", "ajuste": "ajuste pedido, o estúdio está refazendo",
-          "aprovado": "aprovado", "agendado": "agendado", "descartado": "descartado", "erro": "parado com erro"}
+          "aprovado": "aprovado", "agendado": "agendado", "publicando": "publicando agora no Instagram", "publicado": "publicado",
+          "descartado": "descartado", "erro": "parado com erro"}
+ABERTOS = ("pendente", "em_andamento")   # trabalhos que o estúdio ainda tem a fazer
 POST = {"type": "string", "description": "id do post, como aparece nas listas (ex.: endereco-a1)"}
 
 
@@ -25,8 +31,16 @@ def _repo():
     return RepoSupabase(get_supabase())
 
 
+def _agora() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def _texto(x):
     return x.decode() if isinstance(x, bytes) else x
+
+
+def publicacao_ligada() -> bool:
+    return (os.environ.get("FEED_PUBLICAR") or "").strip().lower() == "true"
 
 
 async def marcar_esperando(redis, tipo: str, post: str | None) -> None:
@@ -51,26 +65,80 @@ async def _nome(post_id: str) -> str:
     return f"{nome_do_post(p)} (id {p.id})" if p else f"o post {post_id}"
 
 
+def quando(iso: str | None) -> str:
+    """"18/12 às 19:00", no horário de Brasília."""
+    try:
+        return datetime.fromisoformat(iso).astimezone(BRT).strftime("%d/%m às %H:%M")
+    except (TypeError, ValueError):
+        return "data não lida"
+
+
+def ha_quanto(iso: str, agora: datetime) -> str:
+    try:
+        minutos = max(int((agora - datetime.fromisoformat(iso)).total_seconds() // 60), 0)
+    except (TypeError, ValueError):
+        return "há pouco"
+    if minutos < 1:
+        return "agora há pouco"
+    if minutos < 60:
+        return f"há {minutos} min"
+    if minutos < 48 * 60:
+        return f"há {minutos // 60} h"
+    return f"há {minutos // 1440} dias"
+
+
 def _linha(p) -> str:
-    return f"• {p.titulo}: {ESTADO.get(p.estado, p.estado)} (id {p.id})"
+    estado = ESTADO.get(p.estado, p.estado)
+    if p.estado == "agendado" and p.agendado_para:
+        estado = f"agendado para {quando(p.agendado_para)}"
+    return f"• {p.titulo}: {estado} (id {p.id})"
+
+
+def _linha_trabalho(t, posts: dict, agora: datetime) -> str:
+    p = posts.get(t.post)
+    oque = f"ajuste em {nome_do_post(p)}" if t.tipo == "ajuste" and p else "post novo" if t.tipo == "criar" else f"ajuste no post {t.post}"
+    etapa = "o estúdio já começou" if t.estado == "em_andamento" else "esperando o estúdio"
+    return f"• {oque}: “{resumo(t.texto, 90)}”, {etapa}, pedido {ha_quanto(t.criado_em, agora)}"
 
 
 async def _esperando(redis) -> list[str]:
-    out = [f"aprovação ou ajuste de {nome_do_post(p)} (id {p.id})" for p in await _repo().posts() if p.estado == "revisao"]
+    posts = await _repo().posts()
+    out = [f"aprovação ou ajuste de {nome_do_post(p)} (id {p.id})" for p in posts if p.estado == "revisao"]
     e = await esperando_marcado(redis)
     if e and e.get("tipo") == "data":
-        out.append(f"a data para agendar {await _nome(e['post'])}")
+        p = next((x for x in posts if x.id == e.get("post")), None)
+        # Post que já saiu, foi descartado ou está indo ao ar não espera data nenhuma.
+        if p and p.estado not in FINAIS and p.estado != "publicando":
+            out.append(f"a data para agendar {nome_do_post(p)} (id {p.id})")
     return out
 
 
 async def _em_andamento(redis) -> str:
-    abertos = [p for p in await _repo().posts() if p.estado not in FINAIS]
-    return "\n".join(_linha(p) for p in abertos) or "Nenhum post de feed andando agora."
+    repo = _repo()
+    posts = await repo.posts()
+    partes = []
+    abertos = [p for p in posts if p.estado not in FINAIS]
+    if abertos:
+        partes.append("\n".join(_linha(p) for p in abertos))
+    fila = sorted((t for t in await repo.trabalhos() if t.estado in ABERTOS), key=lambda t: t.criado_em)
+    if fila:
+        por_id, agora = {p.id: p for p in posts}, _agora()
+        partes.append("Na fila do estúdio:\n" + "\n".join(_linha_trabalho(t, por_id, agora) for t in fila))
+    return "\n\n".join(partes) or "Nenhum post de feed andando agora."
 
 
 async def _esperando_ok(redis) -> str:
     ps = [p for p in await _repo().posts() if p.estado == "revisao"]
     return "\n".join(_linha(p) for p in ps) or "Nenhum post de feed esperando o seu ok."
+
+
+async def _criar(redis, pedido: str) -> str:
+    pedido = (pedido or "").strip()
+    if not pedido:
+        return "Qual post de feed você quer? Diga o assunto ou mande o link de referência."
+    # Grava direto (sem passar pela fila do robô): o estúdio enxerga o pedido mesmo com o robô ocupado com o blog.
+    await _repo().gravar_trabalho(Trabalho(id=uuid.uuid4().hex[:12], post=None, tipo="criar", texto=pedido, criado_em=_agora().isoformat()))
+    return f"Pedido de post novo anotado: “{resumo(pedido)}”. O estúdio vai desenhar e a prévia chega aqui."
 
 
 async def _ajustar(redis, post: str, texto: str) -> str:
@@ -80,11 +148,12 @@ async def _ajustar(redis, post: str, texto: str) -> str:
 
 async def _agendar(redis, post: str, data: str) -> str:
     await redis.rpush(FILA, json.dumps({"tipo": "data", "op": None, "post": post, "texto": data}))
-    return f"Mandei registrar o agendamento de {await _nome(post)} para {data}."
+    return f"Mandei agendar {await _nome(post)} para {data}. A confirmação chega em seguida."
 
 
 async def _publicar(redis, post: str) -> tuple[str, list[tuple[str, str]]]:
-    return f"Confirma aprovar {await _nome(post)}?", [(botao_id("publicar", post), "Publicar")]
+    pergunta = f"Confirma publicar {await _nome(post)} no Instagram agora?" if publicacao_ligada() else f"Confirma aprovar {await _nome(post)}?"
+    return pergunta, [(botao_id("publicar", post), "Publicar")]
 
 
 async def _descartar(redis, post: str) -> tuple[str, list[tuple[str, str]]]:
@@ -102,18 +171,25 @@ def _ativo() -> bool:
 
 AGENTE = Agente(
     id="feed", nome="Feed", emoji="🖼️", prefixo_botao="feed:",
-    descricao="Cria os posts de feed do Instagram do Café Canastra (carrossel e imagem única); nada sai sem o clique do Rafael.",
+    descricao="Cria e publica os posts de feed do Instagram do Café Canastra (carrossel e imagem única); nada sai sem o clique do Rafael.",
     fila=FILA, esperando=_esperando, evento_do_botao=_evento, ativo=_ativo,
     ferramentas=[
-        Ferramenta("feed_em_andamento", "Lista os posts de feed do Instagram que estão andando e em que etapa estão.", "consulta", executar=_em_andamento),
+        Ferramenta("feed_em_andamento", "Lista os posts de feed do Instagram que estão andando, em que etapa estão e o que está na fila "
+                   "do estúdio (pedidos de post novo e de ajuste, com há quanto tempo esperam).", "consulta", executar=_em_andamento),
         Ferramenta("feed_esperando_ok", "Lista os posts de feed que esperam o ok do Rafael.", "consulta", executar=_esperando_ok),
-        Ferramenta("feed_ajustar", "Pede um ajuste na prévia de um post de feed (texto, lâmina, foto, capa, legenda).", "reversivel", executar=_ajustar,
+        Ferramenta("feed_criar", "Pede um post de feed NOVO (carrossel ou imagem única) ao estúdio: um assunto, uma ideia ou um link de "
+                   "referência para refazer do nosso jeito (\"faz um post sobre...\", \"faz um desse\"). Use quando o pedido não "
+                   "é sobre um post que já está nas listas. Para mudar um post que já existe, use feed_ajustar.", "reversivel", executar=_criar,
+                   parametros={"type": "object", "properties": {"pedido": {"type": "string", "description": "o que o Rafael pediu, com as palavras dele, inteiro, incluindo o link se ele mandou um"}},
+                               "required": ["pedido"]}),
+        Ferramenta("feed_ajustar", "Pede um ajuste num post de feed que JÁ EXISTE e está nas listas (texto, lâmina, foto, capa, legenda "
+                   "da prévia). Não cria post: para um post novo, use feed_criar.", "reversivel", executar=_ajustar,
                    parametros={"type": "object", "properties": {"post": POST, "texto": {"type": "string", "description": "o ajuste pedido, nas palavras do Rafael"}},
                                "required": ["post", "texto"]}),
-        Ferramenta("feed_agendar", "Registra o agendamento de um post de feed aprovado.", "reversivel", executar=_agendar,
+        Ferramenta("feed_agendar", "Agenda a publicação de um post de feed para um dia e hora (precisa ser no futuro).", "reversivel", executar=_agendar,
                    parametros={"type": "object", "properties": {"post": POST, "data": {"type": "string", "description": "DD/MM HH:MM no horário de Brasília"}},
                                "required": ["post", "data"]}),
-        Ferramenta("feed_publicar", "Aprovar um post de feed para publicar (pede confirmação com botão).", "sem_volta", botao=_publicar,
+        Ferramenta("feed_publicar", "Publicar um post de feed no Instagram (pede confirmação com botão).", "sem_volta", botao=_publicar,
                    parametros={"type": "object", "properties": {"post": POST}, "required": ["post"]}),
         Ferramenta("feed_descartar", "Descartar um post de feed (pede confirmação com botão).", "sem_volta", botao=_descartar,
                    parametros={"type": "object", "properties": {"post": POST}, "required": ["post"]}),
