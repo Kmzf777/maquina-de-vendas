@@ -1,4 +1,4 @@
-"""/api/agente-feed/* — consumido pelo estúdio de feed no PC do Rafael. Toda rota exige `X-Agente-Token`.
+"""/api/agente-feed/* — consumido pelo estúdio de feed (PC do Rafael ou VPS). Toda rota exige `X-Agente-Token`.
 Contrato: central-claude/docs/agente-feed-contrato-api.md.
 
 POST /posts                   multipart: campo `meta` (JSON: id, titulo, tipo, linha, legenda, laudo, trabalho?) + arquivos
@@ -17,13 +17,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.feed.auth import exigir_token
 from app.feed.recebimento import ErroRecebimento, receber_post
-from app.feed.whatsapp import msg_estudio_comecou, msg_estudio_erro
+from app.feed.trabalhos import ErroTrabalho, mudar_estado
 
 router = APIRouter(prefix="/api/agente-feed", tags=["agente-feed"], dependencies=[Depends(exigir_token)])
 LIMITE_ARQUIVO = 10 * 1024 * 1024
-FILA = "feed:eventos"                      # a mesma de app/feed/central.py
-ESTADOS_DO_ESTUDIO = ("em_andamento", "erro")
-FECHADOS = ("feito", "erro")
 
 
 def _repo():
@@ -73,31 +70,11 @@ async def mudar_estado_do_trabalho(trabalho_id: str, request: Request):
         corpo = None
     if not isinstance(corpo, dict):
         raise _erro(422, "validacao", "o corpo precisa ser um objeto JSON com o campo estado")
-    estado, mensagem = corpo.get("estado"), str(corpo.get("mensagem") or "").strip()
-    if estado not in ESTADOS_DO_ESTUDIO:
-        raise _erro(422, "validacao", "estado precisa ser em_andamento ou erro (feito é automático, ao enviar o post)")
-    if estado == "erro" and not mensagem:
-        raise _erro(422, "validacao", "no estado erro a mensagem é obrigatória: ela vai para o Rafael")
-    repo = _repo()
-    t = next((x for x in await repo.trabalhos() if x.id == trabalho_id), None)
-    if not t:
-        raise _erro(404, "nao_encontrado", f"o trabalho {trabalho_id} não existe")
-    if t.estado == estado:          # o estúdio repetiu a chamada: nada muda e o Rafael não recebe de novo
-        return t.para_dict()
-    if t.estado in FECHADOS:
-        raise _erro(409, "estado", f"o trabalho {trabalho_id} já está como {t.estado}")
-    post = next((p for p in await repo.posts() if p.id == t.post), None) if t.post else None
-    agora = datetime.now(timezone.utc).isoformat()
-    t.estado = estado
-    if estado == "erro":
-        t.erro, t.feito_em = mensagem, agora
-    await repo.gravar_trabalho(t)
-    if estado == "erro" and post and post.estado == "ajuste":
-        # O ajuste não vai sair: a prévia anterior volta a valer e os botões dela funcionam.
-        post.estado, post.atualizado_em = "revisao", agora
-        await repo.gravar_post(post)
-    texto = msg_estudio_comecou(t, post) if estado == "em_andamento" else msg_estudio_erro(t, post, mensagem)
-    await request.app.state.redis.rpush(FILA, json.dumps({"tipo": "aviso", "op": None, "post": t.post, "texto": texto}))
+    try:
+        # A mesma função que o estúdio da VPS chama direto (app/feed/estudio/servico.py).
+        t = await mudar_estado(_repo(), request.app.state.redis, trabalho_id, corpo.get("estado"), str(corpo.get("mensagem") or ""))
+    except ErroTrabalho as exc:
+        raise _erro(exc.status, exc.codigo, exc.mensagem)
     return t.para_dict()
 
 
