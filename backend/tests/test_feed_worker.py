@@ -405,16 +405,23 @@ async def publicado(pub):
     await robo.volta()
     await clicar(robo, redis)
     assert (await post(repo)).estado == "publicado"
+
+    async def avancar(horas, minutos=0):
+        """Anda o relógio com a janela do WhatsApp aberta (o Rafael falou há pouco): o texto sai direto, sem modelo."""
+        relogio.t = AGORA + timedelta(hours=horas, minutes=minutos)
+        await janela.registrar_entrada(redis, relogio.t - timedelta(minutes=30))
+
+    relogio.avancar = avancar
     return robo, repo, relogio, p
 
 
 async def test_48_horas_depois_de_publicar_o_rafael_recebe_o_resultado_uma_vez():
     pub = Medidor(NUMEROS)
     robo, repo, relogio, p = await publicado(pub)
-    relogio.t = AGORA + timedelta(hours=47)
+    await relogio.avancar(47)
     await robo.volta()
     assert pub.medidas == [] and (await post(repo)).resultado is None
-    relogio.t = AGORA + timedelta(hours=48, minutes=5)
+    await relogio.avancar(48, 5)
     antes = len(p.enviados)
     await robo.volta()
     assert pub.medidas == ["17900000000000001"]
@@ -424,7 +431,7 @@ async def test_48_horas_depois_de_publicar_o_rafael_recebe_o_resultado_uma_vez()
         assert trecho in texto, trecho
     salvo = await post(repo)
     assert salvo.resultado == NUMEROS and salvo.medido_em and salvo.estado == "publicado"
-    relogio.t = AGORA + timedelta(hours=60)
+    await relogio.avancar(60)
     await robo.volta()
     assert len(pub.medidas) == 1 and len(p.enviados) == antes + 1
 
@@ -432,7 +439,7 @@ async def test_48_horas_depois_de_publicar_o_rafael_recebe_o_resultado_uma_vez()
 async def test_metrica_que_a_meta_nao_entregou_aparece_como_sem_dado_e_nao_como_zero():
     pub = Medidor({"reach": 300, "shares": 2})
     robo, repo, relogio, p = await publicado(pub)
-    relogio.t = AGORA + timedelta(hours=49)
+    await relogio.avancar(49)
     await robo.volta()
     texto = p.enviados[-1][2]
     assert "300" in texto and "seguidores ganhos: sem dado" in texto and "0 seguidores" not in texto
@@ -442,12 +449,12 @@ async def test_medicao_que_falha_tenta_de_novo_de_hora_em_hora_e_desiste_avisand
     pub = Medidor(erro=ErroInstagram("a Meta recusou ler as métricas: limite de chamadas"))
     robo, repo, relogio, p = await publicado(pub)
     antes = len(p.enviados)
-    relogio.t = AGORA + timedelta(hours=49)
+    await relogio.avancar(49)
     await robo.volta()
     await robo.volta()
     assert len(pub.medidas) == 1 and len(p.enviados) == antes            # falhou calado e não insiste na mesma hora
     for h in range(1, 12):
-        relogio.t = AGORA + timedelta(hours=49 + h, minutes=1)
+        await relogio.avancar(49 + h, 1)
         await robo.volta()
     assert len(pub.medidas) == 6                                         # seis tentativas e para
     avisos = [x[2] for x in p.enviados[antes:]]
@@ -463,3 +470,11 @@ async def test_sem_publicacao_ligada_ninguem_mede():
     await repo.gravar_post(salvo)
     await robo.volta()
     assert (await post(repo)).resultado is None
+
+
+async def test_com_a_janela_do_whatsapp_fechada_o_resultado_chama_pelo_modelo_e_fica_guardado():
+    pub = Medidor(NUMEROS)
+    robo, repo, relogio, p = await publicado(pub)
+    relogio.t = AGORA + timedelta(hours=49)                               # o Rafael não fala há mais de 24 h
+    await robo.volta()
+    assert p.enviados[-1][0] == "template" and (await post(repo)).resultado == NUMEROS
