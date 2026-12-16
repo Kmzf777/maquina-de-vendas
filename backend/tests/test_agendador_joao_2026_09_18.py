@@ -1757,6 +1757,22 @@ def test_sem_motivo_declarado_o_joao_NAO_e_preservado():
 
 
 # ── Resposta no meio: a esteira SAI DA FRENTE (régua de 05/12/2026) ───────────
+def test_resposta_a_um_disparo_em_massa_tambem_encerra_a_matricula_do_joao():
+    """H117 (16/12/2026): a trava de 48 h só ADIA o toque depois de um disparo; a RESPOSTA
+    do lead ao disparo continua encerrando a matrícula aberta do João (`lead_respondeu`),
+    porque a resposta é lida pelo lead, não pela origem da mensagem que ele respondeu."""
+    banco = _Banco([
+        _job_na_conversa("novo", 1, "sent", sent_at=(NOW - timedelta(days=3)).isoformat()),
+        _job_na_conversa("novo", 2, "pending"),
+        _job_na_conversa("novo", 3, "pending", ultimo=True),
+    ])
+    resultado = _processar_resposta(banco, "vi a promoção do disparo, quero saber o preço")
+    assert resultado == S.RESPOSTA_ENCERRAR
+    assert banco.pendentes_do_joao() == []
+    for job_id in ("job-novo-2-pending", "job-novo-3-pending"):
+        assert banco.por_id(job_id)["cancel_reason"] == S.MOTIVO_LEAD_RESPONDEU
+
+
 def test_lead_que_responde_no_toque_2_encerra_o_resto_da_MESMA_matricula():
     """Substitui `test_lead_que_responde_no_toque_2_mantem_os_toques_3_e_4_da_MESMA_
     matricula`, cuja premissa foi revogada em 05/12/2026 (A3/D5).
