@@ -2119,6 +2119,34 @@ def ultima_mensagem_do_vendedor(sb, lead_id: str) -> datetime | None:
     return _parse_ts(linhas[0].get("created_at")) if linhas else None
 
 
+# Trava 2 da H117 (16/12/2026): "no máximo 1 mensagem de marketing por lead a cada 48 h,
+# venha do disparo em massa ou do follow-up". O disparo grava a mensagem com este
+# `sent_by`. Disparo que falhou na entrega não conta: o lead não recebeu nada.
+_SENT_BY_DISPARO = "broadcast"
+_ENTREGA_FALHOU = ("failed", "undelivered")
+
+
+def ultimo_disparo_em_massa(sb, lead_id: str) -> datetime | None:
+    """Quando o último disparo em massa ENTREGUE (ou ainda em trânsito) chegou a este lead.
+    LEVANTA em erro: quem chama decide (e decide segurar o toque).
+
+    Lê as 5 últimas e descarta as que falharam em Python: o `neq` do PostgREST também
+    descartaria o `delivery_status` nulo, que é mensagem que saiu."""
+    linhas = sb.table("messages").select("created_at, delivery_status").eq(
+        "lead_id", lead_id).eq("sent_by", _SENT_BY_DISPARO).order(
+        "created_at", desc=True).limit(5).execute().data or []
+    for linha in linhas:
+        if str(linha.get("delivery_status") or "").strip().lower() in _ENTREGA_FALHOU:
+            continue
+        return _parse_ts(linha.get("created_at"))
+    return None
+
+
+def _mais_recente(*momentos: Any) -> datetime | None:
+    validos = [m for m in (_parse_ts(x) for x in momentos) if m is not None]
+    return max(validos) if validos else None
+
+
 def vendedor_escreveu_desde(ultima_do_vendedor: Any, desde: Any) -> bool:
     """O vendedor mandou mensagem ao lead a partir de `desde` (o instante do repasse)? PURA."""
     ultima, corte = _parse_ts(ultima_do_vendedor), _parse_ts(desde)
@@ -2137,7 +2165,11 @@ def esperar_pelo_vendedor(job: Mapping[str, Any], now: datetime) -> bool:
         return False
     try:
         sb = get_supabase()
-        fim = fim_da_espera_do_vendedor(ultima_mensagem_do_vendedor(sb, lead_id), now=now)
+        # H117 (trava 2): a espera conta do que veio por último, o vendedor pela tela ou
+        # um disparo em massa. A abertura do repasse não passa por aqui.
+        fim = fim_da_espera_do_vendedor(_mais_recente(
+            ultima_mensagem_do_vendedor(sb, lead_id), ultimo_disparo_em_massa(sb, lead_id),
+        ), now=now)
     except Exception as exc:
         logger.warning(
             "[JOAO_CADENCIA] não li as mensagens do vendedor para o lead %s (%s) — job %s "
@@ -2153,7 +2185,8 @@ def esperar_pelo_vendedor(job: Mapping[str, Any], now: datetime) -> bool:
         logger.error("[JOAO_CADENCIA] falha ao adiar o job %s: %s", job.get("id"), exc)
         return True
     logger.info(
-        "[JOAO_CADENCIA] vendedor escreveu ao lead %s há menos de 48 h — job %s adiado para %s",
+        "[JOAO_CADENCIA] vendedor ou disparo em massa ao lead %s há menos de 48 h — job %s "
+        "adiado para %s",
         lead_id, job.get("id"), alvo.isoformat())
     return True
 
