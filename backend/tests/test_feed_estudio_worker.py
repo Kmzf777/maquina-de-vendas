@@ -114,3 +114,40 @@ async def test_mudar_estado_recusa_com_o_codigo_do_contrato():
             await trabalhos.mudar_estado(repo, redis, tid, estado, mensagem)
         assert e.value.status == status and e.value.codigo and e.value.mensagem
     assert _avisos(redis) == []
+
+
+# ── o motor da sessão (FEED_ESTUDIO_MOTOR) ──
+
+def test_motor_padrao_e_o_gemini_e_o_claude_e_opcao():
+    assert worker.ler_config(LIGADO).motor == "gemini"
+    assert worker.ler_config({**LIGADO, "FEED_ESTUDIO_MOTOR": " Claude "}).motor == "claude"
+    with pytest.raises(worker.ConfigIncompleta) as e:
+        worker.ler_config({**LIGADO, "FEED_ESTUDIO_MOTOR": "gpt"})
+    assert "FEED_ESTUDIO_MOTOR" in str(e.value) and "gemini" in str(e.value) and "claude" in str(e.value)
+
+
+def test_teto_de_gasto_por_trabalho_tem_padrao_e_pode_ser_mudado():
+    assert worker.ler_config(LIGADO).teto_usd == 1.5
+    assert worker.ler_config({**LIGADO, "FEED_ESTUDIO_TETO_USD": "0.4"}).teto_usd == 0.4
+
+
+def test_montar_com_o_gemini_diz_o_nome_do_motor_ao_laco_e_nao_precisa_do_claude():
+    estudio = worker.montar(Redis(), RepoMemoria(), {**LIGADO, "GEMINI_API_KEY": "chave-g"})
+    assert estudio.nome_motor == "Gemini" and "chave-g" in estudio.segredos and "tok-do-backend" in estudio.segredos
+    estudio = worker.montar(Redis(), RepoMemoria(), {**LIGADO, "FEED_ESTUDIO_MOTOR": "claude"})
+    assert estudio.nome_motor == "Claude"
+
+
+def test_a_chave_da_anthropic_so_chega_a_sessao_quando_o_motor_e_o_claude():
+    env = {**LIGADO, "ANTHROPIC_API_KEY": "sk-ant-123", "GEMINI_API_KEY": "chave-g"}
+    c = worker.ler_config({**env, "FEED_ESTUDIO_MOTOR": "claude"})
+    assert worker.extras_da_sessao(c, env) == {"FEED_API_URL": "http://canastra_api:8000", "FEED_API_TOKEN": "tok-do-backend",
+                                               "ANTHROPIC_API_KEY": "sk-ant-123"}
+    assert worker.extras_da_sessao(worker.ler_config(env), env) == {"FEED_API_URL": "http://canastra_api:8000", "FEED_API_TOKEN": "tok-do-backend"}
+    sem = {**LIGADO, "FEED_ESTUDIO_MOTOR": "claude"}
+    assert "ANTHROPIC_API_KEY" not in worker.extras_da_sessao(worker.ler_config(sem), sem)     # sem a chave vale o login do CLI
+
+
+def test_credito_da_anthropic_esgotado_pede_pausa_de_limite():
+    from app.feed.estudio.sessao import motivo_de_pausa
+    assert motivo_de_pausa("API Error: 400 Your credit balance is too low to access the Anthropic API") == "limite"

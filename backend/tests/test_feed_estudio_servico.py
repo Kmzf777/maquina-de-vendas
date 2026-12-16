@@ -450,3 +450,64 @@ def test_mensagem_de_erro_e_curta_e_pede_para_mandar_de_novo():
     assert "20 minutos" in m and m.endswith("Mande o pedido de novo para tentar outra vez.")
     assert len(mensagem_de_erro("falha", "x" * 900, 60)) <= 400
     assert "Motivo: faltou a foto." in mensagem_de_erro("sem-envio", "faltou a foto", 60)
+
+
+# ── motor Gemini: pausa por chave e por cota, e o custo de cada trabalho ──
+
+async def test_sem_a_chave_do_gemini_pausa_a_fila_com_aviso_proprio():
+    async def sessao(p, repo):
+        return ResultadoSessao(ok=False, erro="falta a GEMINI_API_KEY", pausa="chave")
+
+    estudio, repo, redis, _, _, _ = await montar([trabalho("a")], sessao, nome_motor="Gemini")
+    assert await estudio.ciclo() is False
+    assert repo.estado("a") == "pendente" and dict.get(redis, CHAVE_PAUSA) == "chave"
+    assert "chave do Gemini" in avisos(redis)[-1] and "Claude" not in avisos(redis)[-1]
+    assert not any("❌" in a for a in avisos(redis))
+
+
+async def test_cota_esgotada_avisa_com_o_nome_do_motor_em_uso():
+    async def sessao(p, repo):
+        return ResultadoSessao(ok=False, erro="429 RESOURCE_EXHAUSTED", pausa="limite")
+
+    estudio, repo, redis, _, _, _ = await montar([trabalho("a")], sessao, nome_motor="Gemini")
+    await estudio.ciclo()
+    assert "limite de uso do Gemini" in avisos(redis)[-1] and repo.estado("a") == "pendente"
+
+
+async def test_o_custo_da_sessao_fica_gravado_no_trabalho_e_no_log():
+    async def sessao(p, repo):
+        repo.enviar(do_prompt(p))
+        return ResultadoSessao(ok=True, ultimo_texto="enviado", voltas=31, custo_usd=0.0421, tokens_entrada=41000,
+                               tokens_saida=3000, buscas=2, modelo="gemini-3.8-flash")
+
+    estudio, repo, _, linhas, _, _ = await montar([trabalho("a")], sessao, nome_motor="Gemini")
+    assert await estudio.ciclo() is True
+    custo = repo._t["a"].custo
+    assert custo["usd"] == 0.0421 and custo["motor"] == "Gemini" and custo["modelo"] == "gemini-3.8-flash"
+    assert (custo["tokens_entrada"], custo["tokens_saida"], custo["buscas"], custo["voltas"], custo["sessoes"]) == (41000, 3000, 2, 31, 1)
+    assert repo.estado("a") == "feito"                          # gravar o custo não reabre o trabalho
+    assert "0.0421" in "\n".join(linhas)
+
+
+async def test_o_custo_tambem_fica_no_trabalho_que_deu_erro_e_soma_com_a_tentativa_anterior():
+    async def sessao(p, repo):
+        return ResultadoSessao(ok=False, erro="quebrou", voltas=5, custo_usd=0.01, tokens_entrada=1000, tokens_saida=100, modelo="gemini-3.8-flash")
+
+    antigo = trabalho("a", custo={"motor": "Gemini", "modelo": "gemini-3.8-flash", "usd": 0.02, "tokens_entrada": 2000,
+                                  "tokens_saida": 200, "buscas": 0, "voltas": 9, "segundos": 60, "sessoes": 1})
+    estudio, repo, _, _, _, _ = await montar([antigo], sessao, nome_motor="Gemini")
+    await estudio.ciclo()
+    custo = repo._t["a"].custo
+    assert repo.estado("a") == "erro" and custo["usd"] == 0.03 and custo["tokens_entrada"] == 3000 and custo["sessoes"] == 2
+
+
+async def test_falha_ao_gravar_o_custo_nao_muda_o_desfecho_do_trabalho():
+    async def sessao(p, repo):
+        repo.enviar(do_prompt(p))
+        repo.falhar["gravar_trabalho"] = lambda: RuntimeError("banco fora")
+        return ResultadoSessao(ok=True, ultimo_texto="enviado", voltas=3, custo_usd=0.01)
+
+    estudio, repo, redis, linhas, _, _ = await montar([trabalho("a")], sessao)
+    assert await estudio.ciclo() is True
+    assert repo.estado("a") == "feito" and not any("❌" in a for a in avisos(redis))
+    assert "gravar o custo" in "\n".join(linhas)

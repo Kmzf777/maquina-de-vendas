@@ -118,3 +118,12 @@ def test_trabalho_antigo_sem_os_campos_novos_ainda_carrega_e_post_pode_ser_nulo(
     assert t.erro is None
     novo = Trabalho(id="c1", post=None, tipo="criar", texto="pedido")
     assert novo.para_dict()["post"] is None and novo.para_dict()["erro"] is None
+
+
+async def test_o_pedido_de_post_novo_atendido_passa_a_apontar_para_o_post_que_nasceu_dele():
+    """É por aí que o custo do estúdio (gravado no trabalho) se soma por post."""
+    repo = RepoMemoria()
+    await repo.gravar_trabalho(Trabalho(id="c9", post=None, tipo="criar", texto="post sobre a florada", criado_em=AGORA.isoformat()))
+    await receber_post(repo, {**META, "trabalho": "c9"}, ARQS, AGORA)
+    t = (await repo.trabalhos())[0]
+    assert (t.estado, t.post) == ("feito", "endereco-a1")
