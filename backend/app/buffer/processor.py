@@ -1683,6 +1683,18 @@ async def process_buffered_messages(
     except Exception as e:
         logger.warning(f"Failed to increment unread_count for {conversation['id']}: {e}")
 
+    # PESQUISA DE PERDA E NPS (S17, H118): resposta a uma pesquisa aberta é tratada aqui,
+    # depois do opt-out (que já fechou quem tocou "Parar mensagens") e antes dos fluxos de
+    # botões e da IA — a nota do NPS não pode receber resposta da Valéria por cima.
+    # Consumida = fim do turno. Qualquer falha segue o caminho normal.
+    try:
+        from app.pesquisas.resposta import tratar_resposta
+        if await tratar_resposta(lead, conversation, channel, resolved_text, provider=provider):
+            _update_last_msg(conversation["id"])
+            return
+    except Exception as pe:
+        logger.warning("[PESQUISA] gancho da resposta falhou p/ %s: %s", phone, pe)
+
     # Gate de reação isolada (forense 11/07, caso Anderson): reação do lead NÃO é
     # turno de conversa — rodar a IA aqui gerava um turno de venda novo sem o lead
     # ter dito nada. A reação já foi persistida acima (contexto p/ CRM e para o
