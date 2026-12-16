@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Broadcast } from "@/lib/types";
 import { BroadcastCard } from "./broadcast-card";
+import { lerTrava48h, type SaiDoDisparo } from "@/lib/trava-48h";
 
 interface BroadcastListProps {
   broadcasts: Broadcast[];
@@ -30,6 +31,20 @@ export function BroadcastList({ broadcasts, onRefresh }: BroadcastListProps) {
 
   const handleAction = async (id: string, action: "start" | "pause") => {
     if (action === "start") {
+      // H117 ("Sim, perguntar"): leads na trava de 48 h → a pergunta é feita no detalhe,
+      // como acontece com o spam.
+      let saem: SaiDoDisparo[];
+      try {
+        saem = await lerTrava48h(id);
+      } catch (err) {
+        console.error("[trava-48h]", err);
+        alert("Erro ao verificar a trava de 48 h. Tente novamente.");
+        return;
+      }
+      if (saem.length > 0) {
+        router.push(`/campanhas/disparos/${id}`);
+        return;
+      }
       const spamRes = await fetch(`/api/broadcasts/${id}/spam-check`);
       if (!spamRes.ok) {
         const errBody = await spamRes.text();

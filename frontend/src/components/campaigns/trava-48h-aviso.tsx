@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { quandoCurto, type SaiDoDisparo } from "@/lib/trava-48h";
 
 /**
  * Aviso da trava 1 da H117 (16/12/2026) no detalhe do disparo. "9 A 10 A 11 A e opção de
@@ -9,16 +10,7 @@ import { useCallback, useEffect, useState } from "react";
  * "Enviar mesmo assim", que reinclui todos com um clique.
  */
 
-type Sai = { lead_id: string; nome: string | null; telefone: string; ultimo_toque_em: string; template: string | null };
-
-function quando(iso: string): string {
-  const d = new Date(iso);
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mi = String(d.getMinutes()).padStart(2, "0");
-  return `${dd}/${mm} ${hh}:${mi}`;
-}
+type Sai = SaiDoDisparo;
 
 const plural = (n: number, um: string, varios: string) => (n === 1 ? um : varios);
 
@@ -93,7 +85,7 @@ export function Trava48hAviso({ broadcastId, onMudou }: { broadcastId: string; o
         {saem.map((s) => (
           <li key={s.lead_id} className="flex gap-3">
             <span>{s.nome ?? s.telefone}</span>
-            <span className="text-[#6b6b6b]">último toque {quando(s.ultimo_toque_em)}</span>
+            <span className="text-[#6b6b6b]">último toque {quandoCurto(s.ultimo_toque_em)}</span>
           </li>
         ))}
       </ul>

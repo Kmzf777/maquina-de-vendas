@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Trava48hAviso } from "./trava-48h-aviso";
+import { Trava48hModal } from "./trava-48h-modal";
+import { lerTrava48h, liberarTrava48h, type SaiDoDisparo } from "@/lib/trava-48h";
 import type { Broadcast, BroadcastLead, BroadcastMetrics, SpamConflict } from "@/lib/types";
 
 interface BroadcastDetailProps {
@@ -61,6 +63,8 @@ export function BroadcastDetail({ broadcastId }: BroadcastDetailProps) {
   const [scheduleTime, setScheduleTime] = useState("");
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [retryLoading, setRetryLoading] = useState(false);
+  const [travaSaem, setTravaSaem] = useState<SaiDoDisparo[]>([]);
+  const [travaOcupado, setTravaOcupado] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -75,35 +79,85 @@ export function BroadcastDetail({ broadcastId }: BroadcastDetailProps) {
     }).catch(() => setLoading(false));
   }, [broadcastId]);
 
+  // Spam e início, como sempre foram. Separado para a pergunta da trava de 48 h (H117)
+  // poder seguir daqui depois da escolha.
+  const seguirComSpamEInicio = async () => {
+    if (!broadcast) return;
+    const spamRes = await fetch(`/api/broadcasts/${broadcastId}/spam-check`);
+    if (!spamRes.ok) {
+      console.error("[handleStart] spam-check HTTP error:", spamRes.status, await spamRes.text());
+      alert("Erro ao verificar spam. Tente novamente.");
+      return;
+    }
+    const spamData = await spamRes.json();
+    const conflicts: SpamConflict[] = spamData.conflicts ?? [];
+
+    if (conflicts.length > 0) {
+      setSpamConflicts(conflicts);
+      setSelectedConflictIds(new Set(conflicts.map((c) => c.lead_id)));
+      setShowSpamModal(true);
+      return;
+    }
+
+    const startRes = await fetch(`/api/broadcasts/${broadcastId}/start`, { method: "POST" });
+    if (!startRes.ok) {
+      const body = await startRes.json().catch(() => ({}));
+      alert(body.error ?? body.detail ?? "Erro ao iniciar disparo.");
+      return;
+    }
+    setBroadcast({ ...broadcast, status: "running" });
+  };
+
+  // H117 (o Rafael: "Sim, perguntar"): antes de tudo, quem sai pela trava de 48 h. Havendo
+  // alguém, PARA e pergunta ("Iniciar sem eles" ou "Enviar mesmo assim"), como o modal de spam.
   const handleStart = async () => {
     if (!broadcast || actionLoading) return;
     setActionLoading(true);
     try {
-      const spamRes = await fetch(`/api/broadcasts/${broadcastId}/spam-check`);
-      if (!spamRes.ok) {
-        console.error("[handleStart] spam-check HTTP error:", spamRes.status, await spamRes.text());
-        alert("Erro ao verificar spam. Tente novamente.");
+      let saem: SaiDoDisparo[];
+      try {
+        saem = await lerTrava48h(broadcastId);
+      } catch (err) {
+        console.error("[handleStart] trava-48h:", err);
+        alert("Erro ao verificar a trava de 48 h. Tente novamente.");
         return;
       }
-      const spamData = await spamRes.json();
-      const conflicts: SpamConflict[] = spamData.conflicts ?? [];
-
-      if (conflicts.length > 0) {
-        setSpamConflicts(conflicts);
-        setSelectedConflictIds(new Set(conflicts.map((c) => c.lead_id)));
-        setShowSpamModal(true);
+      if (saem.length > 0) {
+        setTravaSaem(saem);
         return;
       }
-
-      const startRes = await fetch(`/api/broadcasts/${broadcastId}/start`, { method: "POST" });
-      if (!startRes.ok) {
-        const body = await startRes.json().catch(() => ({}));
-        alert(body.error ?? body.detail ?? "Erro ao iniciar disparo.");
-        return;
-      }
-      setBroadcast({ ...broadcast, status: "running" });
+      await seguirComSpamEInicio();
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const handleTravaSemEles = async () => {
+    if (travaOcupado) return;
+    setTravaOcupado(true);
+    try {
+      setTravaSaem([]);
+      await seguirComSpamEInicio();
+    } finally {
+      setTravaOcupado(false);
+    }
+  };
+
+  const handleTravaMesmoAssim = async () => {
+    if (travaOcupado) return;
+    setTravaOcupado(true);
+    try {
+      try {
+        await liberarTrava48h(broadcastId);
+      } catch (err) {
+        console.error("[handleStart] liberar trava-48h:", err);
+        alert("Não consegui liberar os leads. Tente de novo.");
+        return;
+      }
+      setTravaSaem([]);
+      await seguirComSpamEInicio();
+    } finally {
+      setTravaOcupado(false);
     }
   };
 
@@ -769,6 +823,17 @@ export function BroadcastDetail({ broadcastId }: BroadcastDetailProps) {
           )}
         </div>
       </div>
+
+      {/* Trava de 48 h (H117): o Iniciar para e pergunta */}
+      {travaSaem.length > 0 && (
+        <Trava48hModal
+          saem={travaSaem}
+          ocupado={travaOcupado}
+          onSemEles={handleTravaSemEles}
+          onMesmoAssim={handleTravaMesmoAssim}
+          onFechar={() => setTravaSaem([])}
+        />
+      )}
 
       {/* Spam Warning Modal */}
       {showSpamModal && (
