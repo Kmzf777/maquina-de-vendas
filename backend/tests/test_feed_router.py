@@ -86,7 +86,7 @@ def test_trabalhos_saem_do_mais_antigo_ao_mais_novo_no_formato_do_contrato(clien
     lista = c.get("/api/agente-feed/trabalhos", headers=H).json()
     assert [t["id"] for t in lista] == ["velho", "novo"]
     assert lista[1] == {"id": "novo", "post": None, "tipo": "criar", "texto": "b", "estado": "pendente",
-                        "criado_em": "2026-12-15T14:00:00+00:00", "feito_em": None, "erro": None}
+                        "criado_em": "2026-12-15T14:00:00+00:00", "feito_em": None, "erro": None, "custo": None}
     assert [t["id"] for t in c.get("/api/agente-feed/trabalhos?estado=em_andamento", headers=H).json()] == ["andando"]
 
 

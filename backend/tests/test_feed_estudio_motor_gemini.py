@@ -28,6 +28,12 @@ if len(a) > 1 and a[0] == "neto":
         open(a[1], "a").write("x"); time.sleep(0.02)
 if a[:1] == ["localizar"]:
     print(os.path.join(os.getcwd(), "instagram", "feed", "posts", a[1]))
+elif a[:1] == ["enviar"] and alvo == "recusa":
+    print("RECUSADO: 422 id fora do padrao"); sys.exit(1)
+elif a[:1] == ["enviar"] and "--ensaio" in a:
+    print("ENSAIO (nada enviado):", alvo)
+elif a[:1] == ["enviar"]:
+    print('enviado: {"id": "%s", "versao": 1}' % alvo)
 elif alvo == "eco":
     print(json.dumps({"args": a, "env": dict(os.environ), "cwd": os.getcwd()}))
 elif alvo == "token":
@@ -39,12 +45,6 @@ elif alvo == "eterno":
     subprocess.Popen([sys.executable, __file__, "neto", os.path.join(pasta, "neto.txt")])
     while True:
         open(os.path.join(pasta, "filho.txt"), "a").write("x"); time.sleep(0.02)
-elif a[:1] == ["enviar"] and alvo == "recusa":
-    print("RECUSADO: 422 id fora do padrao"); sys.exit(1)
-elif a[:1] == ["enviar"] and "--ensaio" in a:
-    print("ENSAIO (nada enviado):", alvo)
-elif a[:1] == ["enviar"]:
-    print('enviado: {"id": "%s", "versao": 1}' % alvo)
 else:
     print(alvo, "01 ok {}")
 '''
