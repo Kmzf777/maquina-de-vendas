@@ -8,7 +8,7 @@ import copy
 from app.feed.tipos import Post, Trabalho
 
 BUCKET = "feed"
-TIPOS = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg"}
+TIPOS = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}
 
 
 def tipo_do_arquivo(caminho: str) -> str:

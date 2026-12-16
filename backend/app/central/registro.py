@@ -38,6 +38,8 @@ class Agente:
     fila: str                                             # fila Redis que o agente consome
     evento_do_botao: Callable[[str], dict | None]         # payload do botão -> evento da fila (None = não é dele)
     ativo: Callable[[], bool] = lambda: True
+    # (redis, media_id, mime) -> True se o agente ficou com a imagem que o dono mandou (o feed guarda os prints de referência)
+    imagem: Callable[[Any, str, str | None], Awaitable[bool]] | None = None
 
     @property
     def rotulo(self) -> str:

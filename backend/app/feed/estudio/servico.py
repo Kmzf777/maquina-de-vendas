@@ -21,14 +21,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
+import shutil
 from datetime import datetime, timezone
 from typing import Callable, Sequence
 
-from app.feed import trabalhos
-from app.feed.estudio.pedido import montar_pedido
+from app.feed import referencia, trabalhos
+from app.feed.estudio.pedido import PASTA_REFERENCIAS, montar_pedido
 from app.feed.estudio.sessao import ExecutorSessao, PedidoSessao, ResultadoSessao
 from app.feed.tipos import Trabalho
+from app.feed.whatsapp import msg_custo
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +194,8 @@ class Estudio:
         try:
             try:
                 await self.recuperar_orfaos()
-                pendentes = sorted((t for t in await self.repo.trabalhos() if t.estado == "pendente"), key=_quando)
+                # Pedido com link de referência só entra quando as lâminas dela chegaram (pelo PC do Rafael ou por prints).
+                pendentes = sorted((t for t in await self.repo.trabalhos() if t.estado == "pendente" and not referencia.esperando(t)), key=_quando)
                 pausa = await self._pausa_atual()
             except Exception as exc:  # noqa: BLE001
                 self._log("backend-erro", ao="ler a fila", motivo=self._motivo(exc))
@@ -287,9 +291,44 @@ class Estudio:
             await self.repo.gravar_trabalho(atual)
         except Exception as exc:  # noqa: BLE001
             self._log("backend-erro", ao="gravar o custo", id=t.id, motivo=self._motivo(exc))
+            return
+        try:
+            # O Rafael vê o gasto no fim de cada trabalho (pedido dele, 16/12/2026). Sai depois da prévia.
+            post = next((p for p in await self.repo.posts() if p.id == atual.post), None) if atual.post else None
+            irmaos = [x for x in await self.repo.trabalhos() if atual.post and x.post == atual.post and x.custo]
+            total = round(sum(float(x.custo.get("usd") or 0) for x in irmaos), 6) if len(irmaos) > 1 else None
+            await trabalhos.por_aviso(self.redis, self._limpo(msg_custo(atual, post, total)), atual.post, depois=True)
+        except Exception as exc:  # noqa: BLE001
+            self._log("backend-erro", ao="avisar o custo", id=t.id, motivo=self._motivo(exc))
+
+    # ── a referência do "faz um desse" ──
+
+    def _pasta_da_referencia(self, t: Trabalho) -> str:
+        return os.path.join(self.workspace, *PASTA_REFERENCIAS.split("/"), t.id)
+
+    async def _por_referencia(self, t: Trabalho) -> dict | None:
+        """Baixa as lâminas da referência para a pasta do conteúdo, onde a sessão consegue olhar. Devolve o que entra
+        no pedido; None quando o trabalho não tem referência ou ela não pôde ser lida (a sessão segue sem ela)."""
+        ref = t.referencia or {}
+        if not ref.get("arquivos"):
+            return None
+        try:
+            pasta = self._pasta_da_referencia(t)
+            await asyncio.to_thread(os.makedirs, pasta, exist_ok=True)
+            caminhos = []
+            for caminho in ref["arquivos"][:referencia.MAX_IMAGENS]:
+                dados = await self.repo.baixar(caminho)
+                nome = os.path.basename(caminho)
+                await asyncio.to_thread(lambda n=nome, d=dados: open(os.path.join(pasta, n), "wb").write(d))
+                caminhos.append(f"{PASTA_REFERENCIAS}/{t.id}/{nome}")
+            self._log("referencia-pronta", id=t.id, imagens=len(caminhos), origem=ref.get("origem"))
+            return {"arquivos": caminhos, "origem": ref.get("origem"), "legenda": ref.get("legenda") or ""}
+        except Exception as exc:  # noqa: BLE001
+            self._log("backend-erro", ao="trazer a referência", id=t.id, motivo=self._motivo(exc))
+            return None
 
     async def _rodar_sessao(self, t: Trabalho) -> tuple[ResultadoSessao, bool]:
-        pedido = PedidoSessao(prompt=montar_pedido(t), cwd=self.workspace, teto_voltas=self.teto_voltas)
+        pedido = PedidoSessao(prompt=montar_pedido(t, await self._por_referencia(t)), cwd=self.workspace, teto_voltas=self.teto_voltas)
         tarefa = asyncio.ensure_future(self.executar(pedido))
         self._sessao = tarefa
         estourou_tempo = False
@@ -308,6 +347,8 @@ class Estudio:
             return tarefa.result(), estourou_tempo
         finally:
             self._sessao = None
+            if (t.referencia or {}).get("arquivos"):
+                await asyncio.to_thread(shutil.rmtree, self._pasta_da_referencia(t), True)
 
     async def _conferir_envio(self, t: Trabalho, versao_antes: int | None) -> str:
         """O envio aconteceu? O trabalho saiu de `em_andamento`, ou o post ganhou versão. "enviado" | "nao" | "desconhecido"."""

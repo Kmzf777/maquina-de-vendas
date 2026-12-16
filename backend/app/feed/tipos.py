@@ -61,6 +61,8 @@ class Trabalho:
     # O que o estúdio gastou neste trabalho, somando as sessões: motor, modelo, usd, tokens_entrada, tokens_saida,
     # buscas, voltas, segundos, sessoes. O custo de um post é a soma dos trabalhos que apontam para ele.
     custo: dict | None = None
+    # A referência do "faz um desse" (app/feed/referencia.py). Enquanto ela espera o PC ou os prints, o estúdio não pega o trabalho.
+    referencia: dict | None = None
 
     def para_dict(self) -> dict:
         return asdict(self)

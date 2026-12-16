@@ -11,8 +11,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.central.registro import Agente, Ferramenta
+from app.feed import referencia
 from app.feed.tipos import FINAIS, Trabalho
-from app.feed.whatsapp import botao_id, ler_botao, nome_do_post, resumo
+from app.feed.whatsapp import _prints, botao_id, ler_botao, nome_do_post, resumo
 
 FILA = "feed:eventos"
 CHAVE_ESPERANDO = "feed:esperando"
@@ -97,13 +98,17 @@ def _linha(p) -> str:
 def _linha_trabalho(t, posts: dict, agora: datetime) -> str:
     p = posts.get(t.post)
     oque = f"ajuste em {nome_do_post(p)}" if t.tipo == "ajuste" and p else "post novo" if t.tipo == "criar" else f"ajuste no post {t.post}"
-    etapa = "o estúdio já começou" if t.estado == "em_andamento" else "esperando o estúdio"
+    espera = (t.referencia or {}).get("estado") if referencia.esperando(t) else None
+    etapa = ("o estúdio já começou" if t.estado == "em_andamento" else "esperando o seu PC abrir o link de referência"
+             if espera == "esperando_pc" else "esperando os prints do post de referência" if espera else "esperando o estúdio")
     return f"• {oque}: “{resumo(t.texto, 90)}”, {etapa}, pedido {ha_quanto(t.criado_em, agora)}"
 
 
 async def _esperando(redis) -> list[str]:
     posts = await _repo().posts()
     out = [f"aprovação ou ajuste de {nome_do_post(p)} (id {p.id})" for p in posts if p.estado == "revisao"]
+    if any(referencia.esperando(t) and (t.referencia or {}).get("estado") == "esperando_prints" for t in await _repo().trabalhos()):
+        out.append("os prints do post de referência do post novo que ele pediu")
     e = await esperando_marcado(redis)
     if e and e.get("tipo") == "data":
         p = next((x for x in posts if x.id == e.get("post")), None)
@@ -136,9 +141,27 @@ async def _criar(redis, pedido: str) -> str:
     pedido = (pedido or "").strip()
     if not pedido:
         return "Qual post de feed você quer? Diga o assunto ou mande o link de referência."
+    repo, agora = _repo(), _agora()
+    # Pedido antigo que ainda esperava prints e não recebeu nenhum: o pedido novo toma o lugar dele, sem aviso.
+    for velho in await repo.trabalhos():
+        r = velho.referencia or {}
+        if referencia.esperando(velho) and not r.get("arquivos") and not r.get("midias"):
+            velho.estado, velho.erro, velho.feito_em = "erro", "trocado por um pedido novo antes de a referência chegar", agora.isoformat()
+            await repo.gravar_trabalho(velho)
+    link = referencia.link_do_instagram(pedido)
+    prints = await referencia.tirar_prints(redis, agora)
+    ref = referencia.nova(link, prints, bool(link) and not prints and await referencia.leitor_ligado(redis, agora), agora)
     # Grava direto (sem passar pela fila do robô): o estúdio enxerga o pedido mesmo com o robô ocupado com o blog.
-    await _repo().gravar_trabalho(Trabalho(id=uuid.uuid4().hex[:12], post=None, tipo="criar", texto=pedido, criado_em=_agora().isoformat()))
-    return f"Pedido de post novo anotado: “{resumo(pedido)}”. O estúdio vai desenhar e a prévia chega aqui."
+    await repo.gravar_trabalho(Trabalho(id=uuid.uuid4().hex[:12], post=None, tipo="criar", texto=pedido, criado_em=agora.isoformat(), referencia=ref))
+    anotado = f"Pedido de post novo anotado: “{resumo(pedido)}”."
+    if prints:
+        return f"{anotado} Vou usar {'o print' if len(prints) == 1 else f'os {_prints(len(prints))}'} que você mandou como referência; o estúdio desenha e a prévia chega aqui."
+    if ref and ref["estado"] == "esperando_pc":
+        return f"{anotado} Vou abrir o post de referência pelo seu PC; se não der, peço os prints. Depois o estúdio desenha e a prévia chega aqui."
+    if ref:
+        return (f"{anotado} O seu PC está desligado, então não consigo abrir o link: me manda os prints das lâminas, na ordem. "
+                "Quando parar de chegar print, o estúdio começa e a prévia chega aqui.")
+    return f"{anotado} O estúdio vai desenhar e a prévia chega aqui."
 
 
 async def _ajustar(redis, post: str, texto: str) -> str:
@@ -165,6 +188,12 @@ def _evento(payload: str) -> dict | None:
     return {"tipo": "botao", "op": b[0], "post": b[1], "texto": None} if b else None
 
 
+async def _imagem(redis, media: str, mime: str | None) -> bool:
+    """Imagem que o Rafael mandou: é print de referência. Fica guardada até entrar num pedido (o robô cuida do resto)."""
+    await referencia.guardar_print(redis, media, mime, _agora())
+    return True
+
+
 def _ativo() -> bool:
     return (os.environ.get("FEED_ATIVO") or "").strip().lower() == "true"
 
@@ -172,13 +201,13 @@ def _ativo() -> bool:
 AGENTE = Agente(
     id="feed", nome="Feed", emoji="🖼️", prefixo_botao="feed:",
     descricao="Cria e publica os posts de feed do Instagram do Café Canastra (carrossel e imagem única); nada sai sem o clique do Rafael.",
-    fila=FILA, esperando=_esperando, evento_do_botao=_evento, ativo=_ativo,
+    fila=FILA, esperando=_esperando, evento_do_botao=_evento, ativo=_ativo, imagem=_imagem,
     ferramentas=[
         Ferramenta("feed_em_andamento", "Lista os posts de feed do Instagram que estão andando, em que etapa estão e o que está na fila "
                    "do estúdio (pedidos de post novo e de ajuste, com há quanto tempo esperam).", "consulta", executar=_em_andamento),
         Ferramenta("feed_esperando_ok", "Lista os posts de feed que esperam o ok do Rafael.", "consulta", executar=_esperando_ok),
         Ferramenta("feed_criar", "Pede um post de feed NOVO (carrossel ou imagem única) ao estúdio: um assunto, uma ideia ou um link de "
-                   "referência para refazer do nosso jeito (\"faz um post sobre...\", \"faz um desse\"). Use quando o pedido não "
+                   "referência para refazer do nosso jeito (\"faz um post sobre...\", \"faz um desse\"). Os prints que ele mandou antes entram sozinhos como referência. Use quando o pedido não "
                    "é sobre um post que já está nas listas. Para mudar um post que já existe, use feed_ajustar.", "reversivel", executar=_criar,
                    parametros={"type": "object", "properties": {"pedido": {"type": "string", "description": "o que o Rafael pediu, com as palavras dele, inteiro, incluindo o link se ele mandou um"}},
                                "required": ["pedido"]}),

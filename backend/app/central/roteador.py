@@ -2,6 +2,7 @@
 
 Do número do dono (config.admin()):
 - botão com o prefixo de um agente ativo → fila daquele agente (sem IA);
+- imagem → o agente ativo que aceita imagem (o feed guarda os prints de referência); a legenda dela vai à central;
 - com a central ligada (CENTRAL_ATIVO=true):
   - resposta curta a um pulso pendente → só renova a janela;
   - texto, áudio e o resto → fila da central (app/central/worker.py);
@@ -55,6 +56,13 @@ async def capturar(redis, msg) -> bool:
             if ev:
                 await _enfileirar(redis, a.fila, ev)
                 return True
+        if msg.type == "image" and msg.media_url:
+            for ag in registro.agentes():
+                if ag.imagem and await ag.imagem(redis, msg.media_url, msg.media_mime):
+                    # A legenda da imagem é o pedido ("faz um desse sobre..."): segue para a central como texto.
+                    if config.ligada() and msg.text and msg.text.strip():
+                        await _enfileirar(redis, FILA, {"tipo": "texto", "texto": msg.text.strip()})
+                    return True
         if not config.ligada():
             return False
         pendente = await janela.pulso_pendente(redis)

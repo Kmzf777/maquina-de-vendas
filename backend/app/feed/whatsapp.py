@@ -50,6 +50,65 @@ def msg_estudio_erro(t: Trabalho, p: Post | None, motivo: str) -> str:
             "A prévia anterior continua valendo.")
 
 
+def _prints(n: int) -> str:
+    return "1 print" if n == 1 else f"{n} prints"
+
+
+def msg_pede_prints(motivo: str) -> str:
+    """O link de referência não abriu pelo PC: o Rafael manda os prints. `motivo` é uma frase inteira, com ponto."""
+    return (f"📎 {motivo} Me manda os prints das lâminas do post de referência, na ordem. Quando parar de chegar print, "
+            "o estúdio começa.")
+
+
+def msg_referencia_do_pc(n: int) -> str:
+    return f"📎 Li o post de referência pelo seu PC ({'1 lâmina' if n == 1 else f'{n} lâminas'}). O estúdio já vai começar."
+
+
+def msg_prints_prontos(n: int) -> str:
+    return f"📎 Recebi {_prints(n)} de referência. O estúdio vai olhar e começar a desenhar."
+
+
+def msg_prints_soltos(n: int) -> str:
+    return f"📎 Recebi {_prints(n)}. Diga o que fazer com {'ele' if n == 1 else 'eles'}, por exemplo: “faz um post desse jeito sobre como guardar o café”."
+
+
+def _virgula(valor: float, casas: int) -> str:
+    from decimal import ROUND_HALF_UP, Decimal
+    return str(Decimal(str(valor)).quantize(Decimal(1).scaleb(-casas), rounding=ROUND_HALF_UP)).replace(".", ",")
+
+
+def _tokens(n: int) -> str:
+    if n >= 1_000_000:
+        return f"{_virgula(n / 1_000_000, 2)} mi"
+    if n >= 1000:
+        return f"{_virgula(n / 1000, 1)} mil"
+    return str(n)
+
+
+def _dolar(v: float) -> str:
+    return "menos de US$ 0,01" if 0 < v < 0.005 else f"US$ {_virgula(v, 2)}"
+
+
+def msg_custo(t: Trabalho, p: Post | None, total_do_post: float | None = None) -> str:
+    """O que o estúdio gastou no trabalho que acabou (pedido do Rafael, 16/12/2026): dólar, tokens, chamadas e tempo."""
+    c = t.custo or {}
+    if p:
+        oque = f"no ajuste de {nome_do_post(p)}" if t.tipo == "ajuste" else f"em {nome_do_post(p)}"
+    else:
+        oque = f"{'no ajuste' if t.tipo == 'ajuste' else 'no post novo'} (“{resumo(t.texto, 70)}”)"
+    entrada, cache, saida = (int(c.get(k) or 0) for k in ("tokens_entrada", "tokens_cache", "tokens_saida"))
+    voltas, segundos = int(c.get("voltas") or 0), int(c.get("segundos") or 0)
+    em_cache = f" ({_tokens(cache)} em cache)" if cache else ""
+    tempo = f"{round(segundos / 60)} min" if segundos >= 60 else f"{segundos} s"
+    modelo = f" ({c['modelo']})" if c.get("modelo") else ""
+    linhas = [f"💰 Gasto do estúdio {oque}: {_dolar(float(c.get('usd') or 0))}.",
+              f"Tokens: {_tokens(entrada)} de entrada{em_cache} e {_tokens(saida)} de saída, em "
+              f"{'1 chamada' if voltas == 1 else f'{voltas} chamadas'} ao {c.get('motor') or 'motor'}{modelo}, {tempo}."]
+    if total_do_post is not None:
+        linhas.append(f"Com os ajustes, este post já soma {_dolar(total_do_post)}.")
+    return "\n".join(linhas)
+
+
 def bloqueio_de_publicacao(p: Post) -> list[str]:
     """Os portões antes de publicar: por que este post NÃO pode ir ao Instagram agora (lista vazia = pode)."""
     motivos = []

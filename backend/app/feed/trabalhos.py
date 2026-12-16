@@ -25,9 +25,11 @@ class ErroTrabalho(Exception):
         self.status, self.codigo, self.mensagem = status, codigo, mensagem
 
 
-async def por_aviso(redis, texto: str, post: str | None = None) -> None:
-    """Uma linha para o Rafael, entregue pelo robô do feed na próxima volta."""
-    await redis.rpush(FILA, json.dumps({"tipo": "aviso", "op": None, "post": post, "texto": texto}))
+async def por_aviso(redis, texto: str, post: str | None = None, *, depois: bool = False) -> None:
+    """Uma linha para o Rafael, entregue pelo robô do feed na próxima volta. `depois`: sai depois das prévias daquela
+    volta (o gasto de um post chega depois da prévia dele, não antes)."""
+    ev = {"tipo": "aviso", "op": None, "post": post, "texto": texto}
+    await redis.rpush(FILA, json.dumps({**ev, "depois": True} if depois else ev))
 
 
 async def mudar_estado(repo, redis, trabalho_id: str, estado: str, mensagem: str = "", *, agora: datetime | None = None,

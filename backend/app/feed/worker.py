@@ -20,10 +20,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.central import config as central_config, janela
-from app.feed import central as feed_central
+from app.feed import central as feed_central, referencia, trabalhos
 from app.feed.instagram import ErroInstagram
 from app.feed.tipos import FINAIS, Post, Trabalho
-from app.feed.whatsapp import bloqueio_de_publicacao, msg_previa, msg_resultado, nome_do_post
+from app.feed.whatsapp import (bloqueio_de_publicacao, msg_pede_prints, msg_previa, msg_prints_prontos, msg_prints_soltos,
+                               msg_resultado, nome_do_post)
 
 logger = logging.getLogger(__name__)
 BRT = timezone(timedelta(hours=-3))
@@ -61,8 +62,10 @@ def _frase(nome: str) -> str:
 
 
 class Robo:
-    def __init__(self, *, redis, mensageiro, repo, agora=None, publicador=None):
+    def __init__(self, *, redis, mensageiro, repo, agora=None, publicador=None, baixar_midia=None):
         self.redis, self.m, self.repo = redis, mensageiro, repo
+        self.baixar_midia = baixar_midia    # (media_id) -> (bytes, mime): os prints que o Rafael manda pelo WhatsApp
+        self._depois: list[str] = []        # avisos que saem depois das prévias da volta (o gasto do post)
         self.pub = publicador           # None = publicação desligada (FEED_PUBLICAR diferente de true)
         self._agora = agora or (lambda: datetime.now(timezone.utc))
         self._recuperado = False
@@ -199,8 +202,11 @@ class Robo:
     async def _evento(self, e: dict) -> None:
         tipo, op = e.get("tipo"), e.get("op")
         if tipo == "aviso":         # o estúdio começou ou não conseguiu: a API escreveu o texto, o robô entrega
-            if (e.get("texto") or "").strip():
-                await self.m.texto(e["texto"].strip())
+            texto = (e.get("texto") or "").strip()
+            if texto and e.get("depois"):
+                self._depois.append(texto)
+            elif texto:
+                await self.m.texto(texto)
             return
         p = await self._post(e.get("post"))
         if not p:
@@ -287,12 +293,74 @@ class Robo:
             await self.m.botoes(corpo, botoes)
             await self._gravar(p, "revisao")
 
+    # ── referência do "faz um desse": o PC que não respondeu e os prints do WhatsApp ──
+
+    async def _baixar_prints(self, trabalho_id: str, ref: dict) -> None:
+        """Baixa os prints pendentes do WhatsApp e guarda na ordem em que chegaram (01, 02...)."""
+        arquivos = list(ref.get("arquivos") or [])
+        for m in ref.get("midias") or []:
+            if len(arquivos) >= referencia.MAX_IMAGENS or not self.baixar_midia:
+                break
+            try:
+                dados, mime = await self.baixar_midia(m["media"])
+                tipo = (mime or m.get("mime") or "").split(";")[0].strip().lower()
+                caminho = f"referencias/{trabalho_id}/{len(arquivos) + 1:02d}.{referencia.EXTENSAO.get(tipo, 'jpg')}"
+                await self.repo.guardar_arquivo(caminho, dados)
+                arquivos.append(caminho)
+            except Exception:  # noqa: BLE001 — um print que não baixou não segura os outros
+                logger.exception("[FEED] print %s do trabalho %s não baixou", m.get("media"), trabalho_id)
+        ref.update(arquivos=arquivos, midias=[], origem="prints")
+
+    async def cuidar_das_referencias(self) -> None:
+        agora = self._agora()
+        fila = sorted((t for t in await self.repo.trabalhos() if referencia.esperando(t)), key=lambda t: t.criado_em)
+        if not fila:
+            # Prints sem pedido: quando param de chegar, pergunta uma vez o que fazer com eles.
+            soltos = await referencia.prints_guardados(self.redis, agora)
+            if soltos and not await self.redis.get(referencia.CHAVE_AVISO) \
+                    and referencia.passou(referencia.ultimo_print(soltos), agora) >= referencia.SILENCIO_S:
+                await self.redis.set(referencia.CHAVE_AVISO, "1", ex=referencia.VALIDADE_PRINT_S)
+                await self.m.texto(msg_prints_soltos(len(soltos)))
+            return
+        novos = await referencia.tirar_prints(self.redis, agora)     # print que chega com pedido esperando é dele
+        for t in fila:
+            ref, mudou = dict(t.referencia), False
+            if t is fila[-1] and novos:
+                ref["midias"] = [*(ref.get("midias") or []), *novos]
+                ref["ultimo_print_em"] = referencia.ultimo_print(novos) or agora.isoformat()
+            if ref.get("midias"):
+                await self._baixar_prints(t.id, ref)
+                mudou = True
+            tem = bool(ref.get("arquivos"))
+            if tem and ref.get("origem") == "prints" and referencia.passou(ref.get("ultimo_print_em"), agora) >= referencia.SILENCIO_S:
+                ref["estado"], mudou = "pronta", True
+                if ref.get("avisar_pronta"):
+                    await self.m.texto(msg_prints_prontos(len(ref["arquivos"])))
+            elif not tem and ref["estado"] == "esperando_pc" and referencia.passou(ref.get("pedida_em"), agora) >= referencia.ESPERA_PC_S:
+                ref.update(estado="esperando_prints", prints_desde=agora.isoformat())
+                mudou = True
+                await self.m.texto(msg_pede_prints("Não consegui abrir o link de referência pelo seu PC (desligado ou sem resposta)."))
+            elif not tem and ref["estado"] == "esperando_prints" and referencia.passou(ref.get("prints_desde"), agora) >= referencia.ESPERA_PRINTS_S:
+                await trabalhos.mudar_estado(self.repo, self.redis, t.id, "erro", "os prints do post de referência não chegaram. "
+                                             "Mande o pedido de novo com os prints, ou descrevendo a estrutura do post.", agora=agora)
+                continue
+            if mudou:
+                t.referencia = ref
+                await self.repo.gravar_trabalho(t)
+
     async def volta(self) -> None:
         if not self._recuperado:
             await self.recuperar_interrompidos()
             self._recuperado = True
+        try:
+            await self.cuidar_das_referencias()
+        except Exception:  # noqa: BLE001 — a referência de um pedido não segura as prévias nem a publicação
+            logger.exception("[FEED] cuidar das referências falhou")
         await self.consumir_eventos()
         await self.mostrar_recebidos()
+        depois, self._depois = self._depois, []
+        for texto in depois:
+            await self.m.texto(texto)
         await self.publicar_agendados()
         await self.medir_publicados()
 
@@ -318,7 +386,8 @@ def montar(redis) -> Robo:
         raise RuntimeError("defina CENTRAL_ADMIN_PHONE (ou BLOG_ADMIN_PHONE)")
     template = e("CENTRAL_TEMPLATE_JANELA") or e("BLOG_TEMPLATE_JANELA")
     parametros = e("CENTRAL_TEMPLATE_PARAMETROS") or e("BLOG_TEMPLATE_PARAMETROS") or ""
-    m = janela.Prefixado(janela.Mensageiro(redis, get_provider(canal), admin, template,
+    provedor = get_provider(canal)
+    m = janela.Prefixado(janela.Mensageiro(redis, provedor, admin, template,
                                            parametros=[x.strip() for x in parametros.split(",") if x.strip()]),
                          feed_central.AGENTE.rotulo)
     publicador = None
@@ -328,4 +397,4 @@ def montar(redis) -> Robo:
         if not (e("META_IG_TOKEN") and e("META_IG_USER_ID")):
             logger.warning("[FEED] FEED_PUBLICAR=true sem META_IG_TOKEN/META_IG_USER_ID: todo clique em Publicar vai ser recusado")
         logger.info("[FEED] publicação no Instagram LIGADA")
-    return Robo(redis=redis, mensageiro=m, repo=RepoSupabase(get_supabase()), publicador=publicador)
+    return Robo(redis=redis, mensageiro=m, repo=RepoSupabase(get_supabase()), publicador=publicador, baixar_midia=provedor.download_media)
