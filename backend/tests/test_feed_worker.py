@@ -380,3 +380,86 @@ async def test_ajuste_em_post_ja_publicado_nao_vira_trabalho():
     await evento(redis, tipo="ajuste", op=None, post="endereco-a1", texto="muda a capa")
     await robo.volta()
     assert await repo.trabalhos() == [] and "já foi publicado" in p.enviados[-1][2]
+
+
+# ── resultado de 48 h ──
+
+class Medidor(Publicador):
+    def __init__(self, resultado=None, erro=None):
+        super().__init__()
+        self.resultado, self.erro_medir, self.medidas = resultado, erro, []
+
+    async def medir(self, midia_id):
+        self.medidas.append(midia_id)
+        if self.erro_medir:
+            raise self.erro_medir
+        return dict(self.resultado)
+
+
+NUMEROS = {"reach": 910, "views": 1500, "likes": 40, "comments": 6, "saved": 12, "shares": 9, "follows": 7, "profile_visits": 33}
+
+
+async def publicado(pub):
+    relogio = Relogio()
+    robo, repo, redis, p = await montar(publicador=pub, relogio=relogio)
+    await robo.volta()
+    await clicar(robo, redis)
+    assert (await post(repo)).estado == "publicado"
+    return robo, repo, relogio, p
+
+
+async def test_48_horas_depois_de_publicar_o_rafael_recebe_o_resultado_uma_vez():
+    pub = Medidor(NUMEROS)
+    robo, repo, relogio, p = await publicado(pub)
+    relogio.t = AGORA + timedelta(hours=47)
+    await robo.volta()
+    assert pub.medidas == [] and (await post(repo)).resultado is None
+    relogio.t = AGORA + timedelta(hours=48, minutes=5)
+    antes = len(p.enviados)
+    await robo.volta()
+    assert pub.medidas == ["17900000000000001"]
+    texto = p.enviados[-1][2]
+    assert len(p.enviados) == antes + 1 and texto.startswith("🖼️ Feed: ")
+    for trecho in ("48 h", "Este café tem endereço", "910", "7 seguidores", "33 visitas", "9 envios", "428", LINK):
+        assert trecho in texto, trecho
+    salvo = await post(repo)
+    assert salvo.resultado == NUMEROS and salvo.medido_em and salvo.estado == "publicado"
+    relogio.t = AGORA + timedelta(hours=60)
+    await robo.volta()
+    assert len(pub.medidas) == 1 and len(p.enviados) == antes + 1
+
+
+async def test_metrica_que_a_meta_nao_entregou_aparece_como_sem_dado_e_nao_como_zero():
+    pub = Medidor({"reach": 300, "shares": 2})
+    robo, repo, relogio, p = await publicado(pub)
+    relogio.t = AGORA + timedelta(hours=49)
+    await robo.volta()
+    texto = p.enviados[-1][2]
+    assert "300" in texto and "seguidores ganhos: sem dado" in texto and "0 seguidores" not in texto
+
+
+async def test_medicao_que_falha_tenta_de_novo_de_hora_em_hora_e_desiste_avisando_uma_vez():
+    pub = Medidor(erro=ErroInstagram("a Meta recusou ler as métricas: limite de chamadas"))
+    robo, repo, relogio, p = await publicado(pub)
+    antes = len(p.enviados)
+    relogio.t = AGORA + timedelta(hours=49)
+    await robo.volta()
+    await robo.volta()
+    assert len(pub.medidas) == 1 and len(p.enviados) == antes            # falhou calado e não insiste na mesma hora
+    for h in range(1, 12):
+        relogio.t = AGORA + timedelta(hours=49 + h, minutes=1)
+        await robo.volta()
+    assert len(pub.medidas) == 6                                         # seis tentativas e para
+    avisos = [x[2] for x in p.enviados[antes:]]
+    assert len(avisos) == 1 and "não consegui ler o resultado" in avisos[0].lower()
+    assert (await post(repo)).resultado is None
+
+
+async def test_sem_publicacao_ligada_ninguem_mede():
+    robo, repo, redis, p = await montar()
+    await robo.volta()
+    salvo = await post(repo)
+    salvo.estado, salvo.midia_id, salvo.publicado_em = "publicado", "1", (AGORA - timedelta(hours=72)).isoformat()
+    await repo.gravar_post(salvo)
+    await robo.volta()
+    assert (await post(repo)).resultado is None

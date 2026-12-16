@@ -230,3 +230,56 @@ def test_do_ambiente_usa_os_nomes_de_variavel_que_o_backend_ja_usa(monkeypatch):
     monkeypatch.setenv("META_PAGINA_ID", PAGINA)
     pub = instagram.do_ambiente()
     assert (pub.token, pub.ig_user_id, pub.pagina_id) == (TOKEN, IG, PAGINA)
+
+
+# ── medição do post publicado (resultado de 48 h) ──
+
+def _insights(**valores):
+    return httpx.Response(200, json={"data": [{"name": k, "values": [{"value": v}]} for k, v in valores.items()]})
+
+
+async def test_medir_le_as_metricas_de_feed_do_post():
+    pub, meta, _ = montar()
+    meta.falhas[("GET", "midia1/insights")] = _insights(reach=910, views=1500, likes=40, comments=6, saved=12, shares=9,
+                                                       follows=7, profile_visits=33, profile_activity=4)
+    r = await pub.medir("midia1")
+    assert r == {"reach": 910, "views": 1500, "likes": 40, "comments": 6, "saved": 12, "shares": 9, "follows": 7,
+                 "profile_visits": 33, "profile_activity": 4}
+    pedido = meta.de("GET", "midia1/insights")[0][2]
+    assert "follows" in pedido["metric"] and "profile_visits" in pedido["metric"] and pedido["access_token"] == TOKEN
+
+
+async def test_medir_aceita_total_value_e_ignora_metrica_sem_numero():
+    pub, meta, _ = montar()
+    meta.falhas[("GET", "midia1/insights")] = httpx.Response(200, json={"data": [
+        {"name": "reach", "total_value": {"value": 300}}, {"name": "shares", "values": [{"value": 2}]}, {"name": "follows", "values": []}]})
+    assert await pub.medir("midia1") == {"reach": 300, "shares": 2}
+
+
+async def test_medir_cai_para_as_metricas_basicas_quando_a_meta_recusa_as_de_feed():
+    pub, meta, _ = montar()
+    respostas = [httpx.Response(400, json={"error": {"message": "does not support the follows metric for this media product type"}}),
+                 _insights(reach=500, shares=3)]
+
+    class Fila:
+        def __bool__(self): return True
+    original = meta.__call__
+
+    def chamar(req):
+        if req.url.path.endswith("midia1/insights"):
+            meta.chamadas.append((req.method, "midia1/insights", dict(req.url.params)))
+            return respostas.pop(0)
+        return original(req)
+
+    pub2 = Publicador(TOKEN, IG, PAGINA, transporte=httpx.MockTransport(chamar))
+    assert await pub2.medir("midia1") == {"reach": 500, "shares": 3}
+    segundo = meta.de("GET", "midia1/insights")[1][2]
+    assert "follows" not in segundo["metric"] and "reach" in segundo["metric"]
+
+
+async def test_medir_que_falha_levanta_erro_sem_o_token():
+    pub, meta, _ = montar()
+    meta.falhas[("GET", "midia1/insights")] = httpx.Response(400, json={"error": {"message": f"token {TOKEN} sem permissão"}})
+    with pytest.raises(ErroInstagram) as e:
+        await pub.medir("midia1")
+    assert TOKEN not in str(e.value)
