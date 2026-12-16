@@ -39,7 +39,12 @@ TETO_COMANDO_S = 420
 PASTA_POSTS = ("instagram", "feed", "posts")
 COMANDO = "instagram/feed/estudio.py"
 IMAGENS = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
-LIMITE_LEITURA = 60_000             # caracteres que uma leitura devolve ao modelo
+LIMITE_LEITURA = 40_000             # caracteres que uma leitura devolve ao modelo
+LIMITE_LINHA = 1_500                # uma linha maior que isto (SVG, base64) entra cortada: no ensaio, um SVG de 20 linhas
+                                    # pôs 60 mil tokens no histórico e eles foram pagos em todas as voltas seguintes
+# O Gemini cobra menos pelo token de entrada que veio do cache implícito. As tabelas lidas em 16/12/2026 dão de 10% a
+# 20% do preço de entrada para o gemini-3.8-flash; a conta usa o lado caro.
+FRACAO_CACHE = 0.2
 LIMITE_ARQUIVO = 1_000_000
 LIMITE_GRAVACAO = 400_000
 LIMITE_SAIDA = 12_000               # caracteres da saída de um comando (o fim é o que importa)
@@ -231,6 +236,8 @@ class Ferramentas:
         inicio = max(1, _inteiro(a.get("inicio"), 1))
         quantas = max(1, _inteiro(a.get("linhas"), 600))
         pedaco = linhas[inicio - 1:inicio - 1 + quantas]
+        pedaco = [linha if len(linha) <= LIMITE_LINHA else f"{linha[:LIMITE_LINHA]} [... linha cortada: tinha {len(linha)} caracteres]"
+                  for linha in pedaco]
         texto = "\n".join(f"{inicio + i}\t{linha}" for i, linha in enumerate(pedaco))
         fim = inicio - 1 + len(pedaco)
         if len(texto) > LIMITE_LEITURA:
@@ -590,15 +597,17 @@ def criar_executor_gemini(*, modelo: str | None = None, chave: str | None = None
 
         ferramentas = Ferramentas(p.cwd, env=env, extras=extras, python=python, consultar=consultar or _consultar_padrao(modelo))
         contents: list = [types.Content(role="user", parts=[types.Part(text=p.prompt)])]
-        voltas = entrada = saida = buscas = cobrancas = 0
+        voltas = entrada = saida = cache = buscas = cobrancas = 0
         ultimo_texto: str | None = None
 
         def custo() -> float | None:
-            return custo_tokens(modelo, entrada, saida, agora())
+            cheio = custo_tokens(modelo, entrada, saida, agora())
+            do_cache = custo_tokens(modelo, cache, 0, agora())
+            return None if cheio is None else cheio - (do_cache or 0) * (1 - FRACAO_CACHE)
 
         def fim(ok: bool, erro: str | None = None, **extra) -> ResultadoSessao:
             return ResultadoSessao(ok=ok, erro=limpo(erro)[:300] if erro else None, ultimo_texto=ultimo_texto, voltas=voltas,
-                                   custo_usd=custo(), tokens_entrada=entrada, tokens_saida=saida, buscas=buscas, modelo=modelo, **extra)
+                                   custo_usd=custo(), tokens_entrada=entrada, tokens_cache=cache, tokens_saida=saida, buscas=buscas, modelo=modelo, **extra)
 
         while True:
             r = None
@@ -619,6 +628,7 @@ def criar_executor_gemini(*, modelo: str | None = None, chave: str | None = None
             uso = r.usage_metadata
             entrada += int(getattr(uso, "prompt_token_count", 0) or 0)
             saida += int(getattr(uso, "billed_output_tokens", 0) or 0)
+            cache += int(getattr(uso, "cached_content_token_count", 0) or 0)
             gasto = custo()
             if gasto is not None and gasto >= teto_usd:
                 return fim(False, f"passou do teto de gasto por trabalho (US$ {gasto:.2f} de US$ {teto_usd:.2f})")

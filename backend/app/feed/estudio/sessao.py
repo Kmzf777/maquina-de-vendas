@@ -68,7 +68,8 @@ class ResultadoSessao:
     # não abre, ou falta a pasta do conteúdo). O laço pausa a fila.
     pausa: str | None = None
     # O que a sessão gastou. O motor Claude só sabe o custo (o CLI informa); o Gemini conta os tokens e calcula.
-    tokens_entrada: int = 0
+    tokens_entrada: int = 0             # inclui os que vieram do cache
+    tokens_cache: int = 0
     tokens_saida: int = 0
     buscas: int = 0
     modelo: str | None = None

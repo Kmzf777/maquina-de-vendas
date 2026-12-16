@@ -232,7 +232,7 @@ class Estudio:
         self._ultima_tentativa = inicio
         r, estourou_tempo = await self._rodar_sessao(t)
         self._log("sessao-fim", id=t.id, ok=r.ok, segundos=round((self._agora() - inicio).total_seconds()), voltas=r.voltas,
-                  custo_usd=r.custo_usd, motor=self.nome_motor, modelo=r.modelo, tokens_entrada=r.tokens_entrada or None,
+                  custo_usd=r.custo_usd, motor=self.nome_motor, modelo=r.modelo, tokens_entrada=r.tokens_entrada or None, tokens_cache=r.tokens_cache or None,
                   tokens_saida=r.tokens_saida or None, buscas=r.buscas or None, pausa=r.pausa, erro=(r.erro or "")[:200] or None)
 
         if r.pausa:
@@ -279,6 +279,7 @@ class Estudio:
                 "motor": self.nome_motor, "modelo": r.modelo or c.get("modelo"),
                 "usd": round(float(c.get("usd") or 0) + float(r.custo_usd or 0), 6),
                 "tokens_entrada": int(c.get("tokens_entrada") or 0) + r.tokens_entrada,
+                "tokens_cache": int(c.get("tokens_cache") or 0) + r.tokens_cache,
                 "tokens_saida": int(c.get("tokens_saida") or 0) + r.tokens_saida,
                 "buscas": int(c.get("buscas") or 0) + r.buscas, "voltas": int(c.get("voltas") or 0) + r.voltas,
                 "segundos": int(c.get("segundos") or 0) + segundos, "sessoes": int(c.get("sessoes") or 0) + 1,
