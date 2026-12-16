@@ -10,6 +10,7 @@ import httpx
 
 from app.config import get_settings
 from app.db.supabase import get_supabase, db_call
+from app.broadcast import trava_48h
 from app.db.paginacao import paginar
 from app.whatsapp.registry import get_provider
 from app.channels.service import get_channel_by_id
@@ -1800,6 +1801,20 @@ async def process_single_broadcast(broadcast: dict):
                 lead.get("id"), lead.get("phone"), dedup_reason,
             )
             mark_broadcast_lead_failed(bl["id"], dedup_reason)
+            increment_broadcast_failed(broadcast_id)
+            continue
+
+        # CAMADA 2.3 — trava de 48 h (H117, 16/12/2026): no máximo 1 mensagem de marketing
+        # por lead a cada 48 h. Quem recebeu toque automático do João nas últimas 48 h é
+        # pulado, salvo "enviar mesmo assim" na tela (`liberado_trava_48h`).
+        trava_reason = trava_48h.motivo_trava_48h(
+            sb, lead.get("id"), liberado=bool(bl.get("liberado_trava_48h")))
+        if trava_reason:
+            logger.warning(
+                "[BROADCAST][TRAVA_48H] lead %s (%s) — envio pulado (%s)",
+                lead.get("id"), lead.get("phone"), trava_reason,
+            )
+            mark_broadcast_lead_failed(bl["id"], trava_reason)
             increment_broadcast_failed(broadcast_id)
             continue
 
