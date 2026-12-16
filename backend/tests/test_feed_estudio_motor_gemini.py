@@ -26,7 +26,7 @@ alvo = (a[1] if a[:1] == ["enviar"] else a[0] if a else "").replace("\\", "/").r
 if len(a) > 1 and a[0] == "neto":
     while True:
         open(a[1], "a").write("x"); time.sleep(0.02)
-if a[:1] == ["localizar"]:
+if a[:1] in (["localizar"], ["copiar"]):
     print(os.path.join(os.getcwd(), "instagram", "feed", "posts", a[1]))
 elif a[:1] == ["enviar"] and alvo == "recusa":
     print("RECUSADO: 422 id fora do padrao"); sys.exit(1)
@@ -409,3 +409,10 @@ async def test_linha_gigante_de_svg_ou_base64_e_cortada_na_leitura(conteudo):
     (conteudo / "produtos" / "gravura.svg").write_text('<svg>\n<path d="' + "M0 0L1 1" * 20000 + '"/>\n</svg>\n', encoding="utf-8")
     r = await ferramentas(conteudo).chamar("ler_arquivo", {"caminho": "produtos/gravura.svg"})
     assert len(r.texto) < 4000 and "linha cortada" in r.texto and "</svg>" in r.texto
+
+
+async def test_estudio_copiar_passa_so_com_um_id_de_post(conteudo):
+    f = ferramentas(conteudo)
+    assert "eco" in (await f.chamar("estudio", {"argumentos": ["copiar", "eco"]})).texto
+    for ruim in (["copiar"], ["copiar", "../fora"], ["copiar", "eco", "outro"], ["copiar", "Eco Post"]):
+        assert (await f.chamar("estudio", {"argumentos": ruim})).texto.startswith("RECUSADO"), ruim
