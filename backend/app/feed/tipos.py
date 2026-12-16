@@ -31,6 +31,11 @@ class Post:
     publicado_em: str | None = None
     midia_id: str | None = None     # id da mídia no Instagram
     erro: str | None = None
+    # Resultado de 48 h: as métricas da Meta pelo nome dela (reach, shares, follows, profile_visits...).
+    resultado: dict | None = None
+    medido_em: str | None = None
+    medicao_tentativas: int = 0
+    medicao_proxima: str | None = None  # depois de uma leitura que falhou, quando tentar de novo
     criado_em: str = ""
     atualizado_em: str = ""
 

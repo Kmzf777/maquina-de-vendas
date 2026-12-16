@@ -24,6 +24,10 @@ import httpx
 logger = logging.getLogger(__name__)
 GRAPH = "https://graph.facebook.com/v25.0"
 MAX_LAMINAS = 10
+# As métricas que a API entrega para post de feed (medido em 15/12/2026 no coletor da central-claude,
+# src/agentes/instagram/metricas/coletor.ts). Se a Meta recusar as três últimas, vale a lista básica.
+METRICAS_BASE = ("reach", "views", "likes", "comments", "saved", "shares")
+METRICAS_FEED = (*METRICAS_BASE, "follows", "profile_visits", "profile_activity")
 
 
 class ErroInstagram(Exception):
@@ -167,6 +171,33 @@ class Publicador:
                         await self._pedir(c, "DELETE", foto, "apagar a foto temporária", token=token)
                     except Exception as exc:  # noqa: BLE001 — foto não publicada que sobra não aparece em lugar nenhum
                         logger.warning("[FEED] não apaguei a foto temporária %s: %s", foto, self._limpar(str(exc)))
+
+
+    async def medir(self, midia_id: str) -> dict[str, int]:
+        """As métricas do post publicado, pelo nome da Meta (reach, shares, follows, profile_visits...). Só entram as
+        que vieram com número: métrica ausente não vira zero."""
+        if not (self.token and midia_id):
+            raise ErroInstagram("faltam META_IG_TOKEN ou o id da mídia para ler as métricas")
+        async with httpx.AsyncClient(transport=self._transporte, timeout=30) as c:
+            for i, metricas in enumerate((METRICAS_FEED, METRICAS_BASE)):
+                try:
+                    j = await self._pedir(c, "GET", f"{midia_id}/insights", "ler as métricas", params={"metric": ",".join(metricas)})
+                except ErroInstagram:
+                    if i == 1:
+                        raise
+                    continue
+                r: dict[str, int] = {}
+                for item in j.get("data") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    valores = item.get("values") or []
+                    v = valores[0].get("value") if valores and isinstance(valores[0], dict) else None
+                    if v is None and isinstance(item.get("total_value"), dict):
+                        v = item["total_value"].get("value")
+                    if isinstance(v, (int, float)) and not isinstance(v, bool):
+                        r[str(item.get("name"))] = int(v)
+                return r
+        return {}
 
 
 def do_ambiente() -> Publicador:

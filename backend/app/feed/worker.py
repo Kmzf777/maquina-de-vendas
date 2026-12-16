@@ -23,12 +23,13 @@ from app.central import config as central_config, janela
 from app.feed import central as feed_central
 from app.feed.instagram import ErroInstagram
 from app.feed.tipos import FINAIS, Post, Trabalho
-from app.feed.whatsapp import bloqueio_de_publicacao, msg_previa, nome_do_post
+from app.feed.whatsapp import bloqueio_de_publicacao, msg_previa, msg_resultado, nome_do_post
 
 logger = logging.getLogger(__name__)
 BRT = timezone(timedelta(hours=-3))
 SEM_PUBLICACAO = "A publicação no Instagram ainda não está ligada: nada foi postado."
 PEDE_DATA = "Responda com o dia e a hora no formato DD/MM HH:MM (horário de Brasília), por exemplo 18/12 19:00."
+MEDICAO_HORAS, MEDICAO_TENTATIVAS = 48, 6
 CONFIRA = "Confira o perfil do Instagram antes de qualquer nova tentativa. O post ficou parado com erro para não sair duas vezes."
 _FOI = {"aprovado": "aprovado", "descartado": "descartado", "publicado": "publicado"}
 VIRADA_DE_ANO = timedelta(days=180)
@@ -150,6 +151,40 @@ class Robo:
                 except Exception:  # noqa: BLE001 — um post ruim não segura os outros
                     logger.exception("[FEED] agendado %s falhou", p.id)
 
+    # ── resultado de 48 h ──
+
+    async def medir_publicados(self) -> None:
+        """Post publicado há 48 h ou mais e ainda sem resultado: lê as métricas na Meta, guarda e manda ao Rafael.
+        Leitura que falha é tentada de novo de hora em hora, até MEDICAO_TENTATIVAS; depois avisa uma vez e para."""
+        if not self.pub or not hasattr(self.pub, "medir"):
+            return
+        agora = self._agora()
+        for p in await self.repo.posts():
+            if p.estado != "publicado" or p.resultado is not None or not p.midia_id or not p.publicado_em \
+                    or p.medicao_tentativas >= MEDICAO_TENTATIVAS:
+                continue
+            try:
+                if datetime.fromisoformat(p.publicado_em) + timedelta(hours=MEDICAO_HORAS) > agora:
+                    continue
+                if p.medicao_proxima and datetime.fromisoformat(p.medicao_proxima) > agora:
+                    continue
+            except ValueError:
+                continue
+            try:
+                numeros = await self.pub.medir(p.midia_id)
+            except Exception as exc:  # noqa: BLE001 — a Meta fora do ar não pode segurar a volta do robô
+                logger.warning("[FEED] medição de %s falhou: %s", p.id, exc)
+                p.medicao_tentativas += 1
+                p.medicao_proxima = (agora + timedelta(hours=1)).isoformat()
+                await self.repo.gravar_post(p)
+                if p.medicao_tentativas >= MEDICAO_TENTATIVAS:
+                    await self.m.texto(f"⚠️ Não consegui ler o resultado de 48 h de {nome_do_post(p)} na Meta "
+                                       f"({MEDICAO_TENTATIVAS} tentativas). {p.permalink or ''}".strip())
+                continue
+            p.resultado, p.medido_em = numeros, agora.isoformat()
+            await self.repo.gravar_post(p)
+            await self.m.texto(msg_resultado(p))
+
     async def recuperar_interrompidos(self) -> None:
         """Ao subir: post em `publicando` ficou de um robô que caiu no meio. Não republica; avisa e para."""
         for p in await self.repo.posts():
@@ -259,6 +294,7 @@ class Robo:
         await self.consumir_eventos()
         await self.mostrar_recebidos()
         await self.publicar_agendados()
+        await self.medir_publicados()
 
 
 def ativo() -> bool:

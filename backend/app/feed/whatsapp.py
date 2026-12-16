@@ -84,6 +84,35 @@ def _laudo(p: Post) -> str:
     return " ".join(partes) or "Conferência automática: sem pendência."
 
 
+# Mediana dos carrosséis da conta de outubro a dezembro de 2026 (especificação, seção 13): a régua do resultado.
+MEDIANA_ALCANCE, MEDIANA_ENVIOS = 428, 3.5
+
+
+def msg_resultado(p: Post) -> str:
+    """O resultado de 48 h. A ordem é a meta do agente: seguidores ganhos, visitas ao perfil, envios e alcance."""
+    r = p.resultado or {}
+
+    def n(chave: str, um: str, varios: str, vazio: str) -> str:
+        v = r.get(chave)
+        if v is None:
+            return f"{vazio}: sem dado"
+        return f"{v:,} {um if v == 1 else varios}".replace(",", ".")
+
+    alcance = r.get("reach")
+    linhas = [
+        f"📊 Resultado de 48 h de {nome_do_post(p)}",
+        f"• {n('follows', 'seguidor ganho', 'seguidores ganhos', 'seguidores ganhos')}",
+        f"• {n('profile_visits', 'visita ao perfil', 'visitas ao perfil', 'visitas ao perfil')}",
+        f"• {n('shares', 'envio', 'envios', 'envios')} (mediana dos carrosséis: {str(MEDIANA_ENVIOS).replace('.', ',')})",
+        (f"• alcance: {alcance:,}".replace(",", ".") if alcance is not None else "• alcance: sem dado") + f" (mediana dos carrosséis: {MEDIANA_ALCANCE})",
+        f"• {n('saved', 'salvamento', 'salvamentos', 'salvamentos')}, {n('likes', 'curtida', 'curtidas', 'curtidas')}, "
+        f"{n('comments', 'comentário', 'comentários', 'comentários')}",
+    ]
+    if p.permalink:
+        linhas.append(p.permalink)
+    return "\n".join(linhas)
+
+
 def msg_previa(p: Post) -> tuple[str, list[tuple[str, str]]]:
     n = len(p.laminas)
     cabeca = (f"Prévia de {nome_do_post(p)} (versão {p.versao}): {n} {'lâmina' if n == 1 else 'lâminas'}"
