@@ -106,6 +106,13 @@ export function postgrestFalso(tabelas: Record<string, Linha[]>, opcoes: OpcoesD
       gte: (c: string, v: unknown) => filtro("gte", c, v, (l) => l[c] != null && comparar(l[c], v) >= 0),
       lte: (c: string, v: unknown) => filtro("lte", c, v, (l) => l[c] != null && comparar(l[c], v) <= 0),
       is: (c: string, v: unknown) => filtro("is", c, v, (l) => (l[c] ?? null) === v),
+      // `like` do PostgREST: `%` = qualquer sequência, `_` = um caractere.
+      like: (c: string, padrao: string) => {
+        const re = new RegExp(
+          "^" + padrao.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".") + "$",
+        );
+        return filtro("like", c, padrao, (l) => typeof l[c] === "string" && re.test(l[c] as string));
+      },
       in(c: string, itens: unknown[]) {
         conferirIn(itens);
         const conjunto = new Set(itens);
