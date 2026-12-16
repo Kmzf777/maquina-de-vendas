@@ -215,8 +215,33 @@ serviço sobe com a imagem da API como reserva (sem o `claude`: se estiver ligad
    aparece `[ESTUDIO] subiu`.
 7. Pedir um post pelo WhatsApp e acompanhar: "o estúdio começou...", depois a prévia.
 
+## Referência do "faz um desse" e gasto por trabalho (16/12/2026)
+
+O Instagram pede login para mostrar um post e a VPS não tem navegador logado. A referência chega ao estúdio como
+**imagens**, guardadas no trabalho (`Trabalho.referencia`, `app/feed/referencia.py`):
+
+- **Leitor do PC** (`Canastra-Content-Creator/instagram/feed/leitor-referencia.mjs`, sem IA): pergunta
+  `GET /api/agente-feed/referencias` a cada 20 s (isso também marca o PC como ligado por 90 s), abre o link num
+  Chrome em perfil próprio (login feito pelo Rafael, conta pessoal), passa pelas lâminas e envia imagens e legenda
+  por `POST /api/agente-feed/trabalhos/{id}/referencia`. Se não conseguir, envia `{"erro": "..."}`.
+- **Prints pelo WhatsApp**: toda imagem do dono vai para a lista Redis `feed:prints` (o roteador da central entrega
+  ao feed; a legenda da imagem segue para a central como texto). O robô baixa os prints, guarda em
+  `referencias/<trabalho>/NN.jpg` no bucket `feed` e fecha o lote depois de 40 s sem print novo.
+- PC desligado no pedido: a ValerIA pede os prints na hora. PC ligado que não devolve em 3 min, ou que devolve
+  erro: o robô pede os prints. 2 h sem prints: o trabalho vira `erro` avisado.
+- O estúdio só pega o trabalho com a referência `pronta`; baixa as imagens para
+  `/workspace/instagram/feed/referencias/<trabalho>/`, cita os arquivos no pedido da sessão e apaga a pasta no fim.
+
+**Gasto:** quando um trabalho acaba (com prévia ou com erro), o estúdio põe na fila um aviso com dólar, tokens de
+entrada, em cache e de saída, chamadas, modelo e tempo (`msg_custo`). O robô entrega depois da prévia da mesma volta.
+
+Nada disso tem variável nova no `.env`. O que precisa existir no PC: Node 22+, Chrome, `FEED_API_URL` e
+`FEED_API_TOKEN` no `.env` da central-claude, e o login feito uma vez (`leitor-referencia.ps1 login`).
+
 ## Limites conhecidos
+- O leitor do PC lê o que a página mostra a uma conta logada; se o Instagram mudar a página, ele devolve erro e o
+  Rafael recebe o pedido de prints. Teto de 12 leituras por hora.
 - O robô roda na mesma volta do blog. Enquanto o blog transcreve ou redige um guia, a prévia, os avisos do estúdio e
   o agendado do feed esperam: o agendado pode sair com atraso.
 - A publicação segura a volta do robô enquanto a Meta processa as imagens (segundos; no máximo 5 minutos por contêiner).
-- O resultado de 48 h e o registro em `instagram/publicacoes.jsonl` e na agenda (especificação, seção 11) ainda não foram feitos.
+- O registro em `instagram/publicacoes.jsonl` e na agenda (especificação, seção 11) ainda não foi feito.
