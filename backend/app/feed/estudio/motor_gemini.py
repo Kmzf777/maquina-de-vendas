@@ -5,7 +5,7 @@ depende do login nem da assinatura do Claude. O motor Claude (sessao.py) continu
 As cercas são as mesmas do motor Claude, só que aqui quem as garante é este arquivo, e não o CLI:
  - ler, listar e buscar: só dentro da pasta do conteúdo (/workspace);
  - gravar e editar: só dentro de `instagram/feed/posts/`;
- - comando: só `python instagram/feed/estudio.py`, sem shell, e só para renderizar, enviar ou localizar um post;
+ - comando: só `python instagram/feed/estudio.py`, sem shell, e só para renderizar, enviar, localizar ou copiar um post;
  - o comando roda com o ambiente fechado de `sessao.env_sessao` (nenhum segredo do backend) e o token do backend é
    trocado por `***` em tudo o que volta para o modelo;
  - a imagem renderizada volta para o modelo como imagem (`ver_imagem`), para ele criticar o que desenhou;
@@ -100,7 +100,9 @@ DECLARACOES: list[dict] = [
               _texto("antigo", "o trecho exato a trocar"), _texto("novo", "o trecho que entra no lugar")),
     _declarar("estudio", "Roda `python instagram/feed/estudio.py` com estes argumentos. Renderizar e conferir: "
               "[\"instagram/feed/posts/<id>\"]. Enviar a prévia (último passo): [\"enviar\", \"instagram/feed/posts/<id>\", "
-              "\"--trabalho\", \"<id do trabalho>\"]. Achar a pasta de um post: [\"localizar\", \"<id>\"]. Devolve o código de "
+              "\"--trabalho\", \"<id do trabalho>\"]. Achar a pasta de um post: [\"localizar\", \"<id>\"]. Copiar um post da prova de "
+              "conceito para posts/ antes de "
+              "ajustar: [\"copiar\", \"<id>\"]. Devolve o código de "
               "saída e o que o comando imprimiu.",
               {"nome": "argumentos", "tipo": {"type": "array", "items": {"type": "string"}, "description": "os argumentos, um por item"},
                "obrigatorio": True}),
@@ -384,9 +386,9 @@ class Ferramentas:
                 raise Recusa(f"opção desconhecida: {caminho}")
             self._resolver(caminho, base=self.posts, estrito=True)
 
-        if a[0] == "localizar":
+        if a[0] in ("localizar", "copiar"):
             if len(a) != 2 or not _ID_POST.fullmatch(a[1]):
-                raise Recusa("uso: [\"localizar\", \"<id do post>\"] (minúsculas, números e hífen)")
+                raise Recusa(f"uso: [\"{a[0]}\", \"<id do post>\"] (minúsculas, números e hífen)")
             return a
         if a[0] == "enviar":
             resto, pastas, i = a[1:], [], 0
