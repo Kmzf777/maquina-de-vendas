@@ -34,6 +34,8 @@ def _nps(no="aguardando_nota", segmento="atacado"):
 
 @pytest.fixture
 def ambiente(monkeypatch):
+    monkeypatch.setenv("PESQUISA_PERDA_ENVIO", "on")
+    monkeypatch.delenv("NPS_POS_VENDA_ENVIO", raising=False)
     g = MagicMock()
     g.gravar_perda.return_value = True
     g.gravar_nota.return_value = True
@@ -57,6 +59,13 @@ def ambiente(monkeypatch):
 
 async def _tratar(amb, texto):
     return await resposta.tratar_resposta(LEAD, CONV, CANAL, texto, provider=amb["provider"])
+
+
+async def test_com_as_duas_pesquisas_desligadas_nem_le_o_banco(ambiente, monkeypatch):
+    monkeypatch.delenv("PESQUISA_PERDA_ENVIO", raising=False)
+    ambiente["estado"]["aberta"] = _perda()
+    assert await _tratar(ambiente, "Não vou comprar") is False
+    ambiente["g"].pesquisa_aberta.assert_not_called()
 
 
 async def test_sem_pesquisa_aberta_nao_consome(ambiente):

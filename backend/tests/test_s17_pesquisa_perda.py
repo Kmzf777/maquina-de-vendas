@@ -140,7 +140,8 @@ def test_ninguem_importa_o_modulo_ainda():
     )
     # 15/12 (H116): o gatilho de envio usa a árvore (nome do template) e o agendador cita o
     # tipo de job "pesquisa_perda" (despacho e isenção de ai_disabled).
-    assert quem == ["follow_up/scheduler.py", "pesquisas/envio.py", "pesquisas/gravacao.py"]
+    assert quem == ["follow_up/scheduler.py", "pesquisas/envio.py", "pesquisas/gravacao.py",
+                    "pesquisas/resposta.py"]
 
 
 @pytest.mark.parametrize("frase,quando", [
