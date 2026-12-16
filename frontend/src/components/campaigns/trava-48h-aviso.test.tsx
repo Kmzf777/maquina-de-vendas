@@ -1,4 +1,6 @@
 /**
+ * @vitest-environment jsdom
+ *
  * Aviso da trava 1 da H117 no detalhe do disparo (16/12/2026).
  *
  * "9 A 10 A 11 A e opção de enviar mesmo assim": quem recebeu mensagem automática do João
