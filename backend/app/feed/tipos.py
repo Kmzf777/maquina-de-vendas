@@ -53,6 +53,9 @@ class Trabalho:
     criado_em: str = ""
     feito_em: str | None = None
     erro: str | None = None         # o motivo, quando o estúdio não conseguiu
+    # O que o estúdio gastou neste trabalho, somando as sessões: motor, modelo, usd, tokens_entrada, tokens_saida,
+    # buscas, voltas, segundos, sessoes. O custo de um post é a soma dos trabalhos que apontam para ele.
+    custo: dict | None = None
 
     def para_dict(self) -> dict:
         return asdict(self)

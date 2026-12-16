@@ -44,7 +44,8 @@ ESPERA_MORTE_S = 3.0
 # `result` de sucesso e sai com código 1. Sem credencial nenhuma: "Invalid API key · Please run /login".
 _SEM_LOGIN = re.compile(r"failed to authenticate|oauth (session|token)[^.\n]{0,40}expired|invalid api key|please run /login"
                         r"|not logged in|authentication_error", re.I)
-_SEM_COTA = re.compile(r"usage limit reached|you'?ve hit your (usage )?limit|hit your limit", re.I)
+# "credit balance is too low": a conta da API da Anthropic (ANTHROPIC_API_KEY, pago por uso) ficou sem crédito.
+_SEM_COTA = re.compile(r"usage limit reached|you'?ve hit your (usage )?limit|hit your limit|credit balance is too low", re.I)
 
 
 @dataclass
@@ -62,9 +63,15 @@ class ResultadoSessao:
     voltas: int = 0                     # chamadas de ferramenta
     custo_usd: float | None = None
     estourou_voltas: bool = False
-    # A sessão nem começou por um motivo que vale para todos os trabalhos: "login" (vencido ou ausente), "limite"
-    # (cota de uso do Claude) ou "ambiente" (o `claude` não abre, ou falta a pasta do conteúdo). O laço pausa a fila.
+    # A sessão nem começou por um motivo que vale para todos os trabalhos: "login" (do Claude, vencido ou ausente),
+    # "chave" (a chave da API do motor falta ou foi recusada), "limite" (cota de uso do motor) ou "ambiente" (o motor
+    # não abre, ou falta a pasta do conteúdo). O laço pausa a fila.
     pausa: str | None = None
+    # O que a sessão gastou. O motor Claude só sabe o custo (o CLI informa); o Gemini conta os tokens e calcula.
+    tokens_entrada: int = 0
+    tokens_saida: int = 0
+    buscas: int = 0
+    modelo: str | None = None
 
 
 ExecutorSessao = Callable[[PedidoSessao], Awaitable[ResultadoSessao]]

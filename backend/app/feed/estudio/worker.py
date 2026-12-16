@@ -5,7 +5,10 @@ sem BLOG_ATIVO). Variáveis (docs/agente-feed.md):
 
   FEED_API_URL                 a API pela rede interna (o docker-compose define); o `estudio.py enviar` manda para ela
   FEED_API_TOKEN               opcional: sem ele vale o AGENTE_FEED_TOKEN do próprio backend
-  FEED_ESTUDIO_MODELO          opcional, `--model` da sessão
+  FEED_ESTUDIO_MOTOR           `gemini` (padrão: laço próprio com a GEMINI_API_KEY do backend) ou `claude` (Claude Code
+                               CLI; com ANTHROPIC_API_KEY é pago por uso, sem ela usa o login feito no contêiner)
+  FEED_ESTUDIO_MODELO          opcional, o modelo da sessão (padrão do Gemini: gemini-3.8-flash)
+  FEED_ESTUDIO_TETO_USD        opcional, teto de gasto por trabalho no motor Gemini, em dólar (padrão 1.5)
   FEED_ESTUDIO_TETO_MIN        opcional, teto de tempo por trabalho (padrão 20)
   FEED_ESTUDIO_TETO_VOLTAS     opcional, teto de chamadas de ferramenta por trabalho (padrão 400)
   FEED_ESTUDIO_INTERVALO_S     opcional, espera entre consultas à fila vazia (padrão 30)
@@ -21,8 +24,11 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from app.feed.estudio.pedido import ESTUDIO_MD, ESTUDIO_PY
+from app.feed.estudio.motor_gemini import TETO_USD, criar_executor_gemini
 from app.feed.estudio.servico import INTERVALO_S, TETO_S, TETO_VOLTAS, Estudio
 from app.feed.estudio.sessao import criar_executor
+
+MOTORES = {"gemini": "Gemini", "claude": "Claude"}
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +46,8 @@ class Config:
     teto_s: float
     teto_voltas: int
     intervalo_s: float
+    motor: str = "gemini"
+    teto_usd: float = TETO_USD
 
 
 def ativo(env: Mapping[str, str] | None = None) -> bool:
@@ -62,7 +70,11 @@ def ler_config(env: Mapping[str, str]) -> Config:
                                        ("AGENTE_FEED_TOKEN (o token do agente de feed)", token)) if not valor]
     if faltam:
         raise ConfigIncompleta(f"o estúdio não subiu: falta no ambiente {' e '.join(faltam)}")
+    motor = (env.get("FEED_ESTUDIO_MOTOR") or "").strip().lower() or "gemini"
+    if motor not in MOTORES:
+        raise ConfigIncompleta(f"o estúdio não subiu: FEED_ESTUDIO_MOTOR tem de ser {' ou '.join(MOTORES)}")
     return Config(
+        motor=motor, teto_usd=_positivo(env.get("FEED_ESTUDIO_TETO_USD"), TETO_USD),
         url=url, token=token,
         workspace=(env.get("FEED_ESTUDIO_WORKSPACE") or "").strip() or "/workspace",
         modelo=(env.get("FEED_ESTUDIO_MODELO") or "").strip() or None,
@@ -72,13 +84,30 @@ def ler_config(env: Mapping[str, str]) -> Config:
     )
 
 
+def extras_da_sessao(c: Config, env: Mapping[str, str]) -> dict[str, str]:
+    """O que entra no ambiente fechado da sessão além da lista de `sessao.ENV_PASSA`. A chave da Anthropic só passa
+    quando o motor é o Claude (com ela o CLI cobra por uso e dispensa o login); a do Gemini nunca passa: quem fala
+    com o Gemini é o processo do estúdio, não o comando que a sessão roda."""
+    extras = {"FEED_API_URL": c.url, "FEED_API_TOKEN": c.token}
+    chave = (env.get("ANTHROPIC_API_KEY") or "").strip()
+    if c.motor == "claude" and chave:
+        extras["ANTHROPIC_API_KEY"] = chave
+    return extras
+
+
 def montar(redis, repo, env: Mapping[str, str] | None = None) -> Estudio:
     env = os.environ if env is None else env
     c = ler_config(env)
-    executar = criar_executor(modelo=c.modelo, env=env, extras={"FEED_API_URL": c.url, "FEED_API_TOKEN": c.token},
-                              exigir=(ESTUDIO_MD, ESTUDIO_PY))
-    return Estudio(repo=repo, redis=redis, executar=executar, workspace=c.workspace, segredos=[c.token],
-                   intervalo_s=c.intervalo_s, teto_s=c.teto_s, teto_voltas=c.teto_voltas)
+    extras = extras_da_sessao(c, env)
+    gemini = (env.get("GEMINI_API_KEY") or "").strip()
+    if c.motor == "claude":
+        executar = criar_executor(modelo=c.modelo, env=env, extras=extras, exigir=(ESTUDIO_MD, ESTUDIO_PY))
+    else:
+        executar = criar_executor_gemini(modelo=c.modelo, chave=gemini, env=env, extras=extras, exigir=(ESTUDIO_MD, ESTUDIO_PY),
+                                         teto_usd=c.teto_usd)
+    segredos = [c.token, gemini, (env.get("ANTHROPIC_API_KEY") or "").strip()]
+    return Estudio(repo=repo, redis=redis, executar=executar, workspace=c.workspace, segredos=segredos,
+                   intervalo_s=c.intervalo_s, teto_s=c.teto_s, teto_voltas=c.teto_voltas, nome_motor=MOTORES[c.motor])
 
 
 async def _parado() -> None:
@@ -105,7 +134,7 @@ async def principal() -> None:
             laco.add_signal_handler(sinal, estudio.parar)
         except NotImplementedError:     # Windows
             pass
-    logger.info("[ESTUDIO] estúdio de feed no ar")
+    logger.info("[ESTUDIO] estúdio de feed no ar (motor %s)", estudio.nome_motor)
     await estudio.rodar()
 
 

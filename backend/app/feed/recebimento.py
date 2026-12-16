@@ -58,5 +58,6 @@ async def receber_post(repo, meta: dict, arquivos: dict[str, bytes], agora: date
     for t in trabalhos:
         if t.estado in ABERTOS and (t.post == pid or t.id == citado):
             t.estado, t.feito_em = "feito", quando
+            t.post = t.post or pid      # o pedido de post novo passa a apontar para o post (custo por post)
             await repo.gravar_trabalho(t)
     return p

@@ -42,7 +42,9 @@ CHAVE_PAUSA = "feed:estudio:pausa"      # no Redis, para um reinício (todo depl
 AVISO_PAUSA = {
     "login": "⚠️ O estúdio está sem login do Claude na VPS. Os pedidos de post ficam guardados na fila e ele retoma "
              "sozinho quando o login for refeito.",
-    "limite": "⚠️ O estúdio atingiu o limite de uso do Claude. Os pedidos de post ficam guardados na fila e ele retoma "
+    "chave": "⚠️ O estúdio está sem a chave do {motor} na VPS, ou ela foi recusada. Os pedidos de post ficam guardados "
+             "na fila e ele retoma sozinho quando a chave for consertada.",
+    "limite": "⚠️ O estúdio atingiu o limite de uso do {motor}. Os pedidos de post ficam guardados na fila e ele retoma "
               "sozinho quando o limite voltar.",
     "ambiente": "⚠️ O estúdio não está conseguindo rodar na VPS{detalhe}. Os pedidos de post ficam guardados na fila "
                 "e ele retoma sozinho quando isso for consertado.",
@@ -105,8 +107,9 @@ class Estudio:
                  workspace: str = "/workspace", segredos: Sequence[str] = (), intervalo_s: float = INTERVALO_S,
                  teto_s: float = TETO_S, teto_voltas: int = TETO_VOLTAS, pausa_conferencia_s: float = 3.0,
                  graca_s: float = 10.0, intervalo_pausa_s: float = INTERVALO_PAUSA_S,
-                 agora: Callable[[], datetime] | None = None):
+                 agora: Callable[[], datetime] | None = None, nome_motor: str = "Claude"):
         self.repo, self.redis, self.executar = repo, redis, executar
+        self.nome_motor = nome_motor        # "Gemini" ou "Claude": entra nos avisos de pausa e no custo do trabalho
         self.workspace, self.segredos = workspace, [s for s in segredos if s]
         self.intervalo_s, self.teto_s, self.teto_voltas = intervalo_s, teto_s, teto_voltas
         self.pausa_conferencia_s, self.graca_s, self.intervalo_pausa_s = pausa_conferencia_s, graca_s, intervalo_pausa_s
@@ -154,7 +157,7 @@ class Estudio:
             if not ja_pausado:
                 await self.redis.set(CHAVE_PAUSA, motivo)
                 detalhe = f" ({' '.join((r.erro or '').split())[:160]})" if motivo == "ambiente" and r.erro else ""
-                await trabalhos.por_aviso(self.redis, self._limpo(AVISO_PAUSA[motivo].format(detalhe=detalhe)))
+                await trabalhos.por_aviso(self.redis, self._limpo(AVISO_PAUSA[motivo].format(detalhe=detalhe, motor=self.nome_motor)))
         except Exception as exc:  # noqa: BLE001 — ficou em_andamento: o próximo ciclo o fecha como órfão
             self._log("backend-erro", ao="pausar a fila", id=t.id, motivo=self._motivo(exc))
             return
@@ -229,7 +232,8 @@ class Estudio:
         self._ultima_tentativa = inicio
         r, estourou_tempo = await self._rodar_sessao(t)
         self._log("sessao-fim", id=t.id, ok=r.ok, segundos=round((self._agora() - inicio).total_seconds()), voltas=r.voltas,
-                  custo_usd=r.custo_usd, pausa=r.pausa, erro=(r.erro or "")[:200] or None)
+                  custo_usd=r.custo_usd, motor=self.nome_motor, modelo=r.modelo, tokens_entrada=r.tokens_entrada or None,
+                  tokens_saida=r.tokens_saida or None, buscas=r.buscas or None, pausa=r.pausa, erro=(r.erro or "")[:200] or None)
 
         if r.pausa:
             await self._pausar(t, r, pausa)
@@ -241,6 +245,13 @@ class Estudio:
                 await self._pausar(t, r, pausa)
                 return False
             await self._despausar()
+        try:
+            return await self._fechar(t, r, envio, estourou_tempo)
+        finally:
+            # Por último, com o estado final já gravado: o custo entra no trabalho sem brigar com quem o fechou.
+            await self._gravar_custo(t, r, round((self._agora() - inicio).total_seconds()))
+
+    async def _fechar(self, t: Trabalho, r: ResultadoSessao, envio: str, estourou_tempo: bool) -> bool:
         if envio == "enviado":
             self._log("trabalho-feito", id=t.id, post=t.post)
             return True
@@ -253,6 +264,28 @@ class Estudio:
                     else "sem-envio" if r.ok else "falha")
         await self._marcar_erro(t, desfecho, linha_de_erro(r.ultimo_texto) or (None if r.ok else r.erro))
         return True
+
+    async def _gravar_custo(self, t: Trabalho, r: ResultadoSessao, segundos: int) -> None:
+        """Soma o que esta sessão gastou ao `custo` do trabalho. Sessão sem medida (custo e tokens vazios) não grava.
+        Falhar aqui não muda o desfecho do trabalho."""
+        if r.custo_usd is None and not (r.tokens_entrada or r.tokens_saida):
+            return
+        try:
+            atual = next((x for x in await self.repo.trabalhos() if x.id == t.id), None)
+            if atual is None:
+                return
+            c = dict(atual.custo or {})
+            atual.custo = {
+                "motor": self.nome_motor, "modelo": r.modelo or c.get("modelo"),
+                "usd": round(float(c.get("usd") or 0) + float(r.custo_usd or 0), 6),
+                "tokens_entrada": int(c.get("tokens_entrada") or 0) + r.tokens_entrada,
+                "tokens_saida": int(c.get("tokens_saida") or 0) + r.tokens_saida,
+                "buscas": int(c.get("buscas") or 0) + r.buscas, "voltas": int(c.get("voltas") or 0) + r.voltas,
+                "segundos": int(c.get("segundos") or 0) + segundos, "sessoes": int(c.get("sessoes") or 0) + 1,
+            }
+            await self.repo.gravar_trabalho(atual)
+        except Exception as exc:  # noqa: BLE001
+            self._log("backend-erro", ao="gravar o custo", id=t.id, motivo=self._motivo(exc))
 
     async def _rodar_sessao(self, t: Trabalho) -> tuple[ResultadoSessao, bool]:
         pedido = PedidoSessao(prompt=montar_pedido(t), cwd=self.workspace, teto_voltas=self.teto_voltas)
