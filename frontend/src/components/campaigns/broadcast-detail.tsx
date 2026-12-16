@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { Trava48hAviso } from "./trava-48h-aviso";
 import type { Broadcast, BroadcastLead, BroadcastMetrics, SpamConflict } from "@/lib/types";
 
 interface BroadcastDetailProps {
@@ -563,6 +564,9 @@ export function BroadcastDetail({ broadcastId }: BroadcastDetailProps) {
             </div>
           ))}
         </div>
+
+        {/* Trava 1 da H117: quem recebeu toque automático do João nas últimas 48 h sai do disparo */}
+        {broadcast.status !== "completed" && <Trava48hAviso broadcastId={broadcastId} />}
 
         {/* Reply metrics — only visible after dispatch started */}
         {broadcast.status !== "draft" && replyMetrics && (
