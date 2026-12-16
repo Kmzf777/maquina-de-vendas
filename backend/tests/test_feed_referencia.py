@@ -134,6 +134,13 @@ async def test_pedido_sem_link_e_sem_print_nao_tem_referencia(cena):
     assert (await um(repo)).referencia is None
 
 
+async def test_a_fila_que_o_estudio_le_pela_api_nao_mostra_quem_espera_a_referencia(cena):
+    repo, redis, _, c = cena
+    await ferr("feed_criar").executar(redis, pedido=PEDIDO)
+    await ferr("feed_criar").executar(redis, pedido="post sobre moagem")
+    assert [t["texto"] for t in c.get("/api/agente-feed/trabalhos", headers=H).json()] == ["post sobre moagem"]
+
+
 # ── o leitor do PC entrega ──
 
 def _fotos(*nomes):
