@@ -392,3 +392,20 @@ async def test_cancelamento_no_meio_do_comando_mata_a_arvore_de_processos(conteu
 
 def test_recusa_e_um_erro_proprio():
     assert issubclass(Recusa, Exception)
+
+
+# ── o que os ensaios reais ensinaram (16/12/2026) ──
+
+async def test_token_que_veio_do_cache_do_gemini_custa_uma_fracao_e_fica_contado_a_parte(conteudo):
+    resposta = chamada("estudio", argumentos=["enviar", "instagram/feed/posts/eco", "--trabalho", "t1"])
+    resposta.usage_metadata = UsageMetadata(prompt_token_count=100_000, candidates_token_count=1000, cached_content_token_count=90_000)
+    r = await executor(conteudo, Gemini(resposta))(pedido(conteudo))
+    assert (r.tokens_entrada, r.tokens_cache, r.tokens_saida) == (100_000, 90_000, 1000)
+    # 10 mil tokens novos a US$ 0,75/M, 90 mil do cache a 20% disso, mil de saída a US$ 3,75/M
+    assert r.custo_usd == pytest.approx(10_000 / 1e6 * 0.75 + 90_000 / 1e6 * 0.75 * 0.2 + 1000 / 1e6 * 3.75)
+
+
+async def test_linha_gigante_de_svg_ou_base64_e_cortada_na_leitura(conteudo):
+    (conteudo / "produtos" / "gravura.svg").write_text('<svg>\n<path d="' + "M0 0L1 1" * 20000 + '"/>\n</svg>\n', encoding="utf-8")
+    r = await ferramentas(conteudo).chamar("ler_arquivo", {"caminho": "produtos/gravura.svg"})
+    assert len(r.texto) < 4000 and "linha cortada" in r.texto and "</svg>" in r.texto
