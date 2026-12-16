@@ -235,11 +235,11 @@ async def test_passou_do_teto_de_chamadas_mata_a_sessao_e_o_processo_neto(falso,
 
 async def test_cancelamento_mata_a_arvore_de_processos(falso, tmp_path):
     tarefa = asyncio.ensure_future(executor(falso)(pedido("eterno", tmp_path, teto=100_000)))
-    for _ in range(200):                           # espera o neto nascer
+    for _ in range(400):                           # espera o neto nascer e o filho escrever a primeira vez
         await asyncio.sleep(0.05)
-        if (tmp_path / "neto.txt").exists():
+        if (tmp_path / "neto.txt").exists() and (tmp_path / "filho.txt").exists():
             break
-    assert (tmp_path / "neto.txt").exists()
+    assert (tmp_path / "neto.txt").exists() and (tmp_path / "filho.txt").exists()
     tarefa.cancel()
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(tarefa, timeout=20)
