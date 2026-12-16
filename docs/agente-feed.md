@@ -97,8 +97,19 @@ PC. Código em `backend/app/feed/estudio/`, imagem em `backend/Dockerfile.estudi
 
 ### Como funciona
 - O laço (`servico.py`) lê `feed_trabalhos` direto pelo repositório do feed, sem HTTP, e pega **um trabalho por vez,
-  do mais antigo**. Marca `em_andamento` (o Rafael recebe "o estúdio começou...") e abre uma sessão do Claude Code.
-- A sessão (`sessao.py`) é um `claude -p --output-format stream-json --verbose` com `cwd=/workspace` e o pedido
+  do mais antigo**. Marca `em_andamento` (o Rafael recebe "o estúdio começou...") e abre uma sessão no motor escolhido
+  em `FEED_ESTUDIO_MOTOR`.
+- **Motor Gemini (padrão desde 16/12/2026, decisão do Rafael: o estúdio não usa a assinatura do Claude).**
+  `motor_gemini.py` é um laço de agente com function calling dentro do próprio processo do estúdio, com a
+  `GEMINI_API_KEY` que o backend já usa. O modelo (padrão `gemini-3.8-flash`) só tem nove ferramentas: `ler_arquivo`,
+  `listar`, `buscar` (só dentro de `/workspace`), `gravar_arquivo` e `editar_arquivo` (só em `instagram/feed/posts/`),
+  `estudio` (roda `python instagram/feed/estudio.py` sem shell, e só para renderizar, enviar ou localizar um post),
+  `ver_imagem` (o PNG renderizado volta para o modelo como imagem, para ele criticar e corrigir), `pesquisar_web` e
+  `ler_pagina` (pela busca e pelo leitor de página do próprio Gemini: o contêiner não abre endereço nenhum, então uma
+  página não aponta o estúdio para a rede interna). O comando roda com o mesmo ambiente fechado do motor Claude e o
+  token do backend vira `***` em tudo o que volta ao modelo. Quando o `enviar` responde `enviado:`, a sessão acaba ali.
+  Tetos: chamadas de ferramenta, tempo e **gasto por trabalho** (`FEED_ESTUDIO_TETO_USD`, padrão US$ 1,50).
+- **Motor Claude (opção, `FEED_ESTUDIO_MOTOR=claude`).** A sessão (`sessao.py`) é um `claude -p --output-format stream-json --verbose` com `cwd=/workspace` e o pedido
   (`pedido.py`) pelo stdin. Ela lê `/workspace/instagram/feed/ESTUDIO.md`, escreve o HTML das lâminas em
   `instagram/feed/posts/<id>/` e termina com `python instagram/feed/estudio.py enviar <pasta> --trabalho <id>`, que
   renderiza no Chromium do contêiner e manda a prévia para `POST /api/agente-feed/posts` (a API, pela rede interna).
@@ -116,7 +127,16 @@ PC. Código em `backend/app/feed/estudio/`, imagem em `backend/Dockerfile.estudi
   anterior valendo. Uma falha não trava a fila. Trabalho `em_andamento` de um estúdio que caiu no meio (órfão) vira
   `erro` quando ele volta. Todo deploy do backend reinicia o contêiner: o trabalho que estiver no meio vira `erro`
   com "o estúdio foi desligado no meio deste pedido" e precisa ser pedido de novo.
-- **Login do Claude vencido ou ausente:** o estúdio **pausa a fila** em vez de queimar um trabalho por tentativa. O
+- **Chave do Gemini ausente ou recusada, ou cota esgotada (motor Gemini):** o estúdio **pausa a fila** do mesmo jeito
+  que no login do Claude abaixo: o trabalho volta para `pendente`, o Rafael recebe uma vez "o estúdio está sem a chave
+  do Gemini" ou "atingiu o limite de uso do Gemini", e o laço tenta de novo a cada 5 minutos. Erro passageiro (cota por
+  minuto, 5xx) é tentado de novo três vezes antes disso.
+- **Custo por trabalho:** cada sessão soma o que gastou em `feed_trabalhos.dados.custo` (`motor`, `modelo`, `usd`,
+  `tokens_entrada`, `tokens_saida`, `buscas`, `voltas`, `segundos`, `sessoes`) e no log (`sessao-fim ... custo_usd=`).
+  O pedido de post novo passa a apontar para o post que nasceu dele, então o custo de um post é a soma dos trabalhos
+  com aquele `post`. No Gemini o valor é calculado pela tabela de `app/blog/custos.py`, sem o desconto de cache (é um
+  teto); no Claude é o que o CLI informa.
+- **Login do Claude vencido ou ausente (motor Claude):** o estúdio **pausa a fila** em vez de queimar um trabalho por tentativa. O
   trabalho volta para `pendente`, o Rafael recebe **uma vez** "o estúdio está sem login do Claude na VPS" e o laço
   tenta de novo, calado, a cada 5 minutos. Quando uma sessão funciona, ele avisa "o estúdio voltou a funcionar" e a
   fila anda. A pausa fica na chave Redis `feed:estudio:pausa` (um reinício não repete o aviso). O mesmo vale se o
@@ -130,7 +150,11 @@ PC. Código em `backend/app/feed/estudio/`, imagem em `backend/Dockerfile.estudi
 | `FEED_ESTUDIO_ATIVO=true` | liga o estúdio. Sem ela o contêiner fica parado (não reinicia em laço) |
 | `AGENTE_FEED_TOKEN` | o mesmo das rotas; o estúdio repassa à sessão como `FEED_API_TOKEN` |
 | `FEED_API_URL` | **não vai no `.env`**: o compose define `http://canastra_api:8000` (rede interna do stack) |
-| `FEED_ESTUDIO_MODELO` | opcional, o `--model` da sessão |
+| `FEED_ESTUDIO_MOTOR` | `gemini` (padrão) ou `claude`. Outro valor: o estúdio não sobe e diz por quê no log |
+| `GEMINI_API_KEY` | a mesma do backend; é a única credencial do motor Gemini |
+| `ANTHROPIC_API_KEY` | opcional, só para o motor Claude: com ela o CLI cobra por uso e dispensa o login da assinatura. Só chega à sessão quando o motor é `claude` |
+| `FEED_ESTUDIO_MODELO` | opcional, o modelo da sessão (Gemini: padrão `gemini-3.8-flash`; Claude: o `--model`) |
+| `FEED_ESTUDIO_TETO_USD` | opcional, teto de gasto por trabalho no motor Gemini, em dólar (padrão 1.5) |
 | `FEED_ESTUDIO_TETO_MIN` | opcional, teto de tempo por trabalho (padrão 20) |
 | `FEED_ESTUDIO_TETO_VOLTAS` | opcional, teto de chamadas de ferramenta por trabalho (padrão 400) |
 | `FEED_ESTUDIO_INTERVALO_S` | opcional, espera entre consultas à fila vazia (padrão 30) |
@@ -145,7 +169,7 @@ PC. Código em `backend/app/feed/estudio/`, imagem em `backend/Dockerfile.estudi
 O deploy cria as duas pastas vazias se não existirem. Sem o `ESTUDIO.md` ou o `estudio.py` na pasta do conteúdo, o
 estúdio pausa a fila e avisa (não queima trabalho); mesmo assim, copie o conteúdo **antes** de ligar.
 
-### Login do Claude dentro do contêiner (quem faz é o Rafael)
+### Login do Claude dentro do contêiner (só para o motor Claude sem `ANTHROPIC_API_KEY`; quem faz é o Rafael)
 Na VPS:
 ```
 docker exec -it $(docker ps -q -f name=canastra_estudio) claude auth login
@@ -165,11 +189,12 @@ Uma linha por evento, com o prefixo `[ESTUDIO]`: `subiu`, `trabalho-inicio`, `se
 ### O que o estúdio na VPS NÃO faz
 - **Não tem Chrome logado.** Não gera imagem no ChatGPT e não abre post que exige login (um carrossel do Instagram
   mandado como referência, por exemplo). Nesses casos a sessão para e o Rafael recebe a linha `ERRO:` com o motivo.
-- Pesquisa e referência só por `WebSearch` e `WebFetch`. Só usa as imagens que já estão em `/workspace`.
+- Pesquisa e referência só pela busca e pelo leitor de página do motor. Só usa as imagens que já estão em `/workspace`.
 - Não publica nada: só envia a prévia. Publicar continua sendo o clique do Rafael.
 - Não atualiza o `/workspace` sozinho: foto nova, mudança no `ESTUDIO.md` ou no `estudio.py` precisa ser copiada para a VPS.
-- O `ESTUDIO.md` ainda fala em Claude in Chrome (seções 7 e 10). O pedido que abre a sessão avisa que na VPS isso não
-  existe, mas vale ajustar o manual para os dois lugares dizerem a mesma coisa.
+- **A lâmina é desenho, não programa** (`estudio.py`, 16/12/2026): `{{ ... }}` só chama peça do design system (sem
+  `eval`), `arq()` não sai do repositório, e lâmina com `<script>`, `<iframe>`, evento `on...=`, endereço de fora ou
+  `file:` escrito à mão sai em branco e reprovada. Antes disso uma lâmina podia rodar código no contêiner.
 
 ### Deploy
 `.github/workflows/deploy.yml` constrói `canastra-estudio:latest` e atualiza `canastra_estudio` **depois** de a API, o
