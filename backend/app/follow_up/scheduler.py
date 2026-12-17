@@ -684,6 +684,14 @@ async def process_due_followups(now: datetime | None = None) -> None:
     # Medição de cobrança (P4, 05/12/2026): só toca no banco se houve envio recente do
     # João (marca em memória) e no máximo uma vez a cada 10 minutos.
     await asyncio.to_thread(tick_cobrancas_se_pendente, now)
+    # Pesquisa de perda e NPS (S17, H116): cria os jobs do dia, no máximo a cada 10 min.
+    # Desligada (variável de ambiente ausente) não lê nada. Import tardio: o módulo das
+    # pesquisas importa deste. Falha aqui nunca segura os follow-ups.
+    from app.pesquisas import envio as _pesquisas
+    try:
+        await asyncio.to_thread(_pesquisas.agendar_pesquisas, now)
+    except Exception as exc:
+        logger.error("[PESQUISA] agendar falhou: %s", exc, exc_info=True)
     jobs = await asyncio.to_thread(get_due_followups, now)
 
     # O ORÇAMENTO DE DISPAROS DO DIA (spec 2026-09-26 §4), resolvido NO MÁXIMO UMA VEZ
@@ -760,6 +768,19 @@ async def process_due_followups(now: datetime | None = None) -> None:
 
         if job.get("job_type") == "ai_scheduled_return":
             await _process_ai_scheduled_return(job, now)
+            continue
+
+        # Pesquisa de perda e NPS (S17, H116): template próprio, fora do teto das cadências
+        # (limite por dia no agendamento), mas COM a trava do pagamento da Meta (131042).
+        if job.get("job_type") in _pesquisas.JOB_TYPES:
+            if pagamento_bloqueado is None:
+                pagamento_bloqueado = await asyncio.to_thread(
+                    pagamento_meta_bloqueado, get_supabase())
+            if pagamento_bloqueado:
+                await asyncio.to_thread(adiar_por_pagamento, job, now, get_supabase())
+                _devolver_job_a_pending(job["id"])
+                continue
+            await _pesquisas.processar_pesquisa(job, now)
             continue
 
         # Cadências do VENDEDOR (spec 2026-09-18): template aprovado, sem LLM. Casa por
@@ -1114,8 +1135,10 @@ def _lead_stop_reason(lead: dict | None, conversation: dict | None = None,
 #   atropelar. Bloqueá-lo faria nenhum lead de landing page ser recebido, porque o canal
 #   da ValerIA (por onde a LP entra) é o que aponta para o perfil de botões.
 _STOP_REASON_EXEMPT_JOB_TYPES: dict[str, frozenset[str]] = {
-    "ai_disabled": frozenset({"handoff_rescue"}),
-    "fluxo_de_botoes": frozenset({"handoff_rescue", "lp_welcome"}),
+    # Pesquisa de perda e NPS (S17, H116): template aprovado, sem LLM, para lead que em geral
+    # já foi repassado ao João (IA desligada) — a mesma circularidade do resgate.
+    "ai_disabled": frozenset({"handoff_rescue", "pesquisa_perda", "nps_pos_venda"}),
+    "fluxo_de_botoes": frozenset({"handoff_rescue", "lp_welcome", "pesquisa_perda", "nps_pos_venda"}),
 }
 
 
