@@ -141,7 +141,7 @@ def test_o_gasto_soma_as_imagens_e_diz_quantas():
                  custo={"motor": "Gemini", "modelo": "gemini-3.8-flash", "usd": 0.51, "tokens_entrada": 2000000, "tokens_cache": 0,
                         "tokens_saida": 20000, "voltas": 60, "segundos": 600, "imagens": 8, "usd_imagens": 1.072})
     m = msg_custo(t, None)
-    assert "US$ 1,58" in m and "8 imagens" in m and "US$ 1,07" in m
+    assert "US$ 1,58" in m and "8 geradas" in m and "US$ 1,07" in m
 
 
 def test_na_assinatura_o_valor_do_claude_e_equivalente_e_nao_cobranca():
@@ -150,7 +150,7 @@ def test_na_assinatura_o_valor_do_claude_e_equivalente_e_nao_cobranca():
                         "tokens_saida": 30000, "voltas": 80, "segundos": 900, "imagens": 6, "usd_imagens": 0.804})
     m = msg_custo(t, None)
     assert "assinatura" in m and "limite do plano" in m
-    assert "US$ 0,80" in m and "6 imagens" in m            # o que foi cobrado de verdade: as imagens
+    assert "US$ 0,80" in m and "6 geradas" in m            # o que foi cobrado de verdade: as imagens
     assert "US$ 2,40" in m                                  # o equivalente do Claude, dito como equivalente
 
 
