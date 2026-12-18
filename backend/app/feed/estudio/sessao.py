@@ -108,6 +108,19 @@ def motivo_de_pausa(texto: str | None) -> str | None:
     return None
 
 
+def _uso(por_modelo) -> dict:
+    """Os tokens da sessão, somando todos os modelos que o CLI usou (`modelUsage` do evento final). A entrada conta
+    tudo o que entrou, inclusive o que veio do cache. O modelo é o que mais pesou no custo."""
+    usos = {m: u for m, u in por_modelo.items() if isinstance(u, dict)} if isinstance(por_modelo, dict) else {}
+
+    def soma(*chaves) -> int:
+        return sum(int(u.get(k) or 0) for u in usos.values() for k in chaves)
+
+    return {"tokens_entrada": soma("inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"),
+            "tokens_cache": soma("cacheReadInputTokens"), "tokens_saida": soma("outputTokens"), "buscas": soma("webSearchRequests"),
+            "modelo": max(usos, key=lambda m: float(usos[m].get("costUSD") or 0)) if usos else None}
+
+
 def eventos_da_linha(linha: bytes | str) -> list[tuple]:
     """Uma linha do stream-json vira eventos: ("texto", str), ("ferramenta", nome), ("fim", {...}) ou ("outro", tipo)."""
     try:
@@ -136,7 +149,7 @@ def eventos_da_linha(linha: bytes | str) -> list[tuple]:
         resultado = d.get("result") if isinstance(d.get("result"), str) else ""
         erros = "\n".join(str(x) for x in d["errors"]) if isinstance(d.get("errors"), list) and d["errors"] else ""
         return [("fim", {"ok": ok, "erro": None if ok else (resultado or erros or str(d.get("subtype") or "erro")),
-                         "texto": resultado, "custo_usd": d.get("total_cost_usd")})]
+                         "texto": resultado, "custo_usd": d.get("total_cost_usd"), **_uso(d.get("modelUsage"))})]
     return [("outro", tipo)]
 
 
@@ -261,7 +274,8 @@ def criar_executor(*, bin: str = "claude", args_antes: Sequence[str] = (), model
                 _sinalizar(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
 
         erro_stderr = stderr.decode("utf-8", "replace").strip()
-        base = {"ultimo_texto": ultimo_texto, "voltas": voltas, "custo_usd": (fim or {}).get("custo_usd")}
+        base = {"ultimo_texto": ultimo_texto, "voltas": voltas, "custo_usd": (fim or {}).get("custo_usd"),
+                **{k: (fim or {}).get(k) or (None if k == "modelo" else 0) for k in ("tokens_entrada", "tokens_cache", "tokens_saida", "buscas", "modelo")}}
         if estourou:
             return ResultadoSessao(ok=False, erro=f"passou de {p.teto_voltas} chamadas de ferramenta", estourou_voltas=True, **base)
         if fim and fim["ok"] and codigo != 0:

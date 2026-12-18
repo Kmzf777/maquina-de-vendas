@@ -100,18 +100,23 @@ def msg_custo(t: Trabalho, p: Post | None, total_do_post: float | None = None) -
     voltas, segundos = int(c.get("voltas") or 0), int(c.get("segundos") or 0)
     em_cache = f" ({_tokens(cache)} em cache)" if cache else ""
     tempo = f"{round(segundos / 60)} min" if segundos >= 60 else f"{segundos} s"
-    modelo = f" ({c['modelo']})" if c.get("modelo") else ""
     motor = str(c.get("motor") or "motor")
     usd, imagens, usd_imagens = float(c.get("usd") or 0), int(c.get("imagens") or 0), float(c.get("usd_imagens") or 0)
     assinatura = "assinatura" in motor.lower()
-    # Na assinatura o Claude não é cobrado por post: o que saiu do bolso foram as imagens.
-    linhas = [f"💰 Gasto do estúdio {oque}: {_dolar(usd_imagens if assinatura else usd + usd_imagens)}."]
+    chamadas = "1 chamada" if voltas == 1 else f"{voltas} chamadas"
+    uso = f"{_tokens(entrada)} tokens de entrada{em_cache} e {_tokens(saida)} de saída, em {chamadas}" if entrada or saida else chamadas
+    # Duas contas separadas (pedido do Rafael, 18/12/2026): o texto (tokens do motor) e as imagens (dinheiro no Gemini).
+    # Na assinatura o Claude não é cobrado por post: sai do limite do plano, e o que se paga são as imagens.
+    linhas = [f"💰 Gasto do estúdio {oque}, em {tempo}: {_dolar(usd_imagens if assinatura else usd + usd_imagens)} cobrados."]
+    if assinatura:
+        modelo = f" ({c['modelo']})" if c.get("modelo") else ""
+        linhas.append(f"Assinatura{modelo}: {uso}. Sai do limite do plano, sem cobrança por post"
+                      + (f"; em API seriam {_dolar(usd)}." if usd else "."))
+    else:
+        modelo = f", {c['modelo']}" if c.get("modelo") else ""
+        linhas.append(f"Texto ({motor}{modelo}): {uso}: {_dolar(usd)}.")
     if imagens:
-        linhas.append(f"Imagens: {'1 imagem gerada' if imagens == 1 else f'{imagens} imagens geradas'} ({_dolar(usd_imagens)}).")
-    linhas.append(f"Tokens: {_tokens(entrada)} de entrada{em_cache} e {_tokens(saida)} de saída, em "
-                  f"{'1 chamada' if voltas == 1 else f'{voltas} chamadas'} ao {motor}{modelo}, {tempo}.")
-    if assinatura and usd:
-        linhas.append(f"O Claude saiu do limite do plano, sem cobrança por post; em API seriam {_dolar(usd)}.")
+        linhas.append(f"Imagens: {'1 gerada' if imagens == 1 else f'{imagens} geradas'} no Gemini, {_dolar(usd_imagens)}.")
     if total_do_post is not None:
         linhas.append(f"Com os ajustes, este post já soma {_dolar(total_do_post)}.")
     return "\n".join(linhas)
