@@ -109,7 +109,7 @@ def test_ferramentas_liberadas_escrita_so_nos_posts_e_bash_so_para_o_estudio_py(
     liberadas = argumentos_sessao()[argumentos_sessao().index("--allowedTools") + 1].split(",")
     assert liberadas == list(FERRAMENTAS_LIBERADAS)
     assert set(liberadas) == {"Read", "Glob", "Grep", "TodoWrite", "WebSearch", "WebFetch", "Edit(instagram/feed/posts/**)",
-                              "Write(instagram/feed/posts/**)", "Bash(python instagram/feed/estudio.py:*)"}
+                              "Write(instagram/feed/posts/**)", "Bash(python instagram/feed/estudio.py:*)", "Skill"}
     for solta in ("Edit", "Write", "Bash", "NotebookEdit", "Task", "Agent"):
         assert solta not in liberadas
 

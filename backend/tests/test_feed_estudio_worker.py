@@ -135,7 +135,7 @@ def test_montar_com_o_gemini_diz_o_nome_do_motor_ao_laco_e_nao_precisa_do_claude
     estudio = worker.montar(Redis(), RepoMemoria(), {**LIGADO, "GEMINI_API_KEY": "chave-g"})
     assert estudio.nome_motor == "Gemini" and "chave-g" in estudio.segredos and "tok-do-backend" in estudio.segredos
     estudio = worker.montar(Redis(), RepoMemoria(), {**LIGADO, "FEED_ESTUDIO_MOTOR": "claude"})
-    assert estudio.nome_motor == "Claude"
+    assert estudio.nome_motor == "Claude (assinatura)"        # sem ANTHROPIC_API_KEY, roda pelo login da assinatura
 
 
 def test_a_chave_da_anthropic_so_chega_a_sessao_quando_o_motor_e_o_claude():
