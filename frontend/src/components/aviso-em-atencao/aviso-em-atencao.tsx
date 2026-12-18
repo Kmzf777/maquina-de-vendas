@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import type { FunilReposicao, ItemAviso } from "@/lib/aviso-em-atencao";
+import { avisosParaTocar, gravarTocados, lerTocados } from "@/lib/aviso-em-atencao-som";
+import { tocarSomDeLeadNovo } from "@/lib/repasse-aviso";
 
 /**
  * Pop-up "estes clientes pararam de comprar e foram para Em atenção" (S16b; H79, respostas 12 e
@@ -112,6 +114,10 @@ export function AvisoEmAtencaoJanela({
         <p className="text-[14px] text-[#313130] mt-1 mb-4">
           Compravam com frequência e passaram do tempo normal sem novo pedido. Nenhuma mensagem saiu para eles: chame você.
         </p>
+        {/* H124: o que fazer com cada cliente, fixo. */}
+        <p className="text-[14px] text-[#111111] font-medium bg-[#fff4ec] border border-[#f3d2bd] rounded-[6px] px-3 py-2 mb-4">
+          Procure saber o que houve. Se tiver interesse, arraste o card de volta para a conversa; se não, marque Perdido.
+        </p>
         <ul className="space-y-2">
           {itens.map((i) => <Linha key={i.id} item={i} onEscolher={onEscolher} />)}
         </ul>
@@ -132,12 +138,29 @@ export function AvisoEmAtencaoJanela({
 /** O pop-up com a leitura: montado no shell, em toda tela logada. */
 export function AvisoEmAtencao() {
   const [itens, setItens] = useState<ItemAviso[]>([]);
+  // Quem está logado, dito pela própria rota (sem outro cliente do Supabase no shell).
+  const [quem, setQuem] = useState<{ userId: string; admin: boolean } | null>(null);
+
+  // H124: o mesmo "barulhinho" do pop-up de repasse, só para aviso novo e só para quem atende.
+  useEffect(() => {
+    if (!quem || itens.length === 0) return;
+    const tocados = lerTocados(localStorage, quem.userId);
+    const novos = avisosParaTocar(itens, tocados, { admin: quem.admin });
+    if (novos.length === 0) return;
+    tocarSomDeLeadNovo();
+    gravarTocados(localStorage, quem.userId, [...tocados, ...novos]);
+  }, [itens, quem]);
 
   const buscar = useCallback(async () => {
     try {
       const res = await fetch("/api/me/avisos-em-atencao", { cache: "no-store" });
       if (!res.ok) return;
-      const corpo = (await res.json()) as { itens?: ItemAviso[] };
+      const corpo = (await res.json()) as { itens?: ItemAviso[]; papel?: string; user_id?: string };
+      if (corpo.user_id) {
+        const userId = corpo.user_id;
+        const admin = corpo.papel === "admin";
+        setQuem((atual) => (atual?.userId === userId && atual.admin === admin ? atual : { userId, admin }));
+      }
       setItens(corpo.itens ?? []);
     } catch {
       // Sem aviso nesta volta; tenta de novo na próxima.
