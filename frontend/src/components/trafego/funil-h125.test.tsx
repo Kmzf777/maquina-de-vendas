@@ -69,6 +69,13 @@ describe("tabela de campanhas (H125)", () => {
     expect(CHANNEL_STYLES["Mercado Livre"]).not.toBe(CHANNEL_STYLES["Sem rastreio"]);
     expect(CHANNEL_STYLES["TikTok Shop"]).not.toBe(CHANNEL_STYLES["Sem rastreio"]);
   });
+
+  it("H133: o site (Shopify e Tray) também tem cor própria", () => {
+    for (const canal of ["Site (Shopify)", "Site (Tray)"]) {
+      expect(CHANNEL_STYLES[canal]).toBeTruthy();
+      expect(CHANNEL_STYLES[canal]).not.toBe(CHANNEL_STYLES["Sem rastreio"]);
+    }
+  });
 });
 
 const resumo = (o: Partial<ReportSummary["funnel"]> = {}) => ({

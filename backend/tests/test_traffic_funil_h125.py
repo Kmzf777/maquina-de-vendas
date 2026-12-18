@@ -270,3 +270,23 @@ def test_sem_evento_do_bling_a_venda_fica_onde_estava(monkeypatch):
 def test_modo_lead_puro_nao_separa_lojas(monkeypatch):
     rep = _rodar(monkeypatch, "lead")
     assert not any(r["channel"] in ("Mercado Livre", "TikTok Shop") for r in rep["rows"])
+
+
+# --- H133 (Rafael, 18/12/2026, "Todas A"): o site também sai do "Bling" ------------------------
+
+def test_site_em_linha_propria(monkeypatch):
+    tabelas = {**TABLES,
+               "leads": TABLES["leads"] + [_lead("S", "2026-08-01T15:00:00Z", origem_cadastro="bling_import")],
+               "sales": TABLES["sales"] + [_venda("s7", "S", 40.0, "14", pedido=906),
+                                           _venda("s8", "S", 25.0, "15", pedido=907)],
+               "bling_webhook_events": TABLES["bling_webhook_events"] + [
+                   _evento_bling(906, 206391884), _evento_bling(907, 204102655)]}
+    monkeypatch.setattr(tr, "get_supabase", lambda: _SB(tabelas))
+    rep = tr.traffic_report(mode="periodo", date_from="2026-12-10", date_to="2026-12-16")
+    linhas = _linhas(rep)
+    shop = linhas[("Site (Shopify)", "(sem campanha)")]
+    tray = linhas[("Site (Tray)", "(sem campanha)")]
+    assert (shop["pedidos"], shop["receita"]) == (1, 40.0)
+    assert (tray["pedidos"], tray["receita"]) == (1, 25.0)
+    assert linhas[("Bling", "(sem campanha)")]["pedidos"] == 2  # só o B2B importado
+    assert rep["total"]["pedidos"] == 8
