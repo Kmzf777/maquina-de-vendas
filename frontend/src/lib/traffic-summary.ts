@@ -6,18 +6,21 @@ export type SummaryStage = "conversa" | "closer" | "cliente";
 export type StageRates = {
   taxa_conversa: number | null;
   taxa_closer: number | null;
+  /** H125: qualificados → oportunidade. Opcional: backend antigo não manda. */
+  taxa_oportunidade?: number | null;
   taxa_cliente: number | null;
   taxa_total: number | null;
 };
 
-export type StageCounts = { leads: number; conversas: number; closer: number; clientes: number };
+/** `closer` = "Qualificados" na tela (H125). `oportunidades`: opcional, backend antigo não manda. */
+export type StageCounts = { leads: number; conversas: number; closer: number; oportunidades?: number; clientes: number };
 
 /** `pedidos`/`receita`: as pontas do funil do período (backend de 12/11/2026 em diante). */
 export type SummaryFunnel = StageCounts & StageRates & { gargalo: SummaryStage | null; pedidos?: number; receita?: number };
 
 export type SummaryCost = StageCounts & {
   investimento: number; receita: number; roas: number | null;
-  cpl: number | null; custo_conversa: number | null; custo_closer: number | null; cac: number | null;
+  cpl: number | null; custo_conversa: number | null; custo_closer: number | null; custo_oportunidade?: number | null; cac: number | null;
 };
 
 export type SummaryChannel = StageCounts & StageRates & {
@@ -42,8 +45,8 @@ export type ReportSummary = {
 
 export const STAGE_LABEL: Record<SummaryStage, string> = {
   conversa: "Lead → Conversa",
-  closer: "Conversa → Closer",
-  cliente: "Closer → Cliente",
+  closer: "Conversa → Qualificado",
+  cliente: "Qualificado → Cliente",
 };
 
 const DASH = "—";
@@ -67,9 +70,10 @@ export const fmtDays = (v: number | null | undefined) => {
 
 export const collapsedLine = (s: ReportSummary, mode: string = "lead") => {
   const f = s.funnel;
+  const op = f.oportunidades == null ? "" : `${fmtInt(f.oportunidades)} oportunidades → `;
   if (mode === "periodo") {
-    // As duas pontas reais do período: quem entrou e foi ao closer, e o que se vendeu.
-    return `${fmtInt(f.leads)} leads → ${fmtInt(f.closer)} closer → ${fmtInt(f.pedidos ?? 0)} pedidos · ${fmtBRLOrDash(f.receita ?? 0)}`;
+    // As duas pontas reais do período: quem entrou e foi qualificado, e o que se vendeu.
+    return `${fmtInt(f.leads)} leads → ${fmtInt(f.closer)} qualificados → ${op}${fmtInt(f.pedidos ?? 0)} pedidos · ${fmtBRLOrDash(f.receita ?? 0)}`;
   }
-  return `${fmtInt(f.leads)} leads → ${fmtInt(f.conversas)} conversas → ${fmtInt(f.closer)} closer → ${fmtInt(f.clientes)} clientes`;
+  return `${fmtInt(f.leads)} leads → ${fmtInt(f.conversas)} conversas → ${fmtInt(f.closer)} qualificados → ${op}${fmtInt(f.clientes)} clientes`;
 };

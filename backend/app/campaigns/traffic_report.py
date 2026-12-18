@@ -145,6 +145,20 @@ _CANAL_POR_LEAD_CHANNEL: dict[str, str] = {
     "bling": "Bling", "csv": CANAL_CSV,
 }
 
+# H125 (Rafael, 18/12/2026): venda de marketplace numa linha própria, fora do "Bling" (onde caía
+# por ser de comprador importado). A loja do pedido vem do evento do Bling que o CRM guarda
+# (`bling_webhook_events.payload->data->loja->id`); `sales` não grava a loja. Ids medidos em
+# produção pelo número do pedido de cada loja: 2000… = Mercado Livre, 5878… = TikTok Shop.
+# Sem evento (pedido antes de 20/08/2026, ou que só entrou pela varredura) a venda fica onde estava.
+CANAL_MERCADO_LIVRE = "Mercado Livre"
+CANAL_TIKTOK_SHOP = "TikTok Shop"
+LOJAS_MARKETPLACE: dict[str, str] = {
+    "204107774": CANAL_MERCADO_LIVRE,
+    "206371741": CANAL_TIKTOK_SHOP,   # conta Boaventura, desde 18/11/2026
+    "206343790": CANAL_TIKTOK_SHOP,   # conta 2, 24 a 26/11/2026
+}
+_SEP_LOJA = "#"
+
 
 def derive_channel(lead: dict[str, Any]) -> str:
     """Canal do lead. Prioridade: click-id > anúncio do Meta > utm_source de anúncio >
@@ -259,7 +273,13 @@ def lead_channel(lead: dict[str, Any]) -> str:
     """Canal do lead no relatório: a atribuição manual vence o rastreio.
 
     Sem manual: o canal do toque escolhido pela atribuição (`_canal_toque`, posto por
-    `atribuir_lead`) ou, sem toque, o derive_channel das colunas — e, nos dois, o contexto."""
+    `atribuir_lead`) ou, sem toque, o derive_channel das colunas — e, nos dois, o contexto.
+
+    H125: a parte do comprador feita só de vendas de marketplace (`separar_vendas_de_loja`) leva o
+    canal da loja, acima de tudo."""
+    loja = _s(lead.get("_canal_loja"))
+    if loja:
+        return loja
     manual = manual_attribution(lead)
     if manual:
         return manual[0]
@@ -552,7 +572,8 @@ def resolver_campanha(lead: dict[str, Any], campaigns_by_channel: dict[str, dict
 
 def _new_row(channel, campaign):
     return {"channel": channel, "campaign": campaign, "leads": 0, "conversas": 0, "closer": 0,
-            "clientes": 0, "pedidos": 0, "receita": 0.0, "frete": 0.0, "investimento": 0.0}
+            "oportunidades": 0, "clientes": 0, "pedidos": 0, "receita": 0.0, "frete": 0.0,
+            "investimento": 0.0}
 
 
 def build_campaign_report(
@@ -564,10 +585,14 @@ def build_campaign_report(
     period: str,
     spend_by_channel: dict[str, Any] | None = None,
     campaign_id_by_lead: dict[str, str] | None = None,
+    oportunidade_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     """Agrega os leads em linhas (canal, campanha). Puro — recebe coleções já buscadas.
 
-    - conversed_ids / closer_ids: sets de lead_id que conversaram / chegaram ao closer.
+    - conversed_ids / closer_ids: sets de lead_id que conversaram / chegaram ao closer
+      ("Qualificados" na tela, H125: a Valéria repassou ao vendedor).
+    - oportunidade_ids (H125): lead bom marcado ou card em "Proposta Enviada". Quem comprou também
+      é oportunidade (cumulativo, como o closer). Ausente = só quem comprou.
     - sales_by_lead: lead_id -> {"count": int, "value": float, "frete": float} (já filtrado
       por modo). `value` é a receita SEM frete (D7, 1e6381fe); o frete vem à parte.
     - spend_by_channel: canal -> [{campaign_id, campaign_name, cost}] vindo de ad_spend.
@@ -590,6 +615,7 @@ def build_campaign_report(
     na janela. Campanha que gastou sem gerar lead entra com leads=0 em vez de sumir."""
     spend_by_channel = spend_by_channel or {}
     campaign_id_by_lead = campaign_id_by_lead or {}
+    oportunidade_ids = oportunidade_ids or set()
     campaigns_by_channel = {ch: _index_campaigns(sp) for ch, sp in spend_by_channel.items()}
 
     groups: dict[tuple[str, str], dict[str, Any]] = {}
@@ -616,6 +642,8 @@ def build_campaign_report(
             row["conversas"] += 1
         if closer:
             row["closer"] += 1
+        if cliente or lead_id in oportunidade_ids:
+            row["oportunidades"] += 1
         if cliente:
             row["clientes"] += 1  # leads distintos que compraram (base da conversão)
             row["pedidos"] += int(sale.get("count", 0) or 0)  # nº de vendas (recompra: pode ser >1)
@@ -637,8 +665,8 @@ def build_campaign_report(
             row["investimento"] = round(float(c["cost"]), 2)
 
     rows: list[dict[str, Any]] = []
-    total = {"leads": 0, "conversas": 0, "closer": 0, "clientes": 0, "pedidos": 0,
-             "receita": 0.0, "frete": 0.0, "investimento": 0.0}
+    total = {"leads": 0, "conversas": 0, "closer": 0, "oportunidades": 0, "clientes": 0,
+             "pedidos": 0, "receita": 0.0, "frete": 0.0, "investimento": 0.0}
     paid_receita = 0.0
     for row in groups.values():
         pedidos = row["pedidos"]
@@ -656,8 +684,8 @@ def build_campaign_report(
     for row in rows:
         sub = channel_subtotals.get(row["channel"])
         if sub is None:
-            sub = {"leads": 0, "conversas": 0, "closer": 0, "clientes": 0, "pedidos": 0,
-                   "receita": 0.0, "frete": 0.0, "investimento": 0.0}
+            sub = {"leads": 0, "conversas": 0, "closer": 0, "oportunidades": 0, "clientes": 0,
+                   "pedidos": 0, "receita": 0.0, "frete": 0.0, "investimento": 0.0}
             channel_subtotals[row["channel"]] = sub
         for k in sub:
             sub[k] += row[k]
@@ -687,7 +715,7 @@ def build_campaign_report(
 # venda). Antes o Rafael tinha de escolher: o "por lead" zerava as vendas (05–11/11: 1 cliente de
 # 53 pedidos) e o "por venda" sumia com os leads (o Meta Atacado ficava com 0 leads de 64).
 MODO_PERIODO = "periodo"
-_TOPO = ("leads", "conversas", "closer")
+_TOPO = ("leads", "conversas", "closer", "oportunidades")
 _VENDA = ("clientes", "pedidos", "receita", "frete")
 
 
@@ -765,9 +793,10 @@ def merge_period_report(lead_report: dict[str, Any], sale_report: dict[str, Any]
 # --- Relatório geral (bloco acima da tabela) -------------------------------------------
 _PAID_CHANNELS = ("Google Ads", "Meta Ads")
 _CHANNEL_ORDER = ("Google Ads", "Meta Ads", "Orgânico", CANAL_WHATSAPP_DIRETO, CANAL_CLIENTE_ANTIGO,
-                  CANAL_NUMERO_ANTIGO, CANAL_MANUAL, CANAL_CSV, "Bling", CANAL_SEM_RASTREIO)
+                  CANAL_NUMERO_ANTIGO, CANAL_MANUAL, CANAL_CSV, CANAL_MERCADO_LIVRE, CANAL_TIKTOK_SHOP,
+                  "Bling", CANAL_SEM_RASTREIO)
 _FUNNEL_STAGES = ("conversa", "closer", "cliente")
-_COUNT_KEYS = ("leads", "conversas", "closer", "clientes")
+_COUNT_KEYS = ("leads", "conversas", "closer", "oportunidades", "clientes")
 
 
 def _ratio(num: float, den: float, nd: int = 4) -> float | None:
@@ -788,6 +817,9 @@ def _stage_rates(c: dict[str, int]) -> dict[str, float | None]:
     return {
         "taxa_conversa": _ratio(c["conversas"], c["leads"]),
         "taxa_closer": _ratio(c["closer"], c["conversas"]),
+        # H125: qualificados → oportunidade. Fica fora do "gargalo" (_FUNNEL_STAGES) e a taxa de
+        # cliente continua sobre o closer: só acrescenta, não muda o que já se lia.
+        "taxa_oportunidade": _ratio(c["oportunidades"], c["closer"]),
         "taxa_cliente": _ratio(c["clientes"], c["closer"]),
         "taxa_total": _ratio(c["clientes"], c["leads"]),
     }
@@ -839,7 +871,8 @@ def build_report_summary(report: dict[str, Any], leads: list[dict[str, Any]],
     cost = {"investimento": round(inv, 2), "receita": round(rec, 2), "frete": round(fre, 2),
             "roas": round(rec / inv, 2) if inv else None, **paid,
             "cpl": _cost(paid["leads"]), "custo_conversa": _cost(paid["conversas"]),
-            "custo_closer": _cost(paid["closer"]), "cac": _cost(paid["clientes"])}
+            "custo_closer": _cost(paid["closer"]), "custo_oportunidade": _cost(paid["oportunidades"]),
+            "cac": _cost(paid["clientes"])}
 
     order = [c for c in _CHANNEL_ORDER if c in subtotals]
     order += sorted(c for c in subtotals if c not in _CHANNEL_ORDER)
@@ -1098,6 +1131,98 @@ def _closer_ids(sb, lead_ids: list[str]) -> set[str]:
     return out
 
 
+def _oportunidade_ids(sb, lead_ids: list[str]) -> set[str]:
+    """H125: "Oportunidade criada" = o vendedor marcou lead bom (a 1ª marcação conta, mesmo
+    desmarcada depois: o evento enviado às plataformas também não volta) OU o card entrou em
+    "Proposta Enviada" (`etapa` com `para_key = proposta_enviada`, gravado pelo gatilho dos deals;
+    orçamento enviado move o card para lá desde a F8). Mesmas fontes de `conversions.sweep`.
+    Fail-soft: sem as fontes, só quem comprou conta (em `build_campaign_report`)."""
+    out: set[str] = set()
+    try:
+        for chunk in _chunks(lead_ids):
+            bons = _fetch_all(lambda c=chunk: sb.table("lead_events").select("id, lead_id, new_value")
+                              .in_("lead_id", c).eq("event_type", "lead_bom").eq("new_value", "marcado"))
+            out.update(r["lead_id"] for r in bons if r.get("lead_id"))
+            props = _fetch_all(lambda c=chunk: sb.table("lead_events").select("id, lead_id")
+                               .in_("lead_id", c).eq("event_type", "etapa")
+                               .eq("metadata->>para_key", "proposta_enviada"))
+            out.update(r["lead_id"] for r in props if r.get("lead_id"))
+    except Exception as exc:
+        logger.warning("traffic_report: oportunidades indisponíveis: %s", exc)
+    return out
+
+
+def _loja_por_pedido(sb, vendas: list[dict[str, Any]]) -> dict[tuple[str, str], str]:
+    """(conta Bling, nº interno do pedido) -> id da loja, lido do evento do Bling (H125).
+
+    `bling_webhook_events` guarda o payload de cada evento de pedido, com `loja.id`. Pedido sem
+    evento fica fora do mapa (e a venda fica onde estava). Fail-soft: {}."""
+    por_conta: dict[str, set[str]] = {}
+    for v in vendas:
+        conta, pedido = _s(v.get("bling_account")) or "default", v.get("bling_order_id")
+        if pedido not in (None, ""):
+            por_conta.setdefault(conta, set()).add(str(pedido))
+    out: dict[tuple[str, str], str] = {}
+    try:
+        for conta, pedidos in por_conta.items():
+            for chunk in _chunks(sorted(pedidos), 100):
+                rows = _fetch_all(lambda c=chunk, ct=conta: sb.table("bling_webhook_events")
+                                  .select("event_id, account, pedido:payload->data->>id, "
+                                          "loja:payload->data->loja->>id")
+                                  .eq("account", ct).like("event", "order%")
+                                  .in_("payload->data->>id", c), ordem="event_id")
+                for r in rows:
+                    loja, pedido = _s(str(r.get("loja") or "")), _s(str(r.get("pedido") or ""))
+                    if pedido and loja and _s(r.get("account")) == conta:
+                        out[(conta, pedido)] = loja
+    except Exception as exc:
+        logger.warning("traffic_report: loja dos pedidos do Bling indisponível: %s", exc)
+        return {}
+    return out
+
+
+def _canal_da_venda(venda: dict[str, Any], lojas: dict[tuple[str, str], str]) -> str | None:
+    """Canal de marketplace da venda (Mercado Livre, TikTok Shop) ou None."""
+    pedido = venda.get("bling_order_id")
+    if pedido in (None, ""):
+        return None
+    loja = lojas.get((_s(venda.get("bling_account")) or "default", str(pedido)))
+    return LOJAS_MARKETPLACE.get(loja or "")
+
+
+def separar_vendas_de_loja(leads: list[dict[str, Any]],
+                           sales_by_lead: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Leads do modo venda com a parte de marketplace à parte (H125). Puro.
+
+    `sales_by_lead` (de `_sales_by_lead(separar_lojas=True)`) traz `lead#canal` para as vendas de
+    marketplace. Cada uma vira uma cópia do lead com `_canal_loja` (o canal da loja) e id
+    `lead#canal`; o lead original fica só se ainda tem venda fora do marketplace. A venda nunca
+    se divide: cada uma está em exatamente uma chave."""
+    out: list[dict[str, Any]] = []
+    for l in leads:
+        lid = l.get("id")
+        if lid in sales_by_lead:
+            out.append(l)
+        prefixo = f"{lid}{_SEP_LOJA}"
+        for chave in sorted(k for k in sales_by_lead if k.startswith(prefixo)):
+            canal = chave[len(prefixo):]
+            parte = {k: v for k, v in l.items() if k not in _TRACK_KEYS and not k.startswith("_")}
+            parte.update(id=chave, _canal_loja=canal)
+            out.append(parte)
+    return out
+
+
+def _vendas_por_lead_base(sales_by_lead: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Junta de volta as partes `lead#canal` por lead (só para o corte da última origem)."""
+    out: dict[str, dict[str, Any]] = {}
+    for chave, agg in sales_by_lead.items():
+        lid = chave.split(_SEP_LOJA, 1)[0]
+        atual = out.get(lid)
+        if atual is None or (agg.get("last_sold_at") or "") > (atual.get("last_sold_at") or ""):
+            out[lid] = agg
+    return out
+
+
 # D10 (cartão 1e6381fe): no modo lead, a venda só conta se o dia dela (Brasília) cair entre o
 # dia de entrada do lead (created_at, a mesma data que põe o lead na janela) e entrada + 30 dias
 # (B2C) ou + 90 dias (B2B). Limites inclusivos.
@@ -1158,24 +1283,36 @@ def _vendas_que_contam(sb, rows: list[dict[str, Any]], mode: str,
 
 
 def _sales_by_lead(sb, lead_ids: list[str], lo: str | None, hi: str | None, mode: str, *,
-                   leads_por_id: dict[str, dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+                   leads_por_id: dict[str, dict[str, Any]] | None = None,
+                   separar_lojas: bool = False) -> dict[str, dict[str, Any]]:
     """lead_id -> {count, value (receita sem frete, D7), frete, first/last_sold_at}.
 
     Modo venda: recorta pela janela do relatório. Modo lead com `leads_por_id`: janela D10 a
-    partir da entrada de cada lead. Sem `leads_por_id`: vida inteira (coluna "Compras")."""
+    partir da entrada de cada lead. Sem `leads_por_id`: vida inteira (coluna "Compras").
+
+    `separar_lojas` (H125): venda de marketplace vai para a chave `lead#canal` (ex.:
+    `abc#Mercado Livre`) em vez de `lead`; ver `separar_vendas_de_loja`."""
     out: dict[str, dict[str, Any]] = {}
+    cols = "lead_id, value, freight, sold_at, status"
+    if separar_lojas:
+        cols += ", bling_account, bling_order_id"
     for chunk in _chunks(lead_ids):
         def _q(c=chunk):
-            q = sb.table("sales").select("lead_id, value, freight, sold_at, status").in_("lead_id", c)
+            q = sb.table("sales").select(cols).in_("lead_id", c)
             if mode == "sale" and lo:
                 q = q.gte("sold_at", lo)
             if mode == "sale" and hi:
                 q = q.lte("sold_at", hi)
             return q
-        for r in _vendas_que_contam(sb, _fetch_all(_q), mode, leads_por_id):
+        vendas = _vendas_que_contam(sb, _fetch_all(_q), mode, leads_por_id)
+        lojas = _loja_por_pedido(sb, vendas) if separar_lojas else {}
+        for r in vendas:
             lid = r.get("lead_id")
             if not lid:
                 continue
+            canal = _canal_da_venda(r, lojas) if lojas else None
+            if canal:
+                lid = f"{lid}{_SEP_LOJA}{canal}"
             agg = out.setdefault(lid, {"count": 0, "value": 0.0, "frete": 0.0,
                                         "last_sold_at": None, "first_sold_at": None})
             agg["count"] += 1
@@ -1202,8 +1339,8 @@ def _leads_por_id(leads: list[dict[str, Any]], mode: str) -> dict[str, dict[str,
 
 def _empty_report(mode: str, period: str, atribuicao: str = "ultima") -> dict[str, Any]:
     report = {"mode": mode, "period": period, "rows": [], "channel_subtotals": {},
-              "total": {"leads": 0, "conversas": 0, "closer": 0, "clientes": 0, "pedidos": 0,
-                        "receita": 0.0, "frete": 0.0, "investimento": 0.0, "roas": None}}
+              "total": {"leads": 0, "conversas": 0, "closer": 0, "oportunidades": 0, "clientes": 0,
+                        "pedidos": 0, "receita": 0.0, "frete": 0.0, "investimento": 0.0, "roas": None}}
     report["summary"] = build_report_summary(report, [], {})
     vazio = {k: report[k] for k in _CHAVES_ATRIBUICAO if k in report}
     report["atribuicao"] = atribuicao
@@ -1608,13 +1745,21 @@ def _report_do_modo(sb, mode: str, period: str, lo: str | None, hi: str | None,
     lead_ids = [l["id"] for l in leads if l.get("id")]
     conversed = _conversed_ids(sb, lead_ids) if lead_ids else set()
     closers = _closer_ids(sb, lead_ids) if lead_ids else set()
-    sales = (_sales_by_lead(sb, lead_ids, lo, hi, mode, leads_por_id=_leads_por_id(leads, mode))
+    oportunidades = _oportunidade_ids(sb, lead_ids) if lead_ids else set()
+    # H125: no modo venda, a venda de marketplace sai da linha do comprador para a da loja.
+    separar = mode == "sale"
+    sales = (_sales_by_lead(sb, lead_ids, lo, hi, mode, leads_por_id=_leads_por_id(leads, mode),
+                            separar_lojas=separar)
              if lead_ids else {})
-    por = (_atribuir_leads(sb, _com_contexto(sb, leads), ATRIBUICOES, mode, lo, hi, sales=sales)
+    corte = _vendas_por_lead_base(sales) if separar else sales
+    por = (_atribuir_leads(sb, _com_contexto(sb, leads), ATRIBUICOES, mode, lo, hi, sales=corte)
            if lead_ids else {a: [] for a in ATRIBUICOES})
+    if separar:
+        por = {a: separar_vendas_de_loja(ls, sales) for a, ls in por.items()}
     reps = {a: build_campaign_report(ls, conversed, closers, sales, mode, period,
                                      spend_by_channel=spend,
-                                     campaign_id_by_lead=_meta_campaign_by_lead(sb, ls))
+                                     campaign_id_by_lead=_meta_campaign_by_lead(sb, ls),
+                                     oportunidade_ids=oportunidades)
             for a, ls in por.items()}
     return reps, por, sales
 

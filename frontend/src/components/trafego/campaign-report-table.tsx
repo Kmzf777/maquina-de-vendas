@@ -5,7 +5,11 @@ import { TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } f
 
 export type CampaignRow = {
   channel: string; campaign: string; leads: number; conversas: number;
-  closer: number; clientes: number; pedidos: number; receita: number;
+  /** "Qualificados" na tela (H125): a Valéria repassou ao vendedor. A chave da API continua `closer`. */
+  closer: number;
+  /** H125: lead bom ou proposta enviada (ou comprou). Opcional: backend antigo não manda. */
+  oportunidades?: number;
+  clientes: number; pedidos: number; receita: number;
   /** D7 (1e6381fe): frete das vendas da receita (que é sem frete). Opcional: backend antigo não manda. */
   frete?: number;
   /** null = sem lead no período (ex.: Bling, Sem rastreio na visão do período): exibe "—". */
@@ -13,14 +17,18 @@ export type CampaignRow = {
 };
 
 /** `conversao` vem do backend na visão do período (pedidos ÷ leads); ausente nos outros modos. */
-export type ReportTotal = { leads: number; conversas: number; closer: number; clientes: number; pedidos: number; receita: number; investimento: number; roas: number | null; conversao?: number | null };
+export type ReportTotal = { leads: number; conversas: number; closer: number; oportunidades?: number; clientes: number; pedidos: number; receita: number; investimento: number; roas: number | null; conversao?: number | null };
 
-export type ChannelSubtotal = { leads: number; conversas: number; closer: number; clientes: number; pedidos: number; receita: number; investimento: number; roas: number | null; conversao?: number | null };
+export type ChannelSubtotal = { leads: number; conversas: number; closer: number; oportunidades?: number; clientes: number; pedidos: number; receita: number; investimento: number; roas: number | null; conversao?: number | null };
 export type ChannelSubtotals = Record<string, ChannelSubtotal>;
 
 const fmtBRL = (v: number) => `R$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
 const fmtPct = (v: number | null | undefined) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
 const fmtInt = (v: number) => v.toLocaleString("pt-BR");
+const fmtIntOuTraco = (v: number | undefined) => (v == null ? "—" : fmtInt(v));
+
+export const AJUDA_QUALIFICADOS = "Leads que a Valéria repassou ao vendedor (ou que compraram).";
+export const AJUDA_OPORTUNIDADES = "Leads marcados como lead bom pelo vendedor ou com o card em Proposta Enviada, o que vier primeiro (ou que compraram).";
 const fmtRoas = (v: number | null) => (v == null ? "—" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 2 })}x`);
 
 // Cabeçalho fixo no scroll: cada <th> é sticky top-0 com fundo sólido (cobre as linhas
@@ -33,6 +41,9 @@ export const CHANNEL_STYLES: Record<string, string> = {
   "Meta Ads": "bg-[#fe4c02]/10 text-[#fe4c02] border-[#fe4c02]/20",
   "Orgânico": "bg-[#0bdf50]/10 text-[#0f9d43] border-[#0bdf50]/20",
   "Sem rastreio": "bg-[#f0ede8] text-[#7b7b78] border-[#dedbd6]",
+  // H125: vendas de marketplace em linha própria, fora do cinza do "Bling"/"Sem rastreio".
+  "Mercado Livre": "bg-[#ffe600]/20 text-[#6b5c00] border-[#e6cf00]/50",
+  "TikTok Shop": "bg-[#111111]/5 text-[#111111] border-[#111111]/20",
 };
 
 function ChannelBadge({ channel }: { channel: string }) {
@@ -79,7 +90,8 @@ export function CampaignReportTable({ rows, total, subtotals = {}, onRowClick, p
           <TableHead className={TH}>Campanha</TableHead>
           <TableHead className={`${TH} text-right`}>Leads</TableHead>
           <TableHead className={`${TH} text-right`}>Conversas</TableHead>
-          <TableHead className={`${TH} text-right`}>Closer</TableHead>
+          <TableHead className={`${TH} text-right`} title={AJUDA_QUALIFICADOS}>Qualificados</TableHead>
+          <TableHead className={`${TH} text-right`} title={AJUDA_OPORTUNIDADES}>Oportunidades</TableHead>
           <TableHead className={`${TH} text-right`}>Clientes</TableHead>
           <TableHead className={`${TH} text-right`}>Pedidos</TableHead>
           <TableHead className={`${TH} text-right`}>Receita</TableHead>
@@ -122,6 +134,7 @@ export function CampaignReportTable({ rows, total, subtotals = {}, onRowClick, p
                 <TableCell className="text-right text-[14px] text-[#111111] tabular-nums">{fmtInt(r.leads)}</TableCell>
                 <TableCell className="text-right text-[14px] text-[#7b7b78] tabular-nums">{fmtInt(r.conversas)}</TableCell>
                 <TableCell className="text-right text-[14px] text-[#7b7b78] tabular-nums">{fmtInt(r.closer)}</TableCell>
+                <TableCell className="text-right text-[14px] text-[#7b7b78] tabular-nums">{fmtIntOuTraco(r.oportunidades)}</TableCell>
                 <TableCell className="text-right text-[14px] text-[#111111] tabular-nums">{fmtInt(r.clientes)}</TableCell>
                 <TableCell className="text-right text-[14px] text-[#111111] tabular-nums">{fmtInt(r.pedidos)}</TableCell>
                 <TableCell className="text-right text-[14px] text-[#111111] tabular-nums">{fmtBRL(r.receita)}</TableCell>
@@ -138,6 +151,7 @@ export function CampaignReportTable({ rows, total, subtotals = {}, onRowClick, p
                   <TableCell className="text-right text-[13px] font-medium text-[#111111] tabular-nums">{fmtInt(sub.leads)}</TableCell>
                   <TableCell className="text-right text-[13px] font-medium text-[#111111] tabular-nums">{fmtInt(sub.conversas)}</TableCell>
                   <TableCell className="text-right text-[13px] font-medium text-[#111111] tabular-nums">{fmtInt(sub.closer)}</TableCell>
+                  <TableCell className="text-right text-[13px] font-medium text-[#111111] tabular-nums">{fmtIntOuTraco(sub.oportunidades)}</TableCell>
                   <TableCell className="text-right text-[13px] font-medium text-[#111111] tabular-nums">{fmtInt(sub.clientes)}</TableCell>
                   <TableCell className="text-right text-[13px] font-medium text-[#111111] tabular-nums">{fmtInt(sub.pedidos)}</TableCell>
                   <TableCell className="text-right text-[13px] font-medium text-[#111111] tabular-nums">{fmtBRL(sub.receita)}</TableCell>
@@ -158,6 +172,7 @@ export function CampaignReportTable({ rows, total, subtotals = {}, onRowClick, p
             <TableCell className="text-right text-[14px] font-medium text-[#111111] tabular-nums">{fmtInt(total.leads)}</TableCell>
             <TableCell className="text-right text-[14px] font-medium text-[#111111] tabular-nums">{fmtInt(total.conversas)}</TableCell>
             <TableCell className="text-right text-[14px] font-medium text-[#111111] tabular-nums">{fmtInt(total.closer)}</TableCell>
+            <TableCell className="text-right text-[14px] font-medium text-[#111111] tabular-nums">{fmtIntOuTraco(total.oportunidades)}</TableCell>
             <TableCell className="text-right text-[14px] font-medium text-[#111111] tabular-nums">{fmtInt(total.clientes)}</TableCell>
             <TableCell className="text-right text-[14px] font-medium text-[#111111] tabular-nums">{fmtInt(total.pedidos)}</TableCell>
             <TableCell className="text-right text-[14px] font-medium text-[#111111] tabular-nums">{fmtBRL(total.receita)}</TableCell>
@@ -170,7 +185,7 @@ export function CampaignReportTable({ rows, total, subtotals = {}, onRowClick, p
       )}
       {periodo && (
         <caption data-testid="nota-periodo" className="caption-bottom text-left px-4 py-2 text-[12px] leading-[1.45] text-[#7b7b78]">
-          Leads, conversas e closer contam pela data de entrada; clientes, pedidos e receita pela data da venda.
+          Leads, conversas, qualificados e oportunidades contam pela data de entrada; clientes, pedidos e receita pela data da venda.
           Pedidos/lead = pedidos do período ÷ leads do período: taxa do período, não da turma.
         </caption>
       )}

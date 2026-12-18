@@ -51,7 +51,9 @@ function FunnelBand({ summary, mode }: { summary: ReportSummary; mode: TrafficMo
   const steps: { label: string; n: number; stage?: SummaryStage; rate?: number | null }[] = [
     { label: "Leads", n: f.leads },
     { label: "Conversas", n: f.conversas, stage: "conversa", rate: f.taxa_conversa },
-    { label: "Closer", n: f.closer, stage: "closer", rate: f.taxa_closer },
+    { label: "Qualificados", n: f.closer, stage: "closer", rate: f.taxa_closer },
+    // H125: só aparece com backend novo; a taxa não entra no "gargalo".
+    ...(f.oportunidades == null ? [] : [{ label: "Oportunidades", n: f.oportunidades, rate: f.taxa_oportunidade }]),
     periodo
       ? { label: "Pedidos", n: f.pedidos ?? 0 }
       : { label: "Clientes", n: f.clientes, stage: "cliente", rate: f.taxa_cliente },
@@ -65,10 +67,10 @@ function FunnelBand({ summary, mode }: { summary: ReportSummary; mode: TrafficMo
           const isGargalo = showRates && s.stage != null && s.stage === f.gargalo;
           return (
             <li key={s.label} className="flex flex-col">
-              {showRates && s.stage && (
+              {showRates && (s.stage || s.rate !== undefined) && (
                 <div
-                  className={`pl-[88px] py-1 text-[11px] tabular-nums flex items-center gap-1.5 ${isGargalo ? "text-[#ff5600]" : "text-[#7b7b78]"}`}
-                  title={STAGE_LABEL[s.stage]}
+                  className={`pl-[104px] py-1 text-[11px] tabular-nums flex items-center gap-1.5 ${isGargalo ? "text-[#ff5600]" : "text-[#7b7b78]"}`}
+                  title={s.stage ? STAGE_LABEL[s.stage] : "Qualificado → Oportunidade"}
                 >
                   <span aria-hidden>↓</span>
                   <span>{fmtPctOrDash(s.rate)}</span>
@@ -76,7 +78,7 @@ function FunnelBand({ summary, mode }: { summary: ReportSummary; mode: TrafficMo
                 </div>
               )}
               <div className={`flex items-center gap-3 ${showRates ? "" : "py-1"}`} title={`${s.label}: ${fmtInt(s.n)}`}>
-                <span className="w-[76px] flex-shrink-0 text-[12px] text-[#7b7b78]">{s.label}</span>
+                <span className="w-[92px] flex-shrink-0 text-[12px] text-[#7b7b78]">{s.label}</span>
                 <div className="flex-1 min-w-0 h-[10px]">
                   <div className="h-full rounded-r-[4px] bg-[#111111]" style={{ width: width(s.n) }} />
                 </div>
@@ -94,7 +96,7 @@ function FunnelBand({ summary, mode }: { summary: ReportSummary; mode: TrafficMo
           {entraram != null && (
             <p
               className="text-[12px] text-[#7b7b78]"
-              title="Clientes que compraram sem ter chegado ao closer — em geral pedido do Bling de quem já era cliente. O funil os conta em conversa e closer também."
+              title="Clientes que compraram sem ter sido qualificados (repassados) — em geral pedido do Bling de quem já era cliente. O funil os conta em conversa e qualificados também."
             >
               Entraram já como cliente: <span className="text-[#111111] tabular-nums">{fmtInt(entraram)}</span>
             </p>
@@ -107,7 +109,7 @@ function FunnelBand({ summary, mode }: { summary: ReportSummary; mode: TrafficMo
             {" · "}{fmtInt(f.clientes)} {f.clientes === 1 ? "cliente" : "clientes"}
           </p>
           <p data-testid="nota-funil-periodo" className="text-[12px] text-[#7b7b78] leading-[1.45]">
-            Leads e closer: quem entrou no período. Pedidos: toda venda do período, de lead novo ou antigo.
+            Leads, qualificados e oportunidades: quem entrou no período. Pedidos: toda venda do período, de lead novo ou antigo.
             Para a conversão de quem entrou, ligue Por turma.
           </p>
         </div>
@@ -142,7 +144,10 @@ function CostBand({ summary }: { summary: ReportSummary }) {
           <Stat label="Investimento" value={fmtBRLOrDash(c.investimento)} />
           <Stat label="CPL" value={fmtBRLOrDash(c.cpl)} hint={`${fmtInt(c.leads)} leads pagos`} />
           <Stat label="Custo por conversa" value={fmtBRLOrDash(c.custo_conversa)} />
-          <Stat label="Custo por closer" value={fmtBRLOrDash(c.custo_closer)} />
+          <Stat label="Custo por qualificado" value={fmtBRLOrDash(c.custo_closer)} />
+          {c.custo_oportunidade !== undefined && (
+            <Stat label="Custo por oportunidade" value={fmtBRLOrDash(c.custo_oportunidade)} />
+          )}
           <Stat label="CAC" value={fmtBRLOrDash(c.cac)} hint={`${fmtInt(c.clientes)} clientes pagos`} />
           <Stat label="ROAS" value={fmtRoasOrDash(c.roas)} />
           {receitaEFrete}
@@ -188,7 +193,7 @@ function ChannelsBand({ summary, mode }: { summary: ReportSummary; mode: Traffic
         </ul>
       )}
       {chans.length > 0 && (
-        <p className="text-[11px] text-[#7b7b78]">leads → conversas → closer → {periodo ? "pedidos do período" : "clientes"}</p>
+        <p className="text-[11px] text-[#7b7b78]">leads → conversas → qualificados → {periodo ? "pedidos do período" : "clientes"}</p>
       )}
     </Band>
   );
