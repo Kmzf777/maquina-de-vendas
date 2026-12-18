@@ -149,7 +149,7 @@ def test_na_assinatura_o_valor_do_claude_e_equivalente_e_nao_cobranca():
                  custo={"motor": "Claude (assinatura)", "modelo": "claude-opus-5-5", "usd": 2.4, "tokens_entrada": 900000, "tokens_cache": 700000,
                         "tokens_saida": 30000, "voltas": 80, "segundos": 900, "imagens": 6, "usd_imagens": 0.804})
     m = msg_custo(t, None)
-    assert "assinatura" in m and "limite do plano" in m
+    assert "Assinatura" in m and "limite do plano" in m
     assert "US$ 0,80" in m and "6 geradas" in m            # o que foi cobrado de verdade: as imagens
     assert "US$ 2,40" in m                                  # o equivalente do Claude, dito como equivalente
 
