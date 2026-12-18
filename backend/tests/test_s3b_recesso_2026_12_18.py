@@ -180,6 +180,8 @@ def test_no_recesso_o_resgate_antigo_tambem_vira_aviso_de_recesso():
     enviado = m["abertura"].await_args.args[0]
     assert enviado["metadata"]["template_name"] == R.TEMPLATE_RECESSO
     assert enviado["metadata"]["abertura"] == R.ABERTURA_RECESSO
+    # o resgate antigo sai em `en`; o aviso de recesso é pt_BR
+    assert enviado["metadata"]["language_code"] == "pt_BR"
 
 
 def test_no_recesso_sem_template_aprovado_a_abertura_espera_a_volta():
