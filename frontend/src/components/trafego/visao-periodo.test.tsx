@@ -51,7 +51,7 @@ describe("visão do período", () => {
       timing_quality: { dias_ate_compra_mediana: null, amostra_dias: 0, pedidos_por_cliente: null,
         recompra_pct: null, sem_rastreio_pct: null, nao_atribuido_pct: null },
     } as ReportSummary;
-    expect(collapsedLine(summary, "periodo")).toBe("172 leads → 60 closer → 53 pedidos · R$ 29.410,93");
+    expect(collapsedLine(summary, "periodo")).toBe("172 leads → 60 qualificados → 53 pedidos · R$ 29.410,93");
     render(<ReportSummaryPanel summary={summary} mode="periodo" />);
     expect(screen.getByTestId("nota-funil-periodo").textContent).toContain("toda venda do período");
   });

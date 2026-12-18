@@ -23,6 +23,6 @@ describe("traffic-summary", () => {
     expect(fmtDays(7.5)).toBe("7,5 dias");
   });
   it("monta a linha do bloco recolhido", () => {
-    expect(collapsedLine(base)).toBe("1.240 leads → 612 conversas → 188 closer → 41 clientes");
+    expect(collapsedLine(base)).toBe("1.240 leads → 612 conversas → 188 qualificados → 41 clientes");
   });
 });
