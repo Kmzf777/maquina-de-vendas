@@ -146,7 +146,7 @@ def ambiente(monkeypatch):
                         lambda sb, template: ("CH-J", "PNID-J") if template.startswith("joao_") else ("CH-V", "PNID-V"))
     monkeypatch.setattr(envio, "_conversa", lambda lead_id, channel_id: {"id": f"conv-{lead_id}"})
     monkeypatch.setattr(envio, "_janela", lambda: JANELA_PADRAO)
-    monkeypatch.setattr(envio, "_contar", lambda sb, tipo, desde=None: 0)
+    monkeypatch.setattr(envio, "_contar", lambda sb, tipo, dia=None: 0)
 
 
 def test_desligado_nao_le_o_banco(ambiente):
@@ -167,11 +167,51 @@ def test_perda_ligada_agenda_o_piloto_com_card(ambiente):
 
 
 def test_limite_do_dia_ja_gasto_nao_agenda(ambiente, monkeypatch):
-    monkeypatch.setattr(envio, "_contar", lambda sb, tipo, desde=None: 25 if desde else 80)
+    monkeypatch.setattr(envio, "_contar", lambda sb, tipo, dia=None: 25 if dia else 80)
     sb = FakeSB(rpc={"pesquisa_perda_publico": [_cand(1)]})
     assert envio.agendar_pesquisas(AGORA, sb=sb, env={"PESQUISA_PERDA_ENVIO": "on"}, forcar=True) == {
         "pesquisa_perda": 0}
     assert sb.inseridos() == []
+
+
+# 17/12/2026: ligada às 16h57 de 16/12 (fora da janela), a 1ª rodada pôs 25 para 17/12; a das
+# 00h03 de 17/12 contou só os jobs CRIADOS em 17/12 (zero) e pôs mais 25 para o mesmo dia. Saíram 50.
+# A vaga é do dia em que o job SAI (fire_at), no relógio de São Paulo.
+def test_vaga_conta_o_dia_em_que_o_job_sai_nao_o_dia_em_que_foi_criado(ambiente, monkeypatch):
+    dias = []
+
+    def contar(sb, tipo, dia=None):
+        dias.append(dia)
+        return 25
+
+    monkeypatch.setattr(envio, "_contar", contar)
+    tarde = datetime(2026, 12, 16, 19, 57, tzinfo=timezone.utc)  # 16h57: janela fechada, sai amanhã
+    sb = FakeSB(rpc={"pesquisa_perda_publico": [_cand(1)]})
+    assert envio.agendar_pesquisas(tarde, sb=sb, env={"PESQUISA_PERDA_ENVIO": "on"}, forcar=True) == {
+        "pesquisa_perda": 0}
+    assert sb.inseridos() == []
+    dia = next(d for d in dias if d is not None)
+    assert dia.astimezone(envio._SP).date().isoformat() == "2026-12-17"
+
+
+def test_vaga_conta_hoje_quando_a_janela_ainda_esta_aberta(ambiente, monkeypatch):
+    dias = []
+    monkeypatch.setattr(envio, "_contar", lambda sb, tipo, dia=None: dias.append(dia) or 0)
+    sb = FakeSB(rpc={"pesquisa_perda_publico": [_cand(1)]})
+    envio.agendar_pesquisas(AGORA, sb=sb, env={"PESQUISA_PERDA_ENVIO": "on"}, forcar=True)  # 11h
+    dia = next(d for d in dias if d is not None)
+    assert dia.astimezone(envio._SP).date().isoformat() == "2026-12-15"
+
+
+def test_contar_filtra_fire_at_do_dia_inteiro_de_sao_paulo():
+    sb = FakeSB(contagens={"follow_up_jobs": 7})
+    n = envio._contar(sb, "pesquisa_perda", dia=datetime(2026, 12, 17, 13, 0, tzinfo=timezone.utc))
+    assert n == 7
+    filtros = sb.ops[-1][3]
+    assert ("gte", "fire_at", "2026-12-17T03:00:00+00:00") in filtros
+    assert ("lt", "fire_at", "2026-12-18T03:00:00+00:00") in filtros
+    assert ("neq", "status", "cancelled") in filtros
+    assert not any(f[1] == "created_at" for f in filtros if len(f) > 1)
 
 
 def test_nps_ligado_agenda_pela_valeria_com_template_do_segmento(ambiente):
