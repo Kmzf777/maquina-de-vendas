@@ -226,3 +226,57 @@ def test_o_motor_gemini_aceita_os_comandos_de_imagem(cerca, args):
 def test_o_motor_gemini_recusa_comando_de_imagem_fora_da_cerca(cerca, args):
     with pytest.raises(Recusa):
         cerca._validar_comando(args)
+
+
+# ── o gasto fala a assinatura separada das imagens (pedido do Rafael, 18/12/2026) ──
+
+RESULTADO_DO_CLAUDE = {
+    "type": "result", "subtype": "success", "is_error": False, "result": "enviado", "total_cost_usd": 2.53,
+    "modelUsage": {
+        "claude-opus-5-5": {"inputTokens": 1200, "outputTokens": 30000, "cacheReadInputTokens": 900000, "cacheCreationInputTokens": 98800,
+                            "webSearchRequests": 2, "costUSD": 2.5},
+        "claude-haiku-5-5": {"inputTokens": 5000, "outputTokens": 400, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0,
+                             "webSearchRequests": 0, "costUSD": 0.03},
+    },
+}
+
+
+def test_o_resultado_do_claude_traz_os_tokens_somados_e_o_modelo_principal():
+    from app.feed.estudio.sessao import eventos_da_linha
+    (tipo, fim), = eventos_da_linha(json.dumps(RESULTADO_DO_CLAUDE))
+    assert tipo == "fim" and fim["custo_usd"] == 2.53
+    assert fim["tokens_entrada"] == 1200 + 900000 + 98800 + 5000         # tudo o que entrou, com o cache
+    assert fim["tokens_cache"] == 900000 and fim["tokens_saida"] == 30400
+    assert fim["buscas"] == 2 and fim["modelo"] == "claude-opus-5-5"
+    (_, sem), = eventos_da_linha(json.dumps({"type": "result", "subtype": "success", "result": "ok"}))
+    assert sem["tokens_entrada"] == 0 and sem["modelo"] is None            # CLI antigo, sem a contagem: não quebra
+
+
+def test_na_assinatura_a_mensagem_separa_os_tokens_do_plano_e_o_dinheiro_das_imagens():
+    t = Trabalho(id="t1", post=None, tipo="criar", texto="faz um desse",
+                 custo={"motor": "Claude (assinatura)", "modelo": "claude-opus-5-5", "usd": 2.53, "tokens_entrada": 1005000, "tokens_cache": 900000,
+                        "tokens_saida": 30400, "voltas": 76, "segundos": 603, "imagens": 5, "usd_imagens": 0.784})
+    linhas = msg_custo(t, None).split("\n")
+    assinatura = next(x for x in linhas if x.startswith("Assinatura"))
+    imagens_ = next(x for x in linhas if x.startswith("Imagens"))
+    assert "1,00 mi" in assinatura and "900,0 mil em cache" in assinatura and "30,4 mil" in assinatura
+    assert "claude-opus-5-5" in assinatura and "76 chamadas" in assinatura and "limite do plano" in assinatura and "US$ 2,53" in assinatura
+    assert "5 geradas" in imagens_ and "US$ 0,78" in imagens_ and "tokens" not in imagens_
+    assert linhas[0].endswith("US$ 0,78 cobrados.") and "10 min" in linhas[0]
+
+
+def test_sem_contagem_de_tokens_a_mensagem_nao_escreve_zero():
+    t = Trabalho(id="t1", post=None, tipo="criar", texto="x",
+                 custo={"motor": "Claude (assinatura)", "usd": 2.0, "tokens_entrada": 0, "tokens_saida": 0, "voltas": 40, "segundos": 300})
+    m = msg_custo(t, None)
+    assert "0 de entrada" not in m and "40 chamadas" in m
+
+
+def test_no_gemini_a_mensagem_tambem_separa_o_texto_das_imagens():
+    t = Trabalho(id="t1", post=None, tipo="criar", texto="x",
+                 custo={"motor": "Gemini", "modelo": "gemini-3.8-flash", "usd": 0.91, "tokens_entrada": 3810000, "tokens_cache": 3460000,
+                        "tokens_saida": 33100, "voltas": 79, "segundos": 813, "imagens": 5, "usd_imagens": 0.78})
+    linhas = msg_custo(t, None).split("\n")
+    assert linhas[0].endswith("US$ 1,69 cobrados.")
+    assert any(x.startswith("Texto (Gemini") and "US$ 0,91" in x and "3,81 mi" in x for x in linhas)
+    assert any(x.startswith("Imagens") and "US$ 0,78" in x for x in linhas)
