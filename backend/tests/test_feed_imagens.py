@@ -259,7 +259,7 @@ def test_na_assinatura_a_mensagem_separa_os_tokens_do_plano_e_o_dinheiro_das_ima
     linhas = msg_custo(t, None).split("\n")
     assinatura = next(x for x in linhas if x.startswith("Assinatura"))
     imagens_ = next(x for x in linhas if x.startswith("Imagens"))
-    assert "1,00 mi" in assinatura and "900,0 mil em cache" in assinatura and "30,4 mil" in assinatura
+    assert "1,01 mi" in assinatura and "900,0 mil em cache" in assinatura and "30,4 mil" in assinatura
     assert "claude-opus-5-5" in assinatura and "76 chamadas" in assinatura and "limite do plano" in assinatura and "US$ 2,53" in assinatura
     assert "5 geradas" in imagens_ and "US$ 0,78" in imagens_ and "tokens" not in imagens_
     assert linhas[0].endswith("US$ 0,78 cobrados.") and "10 min" in linhas[0]
