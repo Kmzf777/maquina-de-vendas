@@ -20,13 +20,15 @@ log. "Parar mensagens" já foi tratado antes pelo opt-out; aqui só fecha a pesq
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from app.button_flow import pesquisa_perda as pp
 from app.pesquisas import gravacao, nps
 from app.pesquisas.gravacao import NO_COMENTARIO, NO_NOTA
 
 logger = logging.getLogger(__name__)
+_SP = ZoneInfo("America/Sao_Paulo")
 
 _canal_por_template: dict[str, str | None] = {}
 
@@ -53,6 +55,32 @@ def _no_horario() -> bool:
 def _quando() -> str:
     from app.button_flow.valeria_politica import quando_o_vendedor_chama
     return pp.quando_do_joao(quando_o_vendedor_chama())
+
+
+_MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
+          "setembro", "outubro", "novembro", "dezembro")
+
+
+def _dia_por_extenso(quando: datetime) -> str:
+    local = quando.astimezone(_SP)
+    return f"no dia {local.day} de {_MESES[local.month - 1]}"
+
+
+def _volta_se_recesso(agora: datetime) -> datetime | None:
+    """A volta do João, se agora OU o próximo horário dele cai no recesso (H120–H122).
+
+    O próximo horário importa: às 16h30 de 23/12 a política diria "amanhã", e amanhã é 24/12.
+    A data é a do recesso da S3b (`app.follow_up.recesso`); aqui não há data escrita.
+    """
+    from app.follow_up import recesso
+    try:
+        from app.follow_up.service import _clamp_janela_joao
+        if recesso.em_recesso(agora) or recesso.em_recesso(_clamp_janela_joao(agora)):
+            return recesso.volta_do_recesso()
+        return None
+    except Exception as exc:  # janela ilegível: o recesso puro ainda vale
+        logger.error("[PESQUISA] janela do João ilegível no recesso: %s", exc)
+        return recesso.RECESSO_FIM if recesso.em_recesso(agora) else None
 
 
 def _persistir(lead: dict, canal: dict, texto: str, envio: dict | None) -> None:
@@ -91,10 +119,16 @@ async def _enviar(provider, lead: dict, canal: dict, decisao: pp.Decisao) -> Non
         _persistir(lead, canal, texto, envio)
 
 
-async def _perda(pesquisa: dict, lead: dict, canal: dict, texto: str, provider) -> bool:
+async def _perda(pesquisa: dict, lead: dict, canal: dict, texto: str, provider,
+                 agora: datetime | None = None) -> bool:
+    volta = _volta_se_recesso(agora or datetime.now(timezone.utc))
+    if volta is not None:   # recesso: nada de "em seguida" nem "amanhã"
+        no_horario, quando = False, _dia_por_extenso(volta)
+    else:
+        no_horario, quando = _no_horario(), _quando()
     decisao = pp.decidir(pesquisa.get("no_atual") or pp.NO_INICIO, payload=texto, titulo=texto,
-                         texto=texto, nome=_primeiro_nome(lead), no_horario=_no_horario(),
-                         quando=_quando())
+                         texto=texto, nome=_primeiro_nome(lead), no_horario=no_horario,
+                         quando=quando)
     if decisao.ao_humano:
         return False  # texto livre: o João lê e responde
     gravacao.gravar_perda(pesquisa, decisao)
@@ -145,7 +179,7 @@ async def tratar_resposta(lead: dict, conversation: dict, channel: dict, texto: 
         return False
     texto = texto.strip()
     if pesquisa.get("tipo") == "perda":
-        return await _perda(pesquisa, lead, channel, texto, provider)
+        return await _perda(pesquisa, lead, channel, texto, provider, agora)
     if pesquisa.get("tipo") == "nps":
         return await _nps(pesquisa, lead, channel, texto, provider)
     return False
