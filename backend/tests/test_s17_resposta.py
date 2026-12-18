@@ -10,11 +10,13 @@ Roda no inbound, depois do opt-out e antes dos fluxos de botões e da IA. A pesq
 from __future__ import annotations
 
 import pathlib
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from app.button_flow import pesquisa_perda as pp
+from app.follow_up import recesso, service
 from app.pesquisas import resposta
 
 LEAD = {"id": "L1", "phone": "5534999990000", "name": "Ana Souza"}
@@ -46,6 +48,7 @@ def ambiente(monkeypatch):
     monkeypatch.setattr(resposta, "_mesmo_canal", lambda p, canal: estado["mesmo_canal"])
     monkeypatch.setattr(resposta, "_no_horario", lambda: True)
     monkeypatch.setattr(resposta, "_quando", lambda: "amanhã a partir das 10h")
+    monkeypatch.setattr(resposta, "_volta_se_recesso", lambda agora: None)
     persistidas: list[str] = []
 
     def _persistir(lead, canal, texto, envio):
@@ -100,6 +103,54 @@ async def test_ainda_quero_comprar_responde_e_consome(ambiente):
     assert await _tratar(ambiente, "Ainda quero comprar") is True
     texto = ambiente["provider"].send_text.call_args.args[1]
     assert texto.startswith("Que bom, Ana!") and "te chamo em seguida" in texto
+
+
+# ── recesso do João (H120–H122; fechamento 4, 18/12) ──────────────────────
+# A última perda sai até 23/12 e vale 7 dias: o clique pode cair no recesso (24/12 a 03/01).
+# Aí "te chamo em seguida" é mentira, e "amanhã" também. A data vem de app.follow_up.recesso.
+_VOLTA_REAL = resposta._volta_se_recesso
+
+
+@pytest.fixture
+def janela_real(monkeypatch):
+    """O recesso de verdade, com a janela padrão do João (sem ler o banco)."""
+    def clamp(alvo):
+        return service.clamp_na_janela(alvo, service.JANELA_PADRAO)
+    monkeypatch.setattr(service, "_clamp_janela_joao", clamp)
+    monkeypatch.setattr(recesso, "_clamp_janela_joao", clamp)
+    monkeypatch.setattr(resposta, "_volta_se_recesso", _VOLTA_REAL)
+
+
+async def _quero_comprar_em(amb, agora):
+    amb["estado"]["aberta"] = _perda()
+    assert await resposta.tratar_resposta(LEAD, CONV, CANAL, "Ainda quero comprar",
+                                          provider=amb["provider"], agora=agora) is True
+    return amb["provider"].send_text.call_args.args[1]
+
+
+async def test_ainda_quero_comprar_no_recesso_diz_4_de_janeiro(ambiente, janela_real):
+    texto = await _quero_comprar_em(ambiente, datetime(2026, 12, 26, 15, 0, tzinfo=timezone.utc))
+    assert texto == "Que bom, Ana! Te chamo no dia 4 de janeiro."
+
+
+async def test_ainda_quero_comprar_em_23_12_depois_do_horario_ja_diz_4_de_janeiro(ambiente, janela_real):
+    # 16h30 de 23/12: a próxima janela do João seria 24/12, dentro do recesso
+    texto = await _quero_comprar_em(ambiente, datetime(2026, 12, 23, 19, 30, tzinfo=timezone.utc))
+    assert texto == "Que bom, Ana! Te chamo no dia 4 de janeiro."
+
+
+async def test_ainda_quero_comprar_em_23_12_no_horario_segue_normal(ambiente, janela_real):
+    texto = await _quero_comprar_em(ambiente, datetime(2026, 12, 23, 13, 0, tzinfo=timezone.utc))
+    assert "te chamo em seguida" in texto
+
+
+async def test_ainda_quero_comprar_na_volta_segue_normal(ambiente, janela_real):
+    texto = await _quero_comprar_em(ambiente, datetime(2027, 1, 4, 13, 0, tzinfo=timezone.utc))
+    assert "te chamo em seguida" in texto
+
+
+def test_data_da_volta_por_extenso():
+    assert resposta._dia_por_extenso(datetime(2027, 1, 4, 9, 0, tzinfo=timezone.utc)) == "no dia 4 de janeiro"
 
 
 async def test_motivo_de_preco_manda_tres_botoes(ambiente):
