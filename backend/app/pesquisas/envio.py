@@ -137,12 +137,17 @@ def _janela():
     return carregar_janela_do_joao()
 
 
-def _contar(sb, tipo: str, desde: datetime | None = None) -> int:
-    """Jobs deste tipo que não foram cancelados (desde `desde`, ou desde sempre)."""
+def _contar(sb, tipo: str, dia: datetime | None = None) -> int:
+    """Jobs deste tipo que não foram cancelados: os que SAEM no dia de `dia` (São Paulo), ou todos.
+
+    Conta pelo `fire_at`, não pelo `created_at`: ligada à tarde, a rodada agenda para amanhã, e a
+    rodada da meia-noite contava zero e agendava de novo (17/12/2026: saíram 50 num dia de 25).
+    """
     q = sb.table("follow_up_jobs").select("id", count="exact").eq("job_type", tipo).neq(
         "status", "cancelled")
-    if desde is not None:
-        q = q.gte("created_at", desde.isoformat())
+    if dia is not None:
+        inicio = _inicio_do_dia(dia)
+        q = q.gte("fire_at", inicio.isoformat()).lt("fire_at", (inicio + timedelta(days=1)).isoformat())
     res = q.execute()
     return int(res.count if res.count is not None else len(res.data or []))
 
@@ -211,7 +216,8 @@ def agendar_pesquisas(now: datetime | None = None, *, sb=None, env: Mapping[str,
 
 
 def _agendar_tipo(sb, tipo: str, now: datetime) -> int:
-    vaga = LIMITE_POR_DIA[tipo] - _contar(sb, tipo, desde=_inicio_do_dia(now))
+    # O dia da vaga é o dia em que o 1º job desta rodada SAIRIA (janela fechada → amanhã).
+    vaga = LIMITE_POR_DIA[tipo] - _contar(sb, tipo, dia=horarios(now, 1, _janela())[0])
     if vaga <= 0:
         return 0
     if tipo == TIPO_PERDA:
