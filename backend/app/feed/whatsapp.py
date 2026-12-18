@@ -101,9 +101,17 @@ def msg_custo(t: Trabalho, p: Post | None, total_do_post: float | None = None) -
     em_cache = f" ({_tokens(cache)} em cache)" if cache else ""
     tempo = f"{round(segundos / 60)} min" if segundos >= 60 else f"{segundos} s"
     modelo = f" ({c['modelo']})" if c.get("modelo") else ""
-    linhas = [f"💰 Gasto do estúdio {oque}: {_dolar(float(c.get('usd') or 0))}.",
-              f"Tokens: {_tokens(entrada)} de entrada{em_cache} e {_tokens(saida)} de saída, em "
-              f"{'1 chamada' if voltas == 1 else f'{voltas} chamadas'} ao {c.get('motor') or 'motor'}{modelo}, {tempo}."]
+    motor = str(c.get("motor") or "motor")
+    usd, imagens, usd_imagens = float(c.get("usd") or 0), int(c.get("imagens") or 0), float(c.get("usd_imagens") or 0)
+    assinatura = "assinatura" in motor.lower()
+    # Na assinatura o Claude não é cobrado por post: o que saiu do bolso foram as imagens.
+    linhas = [f"💰 Gasto do estúdio {oque}: {_dolar(usd_imagens if assinatura else usd + usd_imagens)}."]
+    if imagens:
+        linhas.append(f"Imagens: {'1 imagem gerada' if imagens == 1 else f'{imagens} imagens geradas'} ({_dolar(usd_imagens)}).")
+    linhas.append(f"Tokens: {_tokens(entrada)} de entrada{em_cache} e {_tokens(saida)} de saída, em "
+                  f"{'1 chamada' if voltas == 1 else f'{voltas} chamadas'} ao {motor}{modelo}, {tempo}.")
+    if assinatura and usd:
+        linhas.append(f"O Claude saiu do limite do plano, sem cobrança por post; em API seriam {_dolar(usd)}.")
     if total_do_post is not None:
         linhas.append(f"Com os ajustes, este post já soma {_dolar(total_do_post)}.")
     return "\n".join(linhas)

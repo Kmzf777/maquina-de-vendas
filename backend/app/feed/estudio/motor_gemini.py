@@ -123,6 +123,8 @@ _PASSAGEIRO = ("429", "resource_exhausted", "rate limit", "500", "502", "503", "
                "timeout", "timed out", "connection", "goaway", "reset", "overloaded")
 _LINHA_ERRO = re.compile(r"^[\s*`>_-]*ERRO:", re.I | re.M)
 _ID_POST = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
+_NOME_IMAGEM = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
+_PROPORCOES = ("4:5", "1:1", "3:4", "4:3", "16:9", "9:16")
 _ID_TRABALHO = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
@@ -389,6 +391,37 @@ class Ferramentas:
         if a[0] in ("localizar", "copiar"):
             if len(a) != 2 or not _ID_POST.fullmatch(a[1]):
                 raise Recusa(f"uso: [\"{a[0]}\", \"<id do post>\"] (minúsculas, números e hífen)")
+            return a
+        if a[0] in ("imagem", "recortar"):
+            # imagem <pasta do post> <nome> [--ref <arquivo>]... [--proporcao P] [--recortar] [--rapida] [--trabalho id]
+            # recortar <pasta do post> <nome> --de <arquivo>
+            if len(a) < 3 or not _NOME_IMAGEM.fullmatch(a[2]):
+                raise Recusa(f"uso: [\"{a[0]}\", \"instagram/feed/posts/<id>\", \"<nome>\", ...] com o nome em minúsculas, números e hífen")
+            post(a[1])
+            resto, i, de = a[3:], 0, 0
+            while i < len(resto):
+                op = resto[i]
+                com_valor = {"imagem": ("--ref", "--proporcao", "--trabalho"), "recortar": ("--de",)}[a[0]]
+                if op in com_valor:
+                    if i + 1 >= len(resto):
+                        raise Recusa(f"depois de {op} vem um valor")
+                    v = resto[i + 1]
+                    if op in ("--ref", "--de"):
+                        if v.startswith("-"):
+                            raise Recusa(f"depois de {op} vem o caminho de uma imagem")
+                        self._resolver(v)
+                        de += op == "--de"
+                    elif op == "--proporcao" and v not in _PROPORCOES:
+                        raise Recusa(f"proporcao precisa ser uma de: {', '.join(_PROPORCOES)}")
+                    elif op == "--trabalho" and not _ID_TRABALHO.fullmatch(v):
+                        raise Recusa("depois de --trabalho vem o id do trabalho")
+                    i += 2
+                elif a[0] == "imagem" and op in ("--recortar", "--rapida"):
+                    i += 1
+                else:
+                    raise Recusa(f"opção desconhecida: {op}")
+            if a[0] == "recortar" and de != 1:
+                raise Recusa("uso: [\"recortar\", \"instagram/feed/posts/<id>\", \"<nome>\", \"--de\", \"<imagem da base>\"]")
             return a
         if a[0] == "enviar":
             resto, pastas, i = a[1:], [], 0

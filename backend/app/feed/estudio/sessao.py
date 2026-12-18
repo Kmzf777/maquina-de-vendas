@@ -21,10 +21,11 @@ from dataclasses import dataclass
 from typing import Awaitable, Callable, Mapping, Sequence
 
 # As ferramentas que existem para a sessão (`--tools`): o resto nem aparece para o modelo.
-FERRAMENTAS = ("Read", "Glob", "Grep", "TodoWrite", "WebSearch", "WebFetch", "Edit", "Write", "Bash")
+FERRAMENTAS = ("Read", "Glob", "Grep", "TodoWrite", "WebSearch", "WebFetch", "Edit", "Write", "Bash", "Skill")
 # O que passa sem pedir (`--allowedTools`). Caminhos relativos ao `cwd` da sessão (/workspace).
 FERRAMENTAS_LIBERADAS = (
     "Read", "Glob", "Grep", "TodoWrite", "WebSearch", "WebFetch",
+    "Skill",        # as skills de design e de carrossel em /workspace/.claude/skills (só leitura de instrução)
     "Edit(instagram/feed/posts/**)",
     "Write(instagram/feed/posts/**)",
     "Bash(python instagram/feed/estudio.py:*)",

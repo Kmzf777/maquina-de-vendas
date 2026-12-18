@@ -84,6 +84,13 @@ def ler_config(env: Mapping[str, str]) -> Config:
     )
 
 
+def nome_do_motor(c: Config, env: Mapping[str, str]) -> str:
+    """Como o motor aparece nos avisos e no gasto. Claude sem chave de API roda pelo login da assinatura do Rafael."""
+    if c.motor == "claude" and not (env.get("ANTHROPIC_API_KEY") or "").strip():
+        return "Claude (assinatura)"
+    return MOTORES[c.motor]
+
+
 def extras_da_sessao(c: Config, env: Mapping[str, str]) -> dict[str, str]:
     """O que entra no ambiente fechado da sessão além da lista de `sessao.ENV_PASSA`. A chave da Anthropic só passa
     quando o motor é o Claude (com ela o CLI cobra por uso e dispensa o login); a do Gemini nunca passa: quem fala
@@ -107,7 +114,7 @@ def montar(redis, repo, env: Mapping[str, str] | None = None) -> Estudio:
                                          teto_usd=c.teto_usd)
     segredos = [c.token, gemini, (env.get("ANTHROPIC_API_KEY") or "").strip()]
     return Estudio(repo=repo, redis=redis, executar=executar, workspace=c.workspace, segredos=segredos,
-                   intervalo_s=c.intervalo_s, teto_s=c.teto_s, teto_voltas=c.teto_voltas, nome_motor=MOTORES[c.motor])
+                   intervalo_s=c.intervalo_s, teto_s=c.teto_s, teto_voltas=c.teto_voltas, nome_motor=nome_do_motor(c, env))
 
 
 async def _parado() -> None:

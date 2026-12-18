@@ -272,14 +272,14 @@ class Estudio:
     async def _gravar_custo(self, t: Trabalho, r: ResultadoSessao, segundos: int) -> None:
         """Soma o que esta sessão gastou ao `custo` do trabalho. Sessão sem medida (custo e tokens vazios) não grava.
         Falhar aqui não muda o desfecho do trabalho."""
-        if r.custo_usd is None and not (r.tokens_entrada or r.tokens_saida):
-            return
+        medido = r.custo_usd is not None or bool(r.tokens_entrada or r.tokens_saida)
         try:
             atual = next((x for x in await self.repo.trabalhos() if x.id == t.id), None)
-            if atual is None:
+            if atual is None or not (medido or (atual.custo or {}).get("imagens")):
                 return
             c = dict(atual.custo or {})
             atual.custo = {
+                **c,        # o que a rota de imagens somou no meio da sessão (imagens, usd_imagens) fica
                 "motor": self.nome_motor, "modelo": r.modelo or c.get("modelo"),
                 "usd": round(float(c.get("usd") or 0) + float(r.custo_usd or 0), 6),
                 "tokens_entrada": int(c.get("tokens_entrada") or 0) + r.tokens_entrada,
