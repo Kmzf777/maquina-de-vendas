@@ -9,12 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 
 const som = vi.hoisted(() => ({ tocar: vi.fn() }));
-const papel = vi.hoisted(() => ({ atual: { role: "vendedor" as "admin" | "vendedor", userId: "joao" as string | null, loading: false } }));
+// Quem está logado vem da própria rota do aviso (papel e user_id), sem cliente do Supabase no shell.
+const papel = vi.hoisted(() => ({ atual: { papel: "vendedor" as "admin" | "vendedor", user_id: "joao" } }));
 vi.mock("@/lib/repasse-aviso", async (original) => ({
   ...(await original<typeof import("@/lib/repasse-aviso")>()),
   tocarSomDeLeadNovo: som.tocar,
 }));
-vi.mock("@/hooks/use-current-role", () => ({ useCurrentRole: () => papel.atual }));
 
 import { AvisoEmAtencao, AvisoEmAtencaoJanela } from "@/components/aviso-em-atencao/aviso-em-atencao";
 import type { ItemAviso } from "@/lib/aviso-em-atencao";
@@ -29,8 +29,8 @@ let resposta: ItemAviso[] = [];
 beforeEach(() => {
   localStorage.clear();
   resposta = [];
-  papel.atual = { role: "vendedor", userId: "joao", loading: false };
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ itens: resposta }), { status: 200 })));
+  papel.atual = { papel: "vendedor", user_id: "joao" };
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ itens: resposta, ...papel.atual }), { status: 200 })));
 });
 afterEach(() => {
   cleanup();
@@ -80,7 +80,7 @@ describe("som do pop-up Em atenção", () => {
   });
 
   it("administrador vê o pop-up calado", async () => {
-    papel.atual = { role: "admin", userId: "rafa", loading: false };
+    papel.atual = { papel: "admin", user_id: "rafa" };
     resposta = [item("a1")];
     render(<AvisoEmAtencao />);
     await screen.findByRole("dialog");
