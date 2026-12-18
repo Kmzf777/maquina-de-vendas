@@ -238,6 +238,29 @@ entrada, em cache e de saída, chamadas, modelo e tempo (`msg_custo`). O robô e
 Nada disso tem variável nova no `.env`. O que precisa existir no PC: Node 22+, Chrome, `FEED_API_URL` e
 `FEED_API_TOKEN` no `.env` da central-claude, e o login feito uma vez (`leitor-referencia.ps1 login`).
 
+## Estúdio v2: imagem em toda lâmina e motor Opus (18/12/2026)
+
+O Rafael reprovou a primeira versão ("simples demais, só textos e blocos, editorial seco"). O que mudou:
+
+- **Manual novo** (`Canastra-Content-Creator/instagram/feed/ESTUDIO.md`, v2): a régua é o carrossel "Tem casca no
+  seu café?" (foto realista em tela cheia, texto por cima, marca-texto laranja), toda lâmina tem imagem, copy de
+  rede social, cinco ganchos candidatos, plano de imagens antes de gerar.
+- **Imagem gerada pelo backend**: a sessão roda `python instagram/feed/estudio.py imagem <post> <nome> --ref ...`,
+  que chama `POST /api/agente-feed/imagens`. O backend fala com o Gemini (`gemini-3-pro-image`; `--rapida` usa o
+  `gemini-3.1-flash-image`), em 2K, com as fotos da base e o pacote do catálogo como referência. A chave nunca
+  entra na sessão. Teto por trabalho: `FEED_IMAGENS_TETO` (30). Cada imagem soma em `custo.imagens` e
+  `custo.usd_imagens` (cerca de US$ 0,13 cada).
+- **Pacote exato**: `estudio.py recortar` tira o fundo do packshot do catálogo para compor por cima da cena.
+- **Tema `t-cena`** no `estudio.py` (creme, laranja, fundo escuro; peças `img`, `logo_topo`, `logo_fecho`).
+- **Motor Claude com skills**: a sessão ganhou a ferramenta `Skill`; as skills ficam em
+  `/srv/estudio-feed/workspace/.claude/skills/`. Com `FEED_ESTUDIO_MOTOR=claude` e sem `ANTHROPIC_API_KEY`, o motor
+  roda pelo login da assinatura do Rafael e o gasto diz que o valor do Claude é só o equivalente em API.
+- **Na VPS**, em `/srv/estudio-feed/workspace`: `base-curada/01-real-verificada`, `marca/logo`, a régua em
+  `saida-teste/carrossel-casca-no-cafe/render` e `instagram/estrategia/{10-voz,02-ganchos}.md`.
+
+Para trocar de motor: `FEED_ESTUDIO_MOTOR=claude` e `FEED_ESTUDIO_MODELO=claude-opus-5-5` no `.env` do backend,
+login feito (seção "Login do Claude dentro do contêiner") e `docker stack deploy`.
+
 ## Limites conhecidos
 - O leitor do PC lê o que a página mostra a uma conta logada; se o Instagram mudar a página, ele devolve erro e o
   Rafael recebe o pedido de prints. Teto de 12 leituras por hora.

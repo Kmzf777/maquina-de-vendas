@@ -102,7 +102,10 @@ DECLARACOES: list[dict] = [
               "[\"instagram/feed/posts/<id>\"]. Enviar a prévia (último passo): [\"enviar\", \"instagram/feed/posts/<id>\", "
               "\"--trabalho\", \"<id do trabalho>\"]. Achar a pasta de um post: [\"localizar\", \"<id>\"]. Copiar um post da prova de "
               "conceito para posts/ antes de "
-              "ajustar: [\"copiar\", \"<id>\"]. Devolve o código de "
+              "ajustar: [\"copiar\", \"<id>\"]. Gerar imagem (o prompt fica em img/<nome>.txt do post): [\"imagem\", "
+              "\"instagram/feed/posts/<id>\", \"<nome>\", \"--ref\", \"<arquivo de referência>\", \"--proporcao\", \"4:5\", \"--trabalho\", "
+              "\"<id do trabalho>\"] (opções: --recortar, --rapida). Recortar o fundo de um pacote do catálogo: [\"recortar\", "
+              "\"instagram/feed/posts/<id>\", \"<nome>\", \"--de\", \"<arquivo>\"]. Devolve o código de "
               "saída e o que o comando imprimiu.",
               {"nome": "argumentos", "tipo": {"type": "array", "items": {"type": "string"}, "description": "os argumentos, um por item"},
                "obrigatorio": True}),
