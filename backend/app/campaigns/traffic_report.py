@@ -152,10 +152,15 @@ _CANAL_POR_LEAD_CHANNEL: dict[str, str] = {
 # Sem evento (pedido antes de 20/08/2026, ou que só entrou pela varredura) a venda fica onde estava.
 CANAL_MERCADO_LIVRE = "Mercado Livre"
 CANAL_TIKTOK_SHOP = "TikTok Shop"
+# H133 (Rafael, 18/12/2026): o site também sai do "Bling", que fica só com o B2B importado.
+CANAL_SITE_SHOPIFY = "Site (Shopify)"
+CANAL_SITE_TRAY = "Site (Tray)"
 LOJAS_MARKETPLACE: dict[str, str] = {
     "204107774": CANAL_MERCADO_LIVRE,
     "206371741": CANAL_TIKTOK_SHOP,   # conta Boaventura, desde 18/11/2026
     "206343790": CANAL_TIKTOK_SHOP,   # conta 2, 24 a 26/11/2026
+    "206391884": CANAL_SITE_SHOPIFY,  # loja no ar desde 07-08/12/2026 (pedidos 7688…)
+    "204102655": CANAL_SITE_TRAY,     # loja antiga, até 03/12/2026 (pedidos 1275…)
 }
 _SEP_LOJA = "#"
 
@@ -794,7 +799,7 @@ def merge_period_report(lead_report: dict[str, Any], sale_report: dict[str, Any]
 _PAID_CHANNELS = ("Google Ads", "Meta Ads")
 _CHANNEL_ORDER = ("Google Ads", "Meta Ads", "Orgânico", CANAL_WHATSAPP_DIRETO, CANAL_CLIENTE_ANTIGO,
                   CANAL_NUMERO_ANTIGO, CANAL_MANUAL, CANAL_CSV, CANAL_MERCADO_LIVRE, CANAL_TIKTOK_SHOP,
-                  "Bling", CANAL_SEM_RASTREIO)
+                  CANAL_SITE_SHOPIFY, CANAL_SITE_TRAY, "Bling", CANAL_SEM_RASTREIO)
 _FUNNEL_STAGES = ("conversa", "closer", "cliente")
 _COUNT_KEYS = ("leads", "conversas", "closer", "oportunidades", "clientes")
 

@@ -44,6 +44,9 @@ export const CHANNEL_STYLES: Record<string, string> = {
   // H125: vendas de marketplace em linha própria, fora do cinza do "Bling"/"Sem rastreio".
   "Mercado Livre": "bg-[#ffe600]/20 text-[#6b5c00] border-[#e6cf00]/50",
   "TikTok Shop": "bg-[#111111]/5 text-[#111111] border-[#111111]/20",
+  // H133: venda do site também fora do "Bling".
+  "Site (Shopify)": "bg-[#95bf47]/15 text-[#4a6b1d] border-[#95bf47]/40",
+  "Site (Tray)": "bg-[#95bf47]/10 text-[#4a6b1d] border-[#95bf47]/30",
 };
 
 function ChannelBadge({ channel }: { channel: string }) {
