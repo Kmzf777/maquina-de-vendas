@@ -22,7 +22,8 @@ export async function GET() {
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401, headers: SEM_CACHE });
   try {
     const corpo = await buscarAvisosEmAtencao(await getServiceSupabase(), { userId, admin });
-    return NextResponse.json(corpo, { headers: SEM_CACHE });
+    // H124: quem está logado, para o pop-up decidir o som (admin vê calado, E27).
+    return NextResponse.json({ ...corpo, papel: admin ? "admin" : "vendedor", user_id: userId }, { headers: SEM_CACHE });
   } catch (err) {
     if (err instanceof SemPermissaoAlertaCiclo) return NextResponse.json({ itens: [] }, { headers: SEM_CACHE });
     console.error("[avisos-em-atencao] leitura falhou:", err);
