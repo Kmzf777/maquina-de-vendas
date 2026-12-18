@@ -160,14 +160,15 @@ def test_build_total_and_subtotals_have_clientes_and_pedidos():
     sales_by_lead = {"a": {"count": 1, "value": 50.0}, "b": {"count": 2, "value": 30.0}}
     out = build_campaign_report(leads, {"a"}, {"a"}, sales_by_lead, mode="lead", period="30d")
     # Funil cumulativo (call 01/10): "b" comprou, então conta como closer e conversa.
-    assert out["total"] == {"leads": 2, "conversas": 2, "closer": 2,
+    # H125: quem comprou também é oportunidade (cumulativo).
+    assert out["total"] == {"leads": 2, "conversas": 2, "closer": 2, "oportunidades": 2,
                             "clientes": 2, "pedidos": 3, "receita": 80.0, "frete": 0.0,
                             "investimento": 0.0, "roas": None}
     assert out["channel_subtotals"]["Google Ads"] == {
-        "leads": 1, "conversas": 1, "closer": 1, "clientes": 1, "pedidos": 1, "receita": 50.0,
+        "leads": 1, "conversas": 1, "closer": 1, "oportunidades": 1, "clientes": 1, "pedidos": 1, "receita": 50.0,
         "frete": 0.0, "investimento": 0.0, "roas": None}
     assert out["channel_subtotals"]["Meta Ads"] == {
-        "leads": 1, "conversas": 1, "closer": 1, "clientes": 1, "pedidos": 2, "receita": 30.0,
+        "leads": 1, "conversas": 1, "closer": 1, "oportunidades": 1, "clientes": 1, "pedidos": 2, "receita": 30.0,
         "frete": 0.0, "investimento": 0.0, "roas": None}
 
 
