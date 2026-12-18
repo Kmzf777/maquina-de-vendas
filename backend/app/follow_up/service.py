@@ -2938,6 +2938,10 @@ def agendar_cadencias_joao(now: datetime | None = None, teto: int | None = None)
         return 0
 
     now = now or datetime.now(timezone.utc)
+    # Recesso do João (H120/H121): ninguém começa régua enquanto ele está fora.
+    from app.follow_up.recesso import em_recesso
+    if em_recesso(now):
+        return 0
     teto = _joao_teto(teto)
     overrides = carregar_overrides_joao()
 

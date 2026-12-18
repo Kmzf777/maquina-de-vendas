@@ -38,6 +38,9 @@ from app.follow_up.service import (
 # — o que o job de mover precisa saber para não desfazer um move manual do João — e,
 # desde 26/09, sobre o CONJUNTO de etapas em que a esteira segue viva.
 from app.follow_up.cadence_joao import Cadencia, Touch, cadencia_do_funil
+from app.follow_up.recesso import (
+    em_recesso, adiar_para_a_volta, template_de_recesso_pronto, job_com_aviso_de_recesso,
+)
 from app.leads.service import (
     resolve_send_target, create_deal, record_dispatch_note,
     strip_greeting_prefix, sanitize_display_name, is_lead_blacklisted,
@@ -688,10 +691,14 @@ async def process_due_followups(now: datetime | None = None) -> None:
     # Desligada (variável de ambiente ausente) não lê nada. Import tardio: o módulo das
     # pesquisas importa deste. Falha aqui nunca segura os follow-ups.
     from app.pesquisas import envio as _pesquisas
-    try:
-        await asyncio.to_thread(_pesquisas.agendar_pesquisas, now)
-    except Exception as exc:
-        logger.error("[PESQUISA] agendar falhou: %s", exc, exc_info=True)
+    # Recesso do João (H120–H122): calculado uma vez por tick.
+    recesso = em_recesso(now)
+    recesso_template_pronto: bool | None = None
+    if not recesso:
+        try:
+            await asyncio.to_thread(_pesquisas.agendar_pesquisas, now)
+        except Exception as exc:
+            logger.error("[PESQUISA] agendar falhou: %s", exc, exc_info=True)
     jobs = await asyncio.to_thread(get_due_followups, now)
 
     # O ORÇAMENTO DE DISPAROS DO DIA (spec 2026-09-26 §4), resolvido NO MÁXIMO UMA VEZ
@@ -755,6 +762,18 @@ async def process_due_followups(now: datetime | None = None) -> None:
 
         # Rota jobs de resgate de handoff para handler dedicado (antes de qualquer guard padrão)
         if job.get("job_type") == "handoff_rescue":
+            # Recesso (H122): o repasse sai com o aviso de recesso — abertura nova ou
+            # resgate antigo, que promete contato em breve. Sem o template aprovado, espera
+            # a volta em vez de prometer.
+            if recesso:
+                if recesso_template_pronto is None:
+                    recesso_template_pronto = await asyncio.to_thread(
+                        template_de_recesso_pronto, get_supabase())
+                if not recesso_template_pronto:
+                    await asyncio.to_thread(adiar_para_a_volta, job, get_supabase())
+                    _devolver_job_a_pending(job["id"])
+                    continue
+                job = job_com_aviso_de_recesso(job)
             await _process_handoff_rescue(job, now)
             continue
 
@@ -773,6 +792,10 @@ async def process_due_followups(now: datetime | None = None) -> None:
         # Pesquisa de perda e NPS (S17, H116): template próprio, fora do teto das cadências
         # (limite por dia no agendamento), mas COM a trava do pagamento da Meta (131042).
         if job.get("job_type") in _pesquisas.JOB_TYPES:
+            if recesso:   # H121: a pesquisa de perda e o NPS esperam a volta do João
+                await asyncio.to_thread(adiar_para_a_volta, job, get_supabase())
+                _devolver_job_a_pending(job["id"])
+                continue
             if pagamento_bloqueado is None:
                 pagamento_bloqueado = await asyncio.to_thread(
                     pagamento_meta_bloqueado, get_supabase())
@@ -788,6 +811,11 @@ async def process_due_followups(now: datetime | None = None) -> None:
         # caminho `standard`: o canal do João é `mode='human'`, e lá embaixo o guard de
         # canal humano cancelaria o toque em silêncio.
         if _is_joao_job_type(job.get("job_type")):
+            # H121: no recesso, todo toque (e o job de mover) espera a volta do João.
+            if recesso:
+                await asyncio.to_thread(adiar_para_a_volta, job, get_supabase())
+                _devolver_job_a_pending(job["id"])
+                continue
             # "O João escreveu nas últimas 48 h: o toque espera" (E38, 06/12/2026). Antes
             # do teto, para quem espera não gastar o saldo do dia.
             if await asyncio.to_thread(esperar_pelo_vendedor, job, now):
