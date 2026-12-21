@@ -151,9 +151,15 @@ async def _criar(redis, pedido: str) -> str:
     link = referencia.link_do_instagram(pedido)
     prints = await referencia.tirar_prints(redis, agora)
     ref = referencia.nova(link, prints, bool(link) and not prints and await referencia.leitor_ligado(redis, agora), agora)
+    herdou = False
+    if ref is None:
+        ref = referencia.herdada(pedido, await repo.trabalhos(), agora)
+        herdou = ref is not None
     # Grava direto (sem passar pela fila do robô): o estúdio enxerga o pedido mesmo com o robô ocupado com o blog.
     await repo.gravar_trabalho(Trabalho(id=uuid.uuid4().hex[:12], post=None, tipo="criar", texto=pedido, criado_em=agora.isoformat(), referencia=ref))
     anotado = f"Pedido de post novo anotado: “{resumo(pedido)}”."
+    if herdou:
+        return f"{anotado} Vou usar a mesma referência do seu pedido anterior; o estúdio desenha e a prévia chega aqui."
     if prints:
         return f"{anotado} Vou usar {'o print' if len(prints) == 1 else f'os {_prints(len(prints))}'} que você mandou como referência; o estúdio desenha e a prévia chega aqui."
     if ref and ref["estado"] == "esperando_pc":

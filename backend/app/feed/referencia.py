@@ -32,6 +32,7 @@ ESPERA_PC_S = 180                       # o PC estava ligado mas não devolveu a
 SILENCIO_S = 40                         # sem print novo por este tempo, o lote acabou
 VALIDADE_PRINT_S = 30 * 60              # print solto mais velho que isso não entra em pedido nenhum
 ESPERA_PRINTS_S = 2 * 3600              # pedido que ficou sem os prints: vira erro avisado
+VALIDADE_REUSO_S = 24 * 3600            # "igual o do print" sem print novo: vale a referência do pedido anterior, até um dia
 MAX_IMAGENS = 20
 LIMITE_LEGENDA = 3000
 ESPERANDO = ("esperando_pc", "esperando_prints")
@@ -157,3 +158,19 @@ def nova(link: str | None, prints: list[dict], pc_ligado: bool, agora: datetime)
     if pc_ligado:
         return {**base, "estado": "esperando_pc"}
     return {**base, "estado": "esperando_prints", "prints_desde": quando}
+
+
+_CITA = re.compile(r"\b(prints?|refer[eê]ncias?|igual(zinho)?|desses?|dessas?|daqueles?|daquelas?|mesm[oa] (post|imagem|foto|ideia))\b", re.I)
+
+
+def herdada(pedido: str, trabalhos: list[Trabalho], agora: datetime) -> dict | None:
+    """Pedido sem link e sem print novo que fala "do print", "igual", "desse": vale a referência pronta do pedido
+    anterior, se ele é de até um dia atrás (20/12/2026: o print tinha ido para o pedido de antes e este ficou sem nada)."""
+    if not _CITA.search(pedido or ""):
+        return None
+    com = [t for t in trabalhos if (t.referencia or {}).get("estado") == "pronta" and (t.referencia or {}).get("arquivos")
+           and passou(t.criado_em, agora) <= VALIDADE_REUSO_S]
+    if not com:
+        return None
+    ref = dict(max(com, key=lambda t: t.criado_em).referencia)
+    return {**ref, "midias": [], "pedida_em": agora.isoformat(), "avisar_pronta": False, "herdada": True}
