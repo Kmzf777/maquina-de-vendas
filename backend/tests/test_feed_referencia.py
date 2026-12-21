@@ -434,3 +434,53 @@ async def test_sessao_sem_medida_nao_manda_gasto(cena, tmp_path):
     e, _ = await estudio_de(repo, redis, relogio, tmp_path, sessao)
     await e.ciclo()
     assert not any("US$" in json.loads(x)["texto"] for x in dict.get(redis, "feed:eventos", []))
+
+
+# ── 20/12/2026: "igual o do print" logo depois de um pedido que já usou o print ──
+
+async def _pedido_com_print_pronto(repo, redis, relogio):
+    """O Rafael manda um print e um pedido; o robô baixa e a referência fica pronta (o estúdio já pode pegar)."""
+    await roteador.capturar(redis, imagem("IMG1"))
+    await ferr("feed_criar").executar(redis, pedido="fazer post")
+    robo, _ = await robo_de(repo, redis, relogio)
+    relogio.avancar(referencia.SILENCIO_S + 1)
+    await robo.volta()
+    primeiro = await um(repo)
+    assert primeiro.referencia["estado"] == "pronta"
+    return primeiro
+
+
+async def test_pedido_que_cita_o_print_reaproveita_a_referencia_do_pedido_anterior(cena):
+    repo, redis, relogio, _ = cena
+    primeiro = await _pedido_com_print_pronto(repo, redis, relogio)
+    relogio.avancar(20 * 60)
+    t = await ferr("feed_criar").executar(redis, pedido="quero fazer um post igual, simples igual o do print, 1 slide apenas")
+    assert "mesma referência" in t and "\n" not in t
+    novo = next(x for x in await repo.trabalhos() if x.id != primeiro.id)
+    assert novo.estado == "pendente" and novo.referencia["estado"] == "pronta"
+    assert novo.referencia["arquivos"] == primeiro.referencia["arquivos"] and novo.referencia["origem"] == "prints"
+
+
+async def test_pedido_que_nao_cita_referencia_nao_herda_nada(cena):
+    repo, redis, relogio, _ = cena
+    primeiro = await _pedido_com_print_pronto(repo, redis, relogio)
+    await ferr("feed_criar").executar(redis, pedido="faz um post sobre moagem para prensa francesa")
+    novo = next(x for x in await repo.trabalhos() if x.id != primeiro.id)
+    assert novo.referencia is None
+
+
+async def test_referencia_de_mais_de_um_dia_nao_e_reaproveitada(cena):
+    repo, redis, relogio, _ = cena
+    primeiro = await _pedido_com_print_pronto(repo, redis, relogio)
+    relogio.avancar(referencia.VALIDADE_REUSO_S + 60)
+    await ferr("feed_criar").executar(redis, pedido="faz igual o do print")
+    novo = next(x for x in await repo.trabalhos() if x.id != primeiro.id)
+    assert novo.referencia is None
+
+
+def test_o_pedido_com_referencia_manda_seguir_o_formato_dela_e_aponta_a_secao_do_manual():
+    t = Trabalho(id="t1", post=None, tipo="criar", texto="igual o do print, 1 slide")
+    p = montar_pedido(t, {"arquivos": ["instagram/feed/referencias/t1/01.jpg"], "origem": "prints", "legenda": ""})
+    assert "formato" in p.lower() and "seção 7" in p
+    assert "Referência é só estrutura" not in p
+    assert "O que o Rafael pediu vale mais" in p
