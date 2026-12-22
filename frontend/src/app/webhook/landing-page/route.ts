@@ -12,7 +12,11 @@ export async function POST(req: NextRequest) {
     body,
   });
   const data = await res.json();
-  return NextResponse.json(data, { status: 200 });
+  // As landings ficam em outro domínio: sem este cabeçalho o navegador não as deixa ler o ok/lead_id
+  return NextResponse.json(data, {
+    status: 200,
+    headers: { "Access-Control-Allow-Origin": "*" },
+  });
 }
 
 export async function OPTIONS() {
